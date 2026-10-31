@@ -28,6 +28,7 @@ import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
 import { clientPidFromEnvironment, HOST_ADAPTERS } from "../hooks/adapters";
+import { codexThreadOf } from "../hooks/adapters/codex";
 import { describeWake } from "../hooks/notices";
 import { isRunning } from "../hooks/watch";
 import { openDatabase } from "../store/database";
@@ -136,6 +137,9 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
     const joinedAgentIds = new Set<string>(handoff?.joinedAgentIds ?? []);
     /** Agents whose first answer through this bridge already carried `record_in_docs`. */
     const agentsToldToRecord = new Set<string>(handoff?.toldToRecord ?? []);
+    /** The Codex thread the current tool call named, and the one each card was last recorded with here. */
+    let callThread: string | null = null;
+    const recordedThreads = new Map<string, string>();
 
     const resolveAgentId = (handle: string | undefined): string => {
         const effectiveHandle = handle ?? lastHandle;
@@ -158,6 +162,11 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             const delivered = fullyDeliveredMessageIds(toolName, result);
             if(toolAgentId != null) {
                 store.markDelivered(toolAgentId, delivered);
+            }
+            // the thread to wake this card in, should no hook have bound it; written when it changes
+            if(toolAgentId != null && callThread != null && recordedThreads.get(toolAgentId) != callThread) {
+                store.recordMcpSession(toolAgentId, "codex", callThread);
+                recordedThreads.set(toolAgentId, callThread);
             }
             const inbox = toolAgentId == null ? undefined : store.getInbox(toolAgentId, delivered);
             let answer = inbox == null ? result : { ...result as object, inbox };
@@ -508,8 +517,9 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             _logger.error(ex, "heartbeat or clean-up failed");
         }
         // a turn that fails ends without the Stop hook, so no watch wakes the session. Every MCP
-        // server wakes any online session left so once a message has waited too long, not only
-        // the ones joined through it: one server of this version covers the machine (2026-10-27)
+        // server wakes any online session left so once a message has waited too long, and one no
+        // hook bound as soon as a message comes, not only the ones joined through it: one server
+        // of this version covers the machine (2026-10-27)
         const hosts = WAKE_HOSTS.map((adapter) => adapter.id);
         let candidates: string[] = [];
         try {
@@ -582,11 +592,12 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
         version: CONCOS_VERSION,
         instructions: SERVER_INSTRUCTIONS,
         tools: tools,
-        callTool: (name, values) => {
+        callTool: (name, values, meta) => {
             const run = runners.get(name);
             if(run == null) {
                 throw new Error(`tool ${name} is listed without a runner`);
             }
+            callThread = codexThreadOf(meta);
             return run(values);
         },
         logger: _logger,

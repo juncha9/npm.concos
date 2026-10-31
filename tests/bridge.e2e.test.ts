@@ -184,6 +184,31 @@ describe("concos mcp over stdio", () => {
         await expect(callTool(first, "check_in", { wake_for: "sometimes" })).rejects.toThrow(/wake_for must be one of all, questions/);
     }, E2E_TIMEOUT_MS);
 
+    it("keeps the Codex thread a tool call names, for idle wake without hooks", async () => {
+        const thread = "01a18dcb-0fb8-7e42-9cc1-843094b637c2";
+        // the _meta Codex 0.166.0 sent with an MCP tool call, trimmed
+        const meta = (threadId: string) => ({ threadId: threadId, sessionId: threadId, "x-codex-turn-metadata": { thread_id: threadId, turn_id: "01a18dcb-127c-76f1-9803-fb31a59a964f" } });
+        const bridge = await connectBridge();
+        const answer = await bridge.callTool({ name: "join", arguments: { display_name: "Codex no hooks", client: "Codex", working_directory: workDirectory }, _meta: meta(thread) });
+        const joined = JSON.parse((answer.content as { text: string }[])[0].text);
+        expect(joined.hooks_manage_status_and_editing).toBeUndefined();
+        const plain = await connectBridge();
+        await callTool(plain, "join", { display_name: "Claude", client: "Claude Code", working_directory: workDirectory });
+        const database = new DatabaseSync(path.join(dataDirectory, "concos.db"), { readOnly: true });
+        try {
+            const sessions = () => database.prepare("SELECT display_name, host, host_session_id, mcp_host, mcp_session_id FROM agent ORDER BY display_name").all();
+            expect(sessions()).toEqual([
+                { display_name: "Claude", host: null, host_session_id: null, mcp_host: null, mcp_session_id: null },
+                { display_name: "Codex no hooks", host: null, host_session_id: null, mcp_host: "codex", mcp_session_id: thread },
+            ]);
+            // a new thread in the same session (/new in Codex) moves the wake along
+            const next = "01a18dcb-0fb8-7e42-9cc1-843094b637c3";
+            await bridge.callTool({ name: "check_in", arguments: { status: "waiting" }, _meta: meta(next) });
+            expect(sessions()[1]).toMatchObject({ mcp_session_id: next });
+        }
+        finally { database.close(); }
+    }, E2E_TIMEOUT_MS);
+
     it("posts to the room and lets only its sender rewrite or remove the post", async () => {
         const first = await connectBridge();
         const second = await connectBridge();

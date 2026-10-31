@@ -134,7 +134,7 @@ describe("hook CLI", () => {
         expect(prompt).toMatch(/unread for you — question #\d+ from Reviewer\. Read them with read_messages/);
     });
 
-    it("ends the idle-wake hook at once and quietly when there is nothing to watch", () => {
+    it("ends the idle-wake hook quietly, within seconds, when there is nothing to watch", () => {
         for(const host of ["claude", "codex"]) {
             const result = spawnSync(process.execPath, [CLI, "hook", "watch", "--host", host], {
                 env: environment, input: JSON.stringify({ session_id: "nobody", cwd: directory }), encoding: "utf8", timeout: 10000,
@@ -205,6 +205,23 @@ describe("hook CLI", () => {
         expect(setup("--apply").stdout).toContain("Registration updated.");
         expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: { command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"] } });
         expect(setup().stdout).toContain("already registered");
+    });
+
+    it("leaves a Claude Code prompt's watch to replace the one before, while a Codex prompt ends it", () => {
+        const generationAfterPrompt = (host: string, sessionId: string) => {
+            const payload = { session_id: sessionId, cwd: directory };
+            invoke("session-start", host, payload);
+            const db = new DatabaseSync(path.join(environment.CONCOS_HOME!, "concos.db"));
+            const read = () => (db.prepare("SELECT wake_generation FROM agent WHERE host_session_id = :id").get({ id: sessionId }) as { wake_generation: number }).wake_generation;
+            try {
+                const before = read();
+                invoke("prompt", host, payload);
+                return read() - before;
+            }
+            finally { db.close(); }
+        };
+        expect(generationAfterPrompt("claude", "claude-session")).toBe(0);
+        expect(generationAfterPrompt("codex", "01a16d85-083e-7373-9dd6-6ae1676b6d7c")).toBe(1);
     });
 
     it("ends the Codex idle-wake hook at once, leaving the watch to a node of its own that ends with the session", async () => {

@@ -47,7 +47,8 @@ export function serveStdio(options: {
     version: string;
     instructions: string;
     tools: ToolDefinition[];
-    callTool: (name: string, values: Record<string, unknown>) => ToolResult;
+    /** `meta` is the request's `_meta`, as the client sent it; unchecked. */
+    callTool: (name: string, values: Record<string, unknown>, meta: unknown) => ToolResult;
     logger: Logger;
     beforeLine?: () => void;
     /** Code that took a client over in this process: the client's initialize, already answered. */
@@ -122,7 +123,7 @@ export function serveStdio(options: {
                 send(id, { result: toolError(text) });
                 return;
             }
-            send(id, { result: options.callTool(tool.name, check.values) });
+            send(id, { result: options.callTool(tool.name, check.values, params._meta) });
             return;
         }
         send(id, { error: { code: METHOD_NOT_FOUND, message: "Method not found" } });

@@ -4,8 +4,9 @@ import path from "node:path";
 import { parse as parseJson } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applySetup, ensureUsableSettings, inspectHooks, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveMcpPath } from "../src/modules/cli/setup";
+import { applySetup, ensureUsableSettings, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveMcpPath } from "../src/modules/cli/setup";
 import { HOST_ADAPTERS } from "../src/modules/hooks/adapters";
+import type { ClientHook } from "../src/modules/hooks/types";
 
 let directory: string;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-setup-")); });
@@ -428,10 +429,20 @@ describe("hooks", () => {
         }
         applySetup(on);
         const file = path.join(directory, host == "claude" ? ".claude/settings.json" : ".codex/hooks.json");
-        expect(parseJson(fs.readFileSync(file, "utf8")).hooks.Stop.map((group: { hooks: unknown[] }) => group.hooks[0])).toEqual([
+        const watchHandler = { type: "command", command: `concos hook watch --host ${host}`, ...(host == "claude" ? { timeout: 86460, asyncRewake: true } : { timeout: 3660, async: true }) };
+        const written = parseJson(fs.readFileSync(file, "utf8")).hooks;
+        expect(written.Stop.map((group: { hooks: unknown[] }) => group.hooks[0])).toEqual([
             { type: "command", command: `concos hook turn-end --host ${host}`, timeout: 10 },
-            { type: "command", command: `concos hook watch --host ${host}`, ...(host == "claude" ? { timeout: 86460, asyncRewake: true } : { timeout: 3660, async: true }) },
+            watchHandler,
         ]);
+        // Claude Code also watches from a session's start and from each prompt, beside the hooks of those events
+        for(const name of ["SessionStart", "UserPromptSubmit"]) {
+            const handlers = written[name].map((group: { hooks: unknown[] }) => group.hooks[0]);
+            expect(handlers.filter((handler: { command: string }) => handler.command.includes("hook watch"))).toEqual(host == "claude" ? [watchHandler] : []);
+        }
+        if(host == "claude") {
+            expect(on[0].notes.join(" ")).toContain("stopped with Esc or by an error");
+        }
         expect(inspectWake(input)).toBe(true);
         expect(inspectHooks(input).state).toBe("on");
         expect(planWake(input, "on")).toEqual([]);
@@ -812,6 +823,31 @@ describe("starting node directly", () => {
         expect(planUpdate(codex)).toEqual([]);
     });
 
+    it("adds the watches a Claude Code idle wake registered before 0.1.22 lacks, starting as its watch does", () => {
+        const claude = { host: "claude", home: directory };
+        applySetup(planRegistration(claude, { wake: true }));
+        // as 0.1.21 registered idle wake: a watch on Stop only
+        const settings = readJson(".claude/settings.json");
+        const isWatch = (group: any) => group.hooks[0].args.includes("watch");
+        settings.hooks.SessionStart = settings.hooks.SessionStart.filter((group: any) => isWatch(group) == false);
+        settings.hooks.UserPromptSubmit = settings.hooks.UserPromptSubmit.filter((group: any) => isWatch(group) == false);
+        fs.writeFileSync(path.join(directory, ".claude", "settings.json"), JSON.stringify(settings, null, 2));
+        expect(inspectWake(claude)).toBe(true);
+
+        const update = planUpdate(claude);
+        expect(update[0].additions.map((addition) => addition.key)).toEqual(["hooks.SessionStart.1", "hooks.UserPromptSubmit.1"]);
+        applySetup(update);
+        const hooks = readJson(".claude/settings.json").hooks;
+        const watch = { type: "command", ...start("hook", "watch", "--host", "claude"), timeout: 86460, asyncRewake: true };
+        expect(hooks.SessionStart[1].hooks).toEqual([watch]);
+        expect(hooks.UserPromptSubmit[1].hooks).toEqual([watch]);
+        expect(planUpdate(claude)).toEqual([]);
+
+        // idle wake that is off gets none
+        applySetup(planWake(claude, "off"));
+        expect(planUpdate(claude)).toEqual([]);
+    });
+
     it("keeps a direct start a copy run through npx cannot improve on, and replaces one whose cli.js is gone", () => {
         const claude = { host: "claude", home: directory };
         applySetup(planRegistration(claude, { wake: false }));
@@ -835,5 +871,40 @@ describe("starting node directly", () => {
         applySetup(planUnregister(claude));
         expect(readJson(".claude.json")).toEqual({ mcpServers: {} });
         expect(readJson(".claude/settings.json")).toEqual({ hooks: {} });
+    });
+});
+
+describe("hook trust", () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    const codexAdapter = HOST_ADAPTERS.find((adapter) => adapter.id == "codex")!;
+    const listed = (trust: ClientHook["trust"], kind: string, enabled = true): ClientHook => ({ command: `concos hook ${kind} --host codex`, trust: trust, enabled: enabled });
+
+    it("counts the registered concos hooks Codex will not run, asking Codex in its own folder", async () => {
+        const codex = { host: "codex", home: directory };
+        applySetup(planRegistration(codex, { wake: true }));
+        const ask = vi.spyOn(codexAdapter, "listHooks").mockResolvedValue([
+            listed("trusted", "session-start"),
+            listed("managed", "prompt"),
+            listed("untrusted", "file-edited"),
+            // trusted before its command changed, then turned off in Codex's /hooks
+            listed("modified", "turn-end"),
+            listed("trusted", "watch", false),
+            // someone else's hook is not counted
+            { command: "echo mine", trust: "untrusted", enabled: true },
+        ]);
+        // session-end is registered but Codex did not list it: it does not run either
+        expect(await inspectHookTrust(codex)).toEqual({ blocked: 4, registered: 6 });
+        expect(ask).toHaveBeenCalledWith(path.join(directory, ".codex"), directory);
+    });
+
+    it("says nothing when Codex cannot be asked, no concos hook is registered, or the client cannot tell", async () => {
+        const codex = { host: "codex", home: directory };
+        const ask = vi.spyOn(codexAdapter, "listHooks").mockResolvedValue(null);
+        expect(await inspectHookTrust(codex)).toBeNull();
+        expect(ask).not.toHaveBeenCalled();
+        applySetup(planRegistration(codex, { wake: true }));
+        expect(await inspectHookTrust(codex)).toBeNull();
+        expect(await inspectHookTrust({ host: "claude", home: directory })).toBeNull();
     });
 });

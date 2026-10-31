@@ -501,14 +501,14 @@ function expectedHooks(host: string) {
     return adapter.registrations.map((registration) => hookEntry(adapter, registration));
 }
 
-/** The idle wake handler for a client that can wake a waiting session. */
+/** The idle wake handlers for a client that can wake a waiting session, one per event it watches from. */
 function expectedWake(host: string) {
     const adapter = hookAdapter(host);
     if(adapter.wake == null) {
         const clients = HOOK_CLIENTS.filter((id) => getHostAdapter(id).wake != null).map((id) => HOST_LABELS[id]);
         throw new RoomError(`Idle wake is available for ${clients.join(" and ")}.`);
     }
-    return hookEntry(adapter, adapter.wake);
+    return adapter.wake.map((registration) => hookEntry(adapter, registration));
 }
 
 /**
@@ -619,6 +619,39 @@ export function inspectHooks(input: SetupTarget): HookStatus {
     return { state: state, present: present, expected: expected.length };
 }
 
+/** Of the concos hooks registered for a client, how many it will not run. */
+export interface HookTrust {
+    /** Not trusted yet, changed since trusted, turned off in the client, or not listed by it. */
+    blocked: number;
+    registered: number;
+}
+
+/**
+ * The client's own word on running the registered concos hooks, for a client that can say
+ * (Codex). A hook it has not trusted never runs, and on a PC where none ran no Codex session
+ * could be woken while this screen showed the hooks on (2026-10-31 user decision). Null when the
+ * client cannot say or no concos hook is registered.
+ */
+export async function inspectHookTrust(input: SetupTarget): Promise<HookTrust | null> {
+    const adapter = hookAdapter(input.host);
+    if(adapter.listHooks == null) {
+        return null;
+    }
+    const file = loadChange(resolveHooksPath(input));
+    const registered = Object.values(hookLists(json(file), file.path))
+        .reduce((count, groups) => count + groups.reduce((inGroups: number, group) => inGroups + handlersOf(group).filter((handler) => isConcosHandler(handler)).length, 0), 0);
+    if(registered == 0) {
+        return null;
+    }
+    const listed = await adapter.listHooks(path.dirname(file.path), input.home ?? os.homedir());
+    if(listed == null) {
+        return null;
+    }
+    const running = listed.filter((hook) => isConcosHandler({ type: "command", command: hook.command })
+        && hook.enabled == true && (hook.trust == "trusted" || hook.trust == "managed")).length;
+    return { blocked: Math.max(0, registered - running), registered: registered };
+}
+
 /**
  * Builds the hook change without writing.
  *
@@ -650,11 +683,13 @@ export function hasWake(host: string): boolean {
     return hookAdapter(host).wake != null;
 }
 
+/** Whether idle wake is on: a watch on any of its events counts, and `planUpdate` adds the others. */
 export function inspectWake(input: SetupTarget): boolean {
-    const item = expectedWake(input.host);
+    const items = expectedWake(input.host);
     const file = loadChange(resolveHooksPath(input));
-    return (hookLists(json(file), file.path)[item.event] ?? [])
-        .some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)));
+    const hooks = hookLists(json(file), file.path);
+    return items.some((item) => (hooks[item.event] ?? [])
+        .some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind))));
 }
 
 /**
@@ -662,7 +697,7 @@ export function inspectWake(input: SetupTarget): boolean {
  * on, and turning hooks off removes it too.
  */
 export function planWake(input: SetupTarget, mode: "on" | "off"): SetupChange[] {
-    const item = expectedWake(input.host);
+    expectedWake(input.host);
     const change = loadChange(resolveHooksPath(input));
     if(mode == "on") {
         if(inspectHooks(input).state != "on") {
@@ -712,21 +747,28 @@ function addHooks(change: SetupChange, input: SetupTarget): void {
 
 /** Adds the idle wake handler to `change`, the client's hooks file, after the other hooks; an older form is rewritten where it stands. */
 function addWake(change: SetupChange, input: SetupTarget): void {
-    const item = expectedWake(input.host);
-    const groups = hookLists(json(change), change.path)[item.event] ?? [];
-    if(groups.some((group) => handlersOf(group).some((handler) => sameStart(handler, item.handler)))) {
+    let added = false;
+    for(const item of expectedWake(input.host)) {
+        const groups = hookLists(json(change), change.path)[item.event] ?? [];
+        if(groups.some((group) => handlersOf(group).some((handler) => sameStart(handler, item.handler)))) {
+            continue;
+        }
+        const groupIndex = groups.findIndex((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)));
+        if(groupIndex >= 0) {
+            const handlerIndex = handlersOf(groups[groupIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
+            setJson(change, ["hooks", item.event, groupIndex, "hooks", handlerIndex], item.handler);
+            continue;
+        }
+        setJson(change, ["hooks", item.event, groups.length], item.group, true);
+        added = true;
+    }
+    if(added == false) {
         return;
     }
-    const groupIndex = groups.findIndex((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)));
-    if(groupIndex >= 0) {
-        const handlerIndex = handlersOf(groups[groupIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
-        setJson(change, ["hooks", item.event, groupIndex, "hooks", handlerIndex], item.handler);
-        return;
-    }
-    setJson(change, ["hooks", item.event, groups.length], item.group, true);
     change.notes.push(
         `A waiting ${HOST_LABELS[input.host]} session wakes by itself when a question, an answer to its question, or a note or notice addressed to it arrives: `
         + `after ${WAKE_IDLE_MS / 1000} seconds without input, until the session ends, for up to ${WAKE_WATCH_MS / 3_600_000} hours after each turn.`
+        + (input.host == "claude" ? " A session that has not ended a turn yet, or whose turn was stopped with Esc or by an error, is watched too." : "")
         + (input.host == "codex" ? " concos sends one line to that session with codex queue to wake it." : ""),
     );
     if(input.host == "codex" && change.notes.includes(CODEX_HOOK_TRUST_NOTE) == false) {
@@ -759,7 +801,8 @@ export function planRegistration(input: SetupTarget, options: { wake: boolean })
 /**
  * Brings what is registered to the way this CLI registers now (`currentLaunch`): the MCP server
  * entry, and each concos hook handler rewritten where it stands. Adds nothing missing, so hooks
- * turned off stay off. Empty when the registration is up to date or there is none.
+ * turned off stay off, except the watches idle wake that is on now has on more events. Empty when
+ * the registration is up to date or there is none.
  */
 export function planUpdate(input: SetupTarget): SetupChange[] {
     const adapter = getMcpClient(input.host);
@@ -791,8 +834,9 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     }
     const wake = hookAdapter(input.host).wake;
     const targets = new Map<string, Record<string, unknown>>(expectedHooks(input.host).map((item) => [item.kind, item.handler]));
+    // every watch starts alike, whichever event runs it
     if(wake != null) {
-        targets.set(wake.kind, expectedWake(input.host).handler);
+        targets.set("watch", expectedWake(input.host)[0].handler);
     }
     const hooksFile = loadChange(resolveHooksPath(input));
     for(const [event, groups] of Object.entries(hookLists(json(hooksFile), hooksFile.path))) {
@@ -819,6 +863,27 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
                 setJson(hooksFile, ["hooks", event, groupIndex, "hooks", handlerIndex], updated);
             });
         });
+    }
+    // idle wake that is on watches from every event it now has (Claude Code: session start and
+    // prompts, 2026-10-31), each new handler starting as the registered watch does
+    const registeredWatch = Object.values(hookLists(json(hooksFile), hooksFile.path))
+        .flatMap((groups) => groups.flatMap(handlersOf))
+        .find((handler) => isConcosHandler(handler, "watch")) as Record<string, unknown> | undefined;
+    if(wake != null && registeredWatch != null) {
+        for(const item of expectedWake(input.host)) {
+            const groups = hookLists(json(hooksFile), hooksFile.path)[item.event] ?? [];
+            if(groups.some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)))) {
+                continue;
+            }
+            const handler: Record<string, unknown> = { ...item.handler, command: registeredWatch.command };
+            if(registeredWatch.args == null) {
+                delete handler.args;
+            }
+            else {
+                handler.args = registeredWatch.args;
+            }
+            setJson(hooksFile, ["hooks", item.event, groups.length], { ...item.group, hooks: [handler] }, true);
+        }
     }
     if(hooksFile.additions.length > 0) {
         if(input.host == "codex") {

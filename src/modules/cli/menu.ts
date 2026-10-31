@@ -9,8 +9,8 @@ import type { RoomOverviewAgent } from "../store/room-store";
 import { Prompter, PromptBackError, PromptClosedError, supportsUnicode } from "./prompter";
 import type { SelectItem } from "./prompter";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
-import { applySetup, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveHooksPath, resolveMcpPath, UPDATED_MESSAGE } from "./setup";
-import type { SetupChange, SetupTarget } from "./setup";
+import { applySetup, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveHooksPath, resolveMcpPath, UPDATED_MESSAGE } from "./setup";
+import type { HookTrust, SetupChange, SetupTarget } from "./setup";
 import { checkForSelfUpdate, showSelfUpdate } from "./self-update";
 import { changedHunks, comparableText, hunkHeader, maskSecrets } from "./settings-diff";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
@@ -43,7 +43,15 @@ function hookSummary(draft: SetupTarget): string {
     catch { return "Hooks need attention"; }
 }
 
-function registrationSummary(draft: SetupTarget): { hint: string; hintStatus?: "success"; hintWarning?: string } {
+/** Hooks the client will not run, said where the client lets the user trust them. */
+function trustWarning(trust: HookTrust | null): string | null {
+    if(trust == null || trust.blocked == 0) {
+        return null;
+    }
+    return `${trust.blocked} of ${trust.registered} hooks not trusted · /hooks in Codex`;
+}
+
+function registrationSummary(draft: SetupTarget, trust: HookTrust | null = null): { hint: string; hintStatus?: "success"; hintWarning?: string } {
     try {
         if(inspectSettings(draft).length > 0) {
             return { hint: "Settings file needs fixing" };
@@ -52,14 +60,29 @@ function registrationSummary(draft: SetupTarget): { hint: string; hintStatus?: "
         if(status.registered == false) {
             return { hint: "Not registered" };
         }
-        // in yellow after the green status, so a registration that works still shows it can be updated
-        const update = planUpdate(draft).length > 0 ? { hintWarning: "Update available" } : {};
+        // in yellow after the green status, so a registration that works still shows what it lacks
+        const warnings = [planUpdate(draft).length > 0 ? "Update available" : null, trustWarning(trust)].filter((text) => text != null);
+        const warning = warnings.length > 0 ? { hintWarning: warnings.join(" · ") } : {};
         if(hasHooks(draft.host) == false) {
-            return { hint: "MCP registered", hintStatus: "success", ...update };
+            return { hint: "MCP registered", hintStatus: "success", ...warning };
         }
-        return { hint: `MCP registered · ${hookSummary(draft)}`, hintStatus: "success", ...update };
+        return { hint: `MCP registered · ${hookSummary(draft)}`, hintStatus: "success", ...warning };
     }
     catch { return { hint: "Configuration needs attention" }; }
+}
+
+/** What each client that can say reports about running its concos hooks; a failed look shows nothing. */
+async function hookTrusts(draft: SetupTarget): Promise<Map<string, HookTrust | null>> {
+    const trusts = new Map<string, HookTrust | null>();
+    for(const adapter of MCP_CLIENTS.filter((client) => hasHooks(client.id))) {
+        try {
+            trusts.set(adapter.id, await inspectHookTrust({ ...draft, host: adapter.id }));
+        }
+        catch {
+            trusts.set(adapter.id, null);
+        }
+    }
+    return trusts;
 }
 
 /**
@@ -119,6 +142,11 @@ async function editHooks(prompter: Prompter, draft: SetupDraft): Promise<void> {
     if(canWake) {
         prompter.write("Idle wake wakes a waiting session by itself when a message addressed to it arrives.\n");
     }
+    const trust = await inspectHookTrust(draft).catch(() => null);
+    if(trust != null && trust.blocked > 0) {
+        prompter.write(`\n${prompter.paint.warning(`${label} has not trusted ${trust.blocked} of the ${trust.registered} concos hooks, so they do not run and idle wake cannot start.`)}\n`
+            + "Open /hooks in Codex and trust them.\n");
+    }
     const items: SelectItem<"on" | "off" | "wake-on" | "wake-off" | "remove" | "back">[] = [];
     if(hooks.state != "on") {
         items.push({ value: "on", label: "Turn on hooks", hint: hooks.state == "partial" ? `${hooks.present} of ${hooks.expected} are on` : undefined });
@@ -176,10 +204,12 @@ async function editSetup(prompter: Prompter, draft: SetupDraft): Promise<void> {
         try {
             prompter.eraseTo(top);
             prompter.write("\nUser-wide registration · One shared waiting room\n");
+            // asked each time the list shows, so trusting in Codex and coming back shows it gone
+            const trusts = await hookTrusts(draft);
             const host = await prompter.select("MCP · Registration", [
                 ...MCP_CLIENTS.map((adapter) => ({
                     value: adapter.id, label: HOST_LABELS[adapter.id],
-                    ...registrationSummary({ ...draft, host: adapter.id }),
+                    ...registrationSummary({ ...draft, host: adapter.id }, trusts.get(adapter.id) ?? null),
                 })),
                 { separator: true },
                 { value: "back", label: "Back" },

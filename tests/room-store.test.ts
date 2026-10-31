@@ -1058,10 +1058,26 @@ describe("clean-up", () => {
         database.prepare("UPDATE agent SET last_seen_at = :at WHERE id = :id").run({ at: minutesAgo(31), id: silent.agent_id });
         send(live.agent_id, named.agent_id);
         database.prepare("UPDATE agent SET last_seen_at = :at WHERE id = :id").run({ at: minutesAgo(31), id: person });
+        expect([...store.heldEndedAgentIds()]).toEqual([named.agent_id]);
         expect(store.clearEndedAgents()).toEqual({ removed: 3, kept: 1 });
         const left = (database.prepare("SELECT id FROM agent").all() as { id: string }[]).map((row) => row.id).sort();
         expect(left).toEqual([live.agent_id, named.agent_id, person].sort());
         expect(database.prepare("SELECT COUNT(*) AS n FROM checkpoint WHERE agent_id = ?").get(closed.agent_id)).toEqual({ n: 0 });
+    });
+
+    it("clears only the ended cards it is given, and none that came back", () => {
+        const live = joinAgent("live");
+        const picked = joinAgent("picked");
+        const unshown = joinAgent("unshown");
+        const named = joinAgent("named");
+        store.disconnect([picked.agent_id, unshown.agent_id, named.agent_id]);
+        send(named.agent_id, "all");
+        expect(store.clearEndedAgents(Date.now(), [picked.agent_id, named.agent_id, live.agent_id])).toEqual({ removed: 1, kept: 1 });
+        const left = (database.prepare("SELECT id FROM agent").all() as { id: string }[]).map((row) => row.id).sort();
+        expect(left).toEqual([live.agent_id, unshown.agent_id, named.agent_id].sort());
+        // a session that called again between the list and the question is live, so it stays
+        store.recordCall(unshown.agent_id);
+        expect(store.clearEndedAgents(Date.now(), [unshown.agent_id])).toEqual({ removed: 0, kept: 0 });
     });
 
     it("keeps a post 48 hours from its last edit", () => {

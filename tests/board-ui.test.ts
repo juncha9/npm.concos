@@ -457,7 +457,7 @@ describe("board views and navigation", () => {
         const tabs = output.split("? Waiting room").slice(1);
         const agents = tabs[0];
         expect(agents.indexOf("Compact view")).toBeLessThan(agents.indexOf("Alpha (Codex)"));
-        expect(agents.indexOf("Show ended sessions (1)")).toBeLessThan(agents.indexOf("Alpha (Codex)"));
+        expect(agents.indexOf("Ended sessions (1)")).toBeLessThan(agents.indexOf("Alpha (Codex)"));
         expect(agents.indexOf(") Back")).toBeLessThan(agents.indexOf("Alpha (Codex)"));
         expect(agents.indexOf("Alpha (Codex)")).toBeLessThan(agents.indexOf("People"));
         const messages = tabs[1];
@@ -467,7 +467,7 @@ describe("board views and navigation", () => {
         expect(messages.slice(messages.indexOf("Visible board post"))).not.toMatch(/\d+\) Back/);
     });
 
-    it("starts on objects when entering a tab and keeps a toggled action selected", async () => {
+    it("starts on objects when entering a tab and keeps a picked action selected", async () => {
         const alpha = agent("Alpha");
         agent("Beta");
         const ended = agent("Ended");
@@ -485,7 +485,9 @@ describe("board views and navigation", () => {
             expect(tty.visible()).toMatch(/[>❯].*Alpha \(Codex\)/);
             await tty.key("2");
             await tty.key("\r");
-            expect(tty.visible()).toMatch(/[>❯] Hide ended sessions \(1\)/);
+            expect(tty.visible()).toContain("? Ended sessions · 1");
+            await tty.key("\u001b");
+            expect(tty.visible()).toMatch(/[>❯] Ended sessions \(1\)/);
         }
         finally { await tty.close(); }
     });
@@ -1042,7 +1044,7 @@ describe("board views and navigation", () => {
         expect(card).toMatchObject({ status: "finished", left: false, ended: false });
         const output = await board("back\n");
         expect(output).toMatch(/finished +Finished open/);
-        expect(output).not.toContain("Show ended sessions");
+        expect(output).not.toContain("Ended sessions (");
     });
 
     it.each([false, true])("places a refreshed pulse directly between name and folder without moving the selected card (compact=%s)", async (compact) => {
@@ -1086,25 +1088,94 @@ describe("board views and navigation", () => {
         expect(database.prepare("SELECT left_at FROM agent WHERE id = ?").get(mixed)).toEqual({ left_at: expect.any(String) });
     });
 
-    it("clears ended sessions after asking, keeping live cards and any a kept message names", async () => {
-        const live = agent("Live");
-        const done = agent("Done");
-        const named = agent("Named");
-        send(live, named);
-        store.disconnect([done, named]);
-        const output = await board("clear\ny\nback\n");
-        expect(output).toContain("Clear ended sessions (2)");
-        expect(output).toContain("Clear 2 ended sessions? Their cards and last summaries are deleted");
-        expect(output).toContain("Cleared 1 ended session. 1 stays until the messages that name it expire.");
-        const ids = (database.prepare("SELECT id FROM agent WHERE is_human = 0").all() as { id: string }[]).map((row) => row.id).sort();
-        expect(ids).toEqual([live, named].sort());
-    });
+    describe("ended sessions screen", () => {
+        /** A live card, an ended one in project alpha, and an ended one in beta a kept message names. */
+        function seedEnded(): { live: string; done: string; named: string } {
+            const live = agent("Live");
+            const done = agent("Done", "alpha");
+            const named = agent("Named", "beta");
+            update(done, { task: "Finished the parser" });
+            send(live, named);
+            store.disconnect([done, named]);
+            return { live, done, named };
+        }
 
-    it("does nothing when clearing ended sessions is not confirmed", async () => {
-        const done = agent("Done");
-        store.disconnect([done]);
-        await board("clear\n\nback\n");
-        expect(database.prepare("SELECT id FROM agent WHERE id = ?").get(done)).toEqual({ id: done });
+        function agentIds(): string[] {
+            return (database.prepare("SELECT id FROM agent WHERE is_human = 0").all() as { id: string }[]).map((row) => row.id).sort();
+        }
+
+        it("lists ended sessions one level down, one line each by project, marking those a message keeps", async () => {
+            seedEnded();
+            const output = await board("ended\nback\nback\n");
+            const boardScreen = output.slice(0, output.indexOf("? Ended sessions"));
+            expect(boardScreen).toContain("Ended sessions (2)");
+            expect(boardScreen).not.toContain("Done (Codex)");
+            const ended = output.slice(output.indexOf("? Ended sessions · 2"));
+            expect(ended).toContain("Delete all (1)");
+            expect(ended).toContain("1 kept: messages still name them");
+            expect(ended).toMatch(/alpha[\s\S]*Done \(Codex\) · just now · Finished the parser[\s\S]*beta[\s\S]*Named \(Codex\) · just now · messages remain/);
+            expect(ended).not.toContain("Role");
+        });
+
+        it("deletes all it lists after naming them, keeping live cards and those a message names", async () => {
+            const { live, named } = seedEnded();
+            const output = await board("ended\nclear\ny\nback\nback\n");
+            expect(output).toContain("Delete 1 ended session (Done)? Their cards and last summaries are deleted");
+            expect(output.slice(output.lastIndexOf("? Ended sessions"))).toContain("? Ended sessions · 1");
+            expect(agentIds()).toEqual([live, named].sort());
+        });
+
+        it("deletes nothing when Delete all is not confirmed", async () => {
+            const { done } = seedEnded();
+            await board("ended\nclear\n\nback\nback\n");
+            expect(database.prepare("SELECT id FROM agent WHERE id = ?").get(done)).toEqual({ id: done });
+        });
+
+        it("deletes one session from its card, and says why a card a message names cannot go", async () => {
+            const { live, named } = seedEnded();
+            const output = await board("ended\nNamed\nback\nDone\ndelete\ny\nback\nback\n");
+            const namedCard = output.slice(output.indexOf("? Named (Codex)"), output.indexOf("? Ended sessions", output.indexOf("? Named (Codex)")));
+            expect(namedCard).toContain("Kept: messages still name this session. It can be deleted once they expire (48 hours at most).");
+            expect(namedCard).not.toContain("Delete this session");
+            expect(namedCard).not.toContain("Take down this card");
+            expect(output).toContain("Delete Done (Codex)? Its card and last summary are deleted; if the session comes back it joins as a new card.");
+            expect(agentIds()).toEqual([live, named].sort());
+        });
+
+        it("keeps the cursor at a deleted session's place and leaves when none are left", async () => {
+            agent("Live");
+            const names = ["Alpha", "Beta", "Gamma"];
+            const ids = names.map((name) => agent(name));
+            store.disconnect(ids);
+            ids.forEach((id, index) => {
+                database.prepare("UPDATE agent SET updated_at = ? WHERE id = ?").run(new Date(Date.now() - (index + 1) * 60_000).toISOString(), id);
+            });
+            const tty = terminal(80, 30);
+            try {
+                await vi.waitFor(() => expect(tty.visible()).toMatch(/[>❯].*Live \(Codex\)/));
+                await tty.key("2");
+                await tty.key("\r");
+                expect(tty.visible()).toMatch(/[>❯] Alpha \(Codex\) · 1m ago/);
+                await tty.key("\u001b[B");
+                await tty.key("\r");
+                expect(tty.visible()).toContain("? Beta (Codex)");
+                for(let index = 0; index < 3; index++) await tty.key("\u001b[B");
+                expect(tty.visible()).toMatch(/[>❯] Delete this session/);
+                await tty.key("\r");
+                await tty.key("y");
+                await tty.key("\r");
+                await vi.waitFor(() => expect(tty.visible()).toContain("? Ended sessions · 2"));
+                expect(tty.visible()).toMatch(/[>❯] Gamma \(Codex\)/);
+                await tty.key("\u001b[H");
+                await tty.key("\r");
+                expect(tty.visible()).toContain("Delete 2 ended sessions (Alpha, Gamma)?");
+                await tty.key("y");
+                await tty.key("\r");
+                await vi.waitFor(() => expect(tty.visible()).toMatch(/[>❯].*Live \(Codex\)/));
+                expect(tty.visible()).not.toContain("Ended sessions (");
+            }
+            finally { await tty.close(); }
+        });
     });
 
     it("keeps the topic and query ready to edit after Search again in line mode", async () => {

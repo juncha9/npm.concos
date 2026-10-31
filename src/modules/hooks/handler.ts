@@ -178,7 +178,10 @@ async function runWatch(adapter: HostAdapter, event: HookEvent | null): Promise<
                 }
             }
             const deliverWake = adapter.deliverWake;
-            reason = await watchForWake(new RoomStore(database), event, WAKE_TIMINGS, liveness, {
+            // Claude Code runs the watch from a session's start beside the hook that makes its card; a
+            // watch woken from outside (Codex) starts after its hook, so it looks once
+            const timings = deliverWake == null ? { ...WAKE_TIMINGS, startTries: 5 } : WAKE_TIMINGS;
+            reason = await watchForWake(new RoomStore(database), event, timings, liveness, {
                 carries: adapter.wakeCarries,
                 deliver: deliverWake == null ? undefined : (text) => deliverWake(event.sessionId, text),
             });
@@ -220,6 +223,12 @@ export async function runHook(args: string[]): Promise<void> {
         }
         if(event != null) {
             const hookEvent: HookEvent = { ...event, client: adapter.label };
+            // where a prompt starts a watch too, that watch replaces the one before: ending watches here
+            // could end the new one, which the client runs beside this hook
+            const promptEvent = adapter.registrations.find((item) => item.kind == "prompt")?.event;
+            if(kind == "prompt" && adapter.wake?.some((item) => item.event == promptEvent) == true) {
+                hookEvent.keepsWatch = true;
+            }
             const clientPid = hookClientPid(adapter);
             if(clientPid != null) {
                 hookEvent.clientPid = clientPid;

@@ -1,4 +1,4 @@
-/** `watch`: idle wake, a background Stop hook that may wake the waiting session (Claude Code, Codex). */
+/** `watch`: idle wake, a background hook that may wake the waiting session (Claude Code, Codex). */
 export const HOOK_EVENTS = ["session-start", "prompt", "file-edited", "turn-end", "session-end", "watch"] as const;
 export type HookEventKind = typeof HOOK_EVENTS[number];
 
@@ -18,6 +18,8 @@ export interface HookEvent {
     transcriptPath?: string;
     /** At a turn end: the conversation size the client recorded for its last call. */
     context?: ContextSize;
+    /** A prompt on a host whose prompts start a watch of their own, which replaces the one before. */
+    keepsWatch?: boolean;
 }
 
 /** A session's conversation as its client recorded it for its last call: every call rereads it. */
@@ -47,13 +49,21 @@ export interface HookResult {
     delivered?: { agentId: string; messageIds: number[] };
 }
 
+/** A hook as its client reports it: the command, and whether the client will run it. */
+export interface ClientHook {
+    command: string;
+    /** The client's trust decision: modified means trusted before its command or settings changed. */
+    trust: "trusted" | "untrusted" | "modified" | "managed";
+    enabled: boolean;
+}
+
 export interface HostAdapter {
     id: string;
     /** Client name on a participant card the hook created. */
     label: string;
     registrations: HookRegistration[];
-    /** The idle wake hook, registered separately from `registrations`; only hosts that can wake a session have one. */
-    wake?: HookRegistration;
+    /** The idle wake hooks, registered separately from `registrations`; only hosts that can wake a session have them. */
+    wake?: HookRegistration[];
     /**
      * Hands the wake line to the waiting session from outside it. Without one, the watch exits
      * with code 2 and the line on stderr, which Claude Code's asyncRewake turns into a turn.
@@ -72,6 +82,11 @@ export interface HostAdapter {
     continueTurn?(reason: string): Record<string, unknown>;
     /** Reads the session's conversation size from the client's own record; null when it cannot tell. */
     contextSize?(event: HookEvent): ContextSize | null;
+    /**
+     * Asks the client which hooks it would run for `cwd`, with its own trust decision on each;
+     * `clientHome` is its settings folder. Null when the client cannot be asked.
+     */
+    listHooks?(clientHome: string, cwd: string): Promise<ClientHook[] | null>;
     setup: {
         userHooks: string;
         userMcp: string;

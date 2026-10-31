@@ -9,6 +9,7 @@ import type { MenuOptions } from "../src/modules/cli/menu";
 import { applySetup, inspectHooks, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUpdate, resolveHooksPath } from "../src/modules/cli/setup";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
+import { codex } from "../src/modules/hooks/adapters/codex";
 import { TerminalScreen } from "./terminal-screen";
 
 let directory: string;
@@ -180,6 +181,23 @@ describe("registration menu", () => {
         expect(afterFirstRegistration).toContain("MCP, hooks and idle wake registered for Codex CLI.");
         expect(inspectWake({ host: "codex", home: path.join(directory, "user") })).toBe(true);
         expect(inspectHooks({ host: "codex", home: path.join(directory, "user") }).state).toBe("on");
+    });
+
+    it("shows the concos hooks Codex has not trusted, on the list and on its hooks screen", async () => {
+        // Codex lists the hooks it was given, trusting only the session start
+        vi.spyOn(codex, "listHooks").mockImplementation(async (clientHome) => {
+            const hooks = JSON.parse(fs.readFileSync(path.join(clientHome, "hooks.json"), "utf8")).hooks as Record<string, { hooks: { command: string }[] }[]>;
+            return Object.values(hooks).flat().flatMap((group) => group.hooks).map((hook) => ({
+                command: hook.command, trust: hook.command.includes("session-start") ? "trusted" : "untrusted", enabled: true,
+            }));
+        });
+        const output = await menu("setup\ncodex\ny\ncodex\nback\nback\nquit\n");
+        const afterRegistration = output.slice(output.indexOf("MCP, hooks and idle wake registered for Codex CLI."));
+        expect(afterRegistration).toContain("MCP registered · Hooks on · Wake on · 5 of 6 hooks not trusted · /hooks in Codex");
+        expect(afterRegistration).toContain("Codex CLI has not trusted 5 of the 6 concos hooks, so they do not run and idle wake cannot start.");
+        expect(afterRegistration).toContain("Open /hooks in Codex and trust them.");
+        // before registering there was nothing to trust
+        expect(output.slice(0, output.indexOf("MCP, hooks and idle wake registered for Codex CLI."))).not.toContain("not trusted");
     });
 });
 
@@ -640,18 +658,18 @@ describe("ended sessions on the board", () => {
         return { database, store, live, gone };
     }
 
-    it("folds ended sessions behind a toggle and keeps them out of the counts", async () => {
+    it("keeps ended sessions one level down and out of the counts", async () => {
         const { database } = await seedWithEnded();
         database.close();
-        const output = await menu("status\nended\nback\nquit\n");
-        const firstBoard = output.slice(output.indexOf("? Waiting room"), output.indexOf("? Waiting room", output.indexOf("? Waiting room") + 1));
+        const output = await menu("status\nended\nback\nback\nquit\n");
+        const firstBoard = output.slice(output.indexOf("? Waiting room"), output.indexOf("? Ended sessions"));
         expect(firstBoard).toContain("[Agents 1]");
         expect(firstBoard).toContain("Live");
+        expect(firstBoard).toContain("Ended sessions (1)");
         expect(firstBoard).not.toContain("Gone");
-        const expanded = output.slice(output.indexOf("Hide ended sessions (1)"));
-        expect(expanded).toContain("Ended sessions");
-        expect(expanded).toContain("Gone");
-        expect(expanded).toContain("Hide ended sessions");
+        const ended = output.slice(output.indexOf("? Ended sessions · 1"), output.indexOf("? Waiting room", output.indexOf("? Ended sessions")));
+        expect(ended).toContain("Gone (Codex)");
+        expect(ended).not.toContain("Live");
     });
 
     it("offers only active agents as recipients and says when a picked card's session has ended", async () => {
@@ -662,7 +680,7 @@ describe("ended sessions on the board", () => {
         expect(recipients).toContain("Live");
         expect(recipients).not.toContain("Gone");
 
-        const fromCard = await menu("status\nended\nGone\nsay\nmessage\nhello later\nsend\nback\nback\nquit\n");
+        const fromCard = await menu("status\nended\nGone\nsay\nmessage\nhello later\nsend\nback\nback\nback\nquit\n");
         expect(fromCard).toContain(`Gone (Codex) (${gone.agent_id})`);
         expect(fromCard).toContain("A recipient's session has ended; it reads this only if that session comes back.");
     });

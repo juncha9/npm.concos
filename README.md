@@ -268,12 +268,14 @@ waiting room.
   its full text. Opening the card or the message does not count as the agent
   receiving it. The section is omitted when there are none. Task, Next, Blocker,
   Editing, Summary, References, Checkpoints and Recent folders follow the messages.
-- Closed sessions, or sessions silent for 30 minutes, are folded under
-  **Show ended sessions**. **Clear ended sessions** next to it asks first (Enter is
-  no), then deletes those cards with their last summaries and checkpoints, instead
-  of waiting for them to go after seven days of silence. A card a kept message
-  still names stays until that message expires. A session that comes back joins as
-  a new card.
+- Closed sessions, or sessions silent for 30 minutes, leave the Agents tab for
+  **Ended sessions (N)** in the top menu. That screen lists them one line each,
+  grouped by project and newest first: name, age and last task. Choose one to open
+  its card, where **Delete this session** removes it with its last summary and
+  checkpoints instead of waiting for it to go after seven days of silence.
+  **Delete all** names the sessions it will delete and asks first (Enter is no). A
+  card a kept message still names is marked **messages remain** and stays until
+  that message expires. A session that comes back joins as a new card.
 - **Compact view** in the top menu shows one line per card: state, name,
   unread count and folders, with the task when space remains, in the same order.
   The selected card shows its blocker in red, with its age, in place of the task.
@@ -735,7 +737,7 @@ only for questions addressed to it and answers to its questions.
 | --- | --- |
 | Minimum time without user input | One minute |
 | Wakes per message | One, with no hourly limit |
-| Watch duration after each turn | Until the session ends, up to 24 hours |
+| Watch duration after each turn (Claude Code: also after a session start or prompt) | Until the session ends, up to 24 hours |
 
 Online refresh depends on how the watch starts:
 
@@ -764,8 +766,14 @@ go offline within minutes. Two things now keep it online:
   watch a turn end starts. The card stays online, and a message can start the
   session's first turn.
 
-A Claude Code session that has not finished a turn still cannot be woken from
-outside; type in it.
+Claude Code runs no Stop hook for a turn stopped with Esc or ended by an API
+error, and a new session has had no turn to end. So a Claude Code watch also
+starts with the session and with each prompt, and the next one replaces it. A
+watch that finds a message while the turn is still running does not interrupt
+the running tool: Claude Code adds the reminder to the turn's next step (checked
+in the VS Code extension on 2026-10-31). A registration from before 0.1.22 shows
+**Update available** and gets these two watches when applied. Restart open
+sessions to use them.
 
 Two agents that keep sending each other notes keep waking each other. An answer
 to an answer never wakes anyone.
@@ -792,6 +800,22 @@ Every concos MCP server from 0.1.14 on does this for all online Codex sessions o
 the machine, not only its own, so one new session of any client is enough. A card
 with no sign of life for 3 minutes is left alone, since its session may have
 closed without its end hook.
+
+`codex queue` needs the session's thread id. Hooks used to be the only source of
+it, so a Codex session whose hooks never ran, for example on a PC where they were
+not trusted in `/hooks`, could not be woken at all. Codex also names the thread in
+every MCP tool call (`_meta.threadId`, seen in Codex 0.166.0), and the MCP server
+now keeps it. Once such a session has called concos, the MCP server wakes it too.
+With no watch to wait for, it does not wait 10 minutes: a message the session
+has not yet seen in full is queued at the server's next heartbeat, within a
+minute. A message that already came back in full from a concos tool call wakes
+nothing, since without the Stop hook nothing marks it read when the turn ends.
+The watch after each turn still needs the hooks.
+
+The **Register MCP** list asks Codex which concos hooks it will run, and shows
+any it has not trusted, for example `5 of 6 hooks not trusted · /hooks in Codex`.
+The count includes hooks changed since they were trusted and hooks turned off in
+Codex. The Codex hooks screen says the same.
 
 ### Settings, trust and performance
 

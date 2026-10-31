@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.22] - 2026-10-31
+
+### Fixed
+
+- **Codex sessions without working hooks can be woken.** concos learned a Codex
+  session's thread only from its session-start hook, so where Codex had not
+  trusted the hooks no watch ran and the MCP server's fallback wake skipped the
+  card: the session waited until someone typed in it. Codex names the thread in
+  every MCP tool call, and the MCP server now keeps it (schema 18), so once the
+  session has called concos the fallback wake reaches it with `codex queue`. The
+  card still reports no hooks to the agent. Such a session has no watch, so the
+  fallback wake does not wait 10 minutes for it: a message it has not yet seen in
+  full wakes it at the next heartbeat, within a minute.
+- **Claude Code sessions stopped with Esc, ended by an API error, or not used yet
+  can be woken.** The watch started only when a turn ended with its Stop hook,
+  which Claude Code does not run for an interrupted or failed turn, and a new
+  session had none: such a session slept until someone typed in it. A watch now
+  also starts with the session and with each prompt. One that finds a message
+  mid-turn hands it to the turn's next step without interrupting the running
+  tool. Apply **Update available** and restart open sessions.
+
+### Added
+
+- **The register screen shows hooks Codex will not run.** The Codex row asks
+  Codex (`codex app-server`, `hooks/list`) and shows hooks not trusted in `/hooks`,
+  changed since they were trusted, or turned off, as `N of 6 hooks not trusted`.
+  Before, it showed the hooks as on whenever they were in `hooks.json`.
+
+### Changed
+
+- **Ended sessions have their own screen.** **Show ended sessions** added them
+  below every live card, three lines each, so the list did not visibly change,
+  and **Clear ended sessions** deleted them only all at once without naming them.
+  **Ended sessions (N)** now opens a screen listing them one line each by project,
+  newest first. A session's card can delete just that session, and **Delete all**
+  names the sessions before asking. Sessions a kept message names are marked
+  **messages remain** and offer no delete.
+
 ## [0.1.21] - 2026-10-31
 
 ### Added

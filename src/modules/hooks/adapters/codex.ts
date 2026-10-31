@@ -1,16 +1,20 @@
-import { execFile } from "node:child_process";
-import type { ExecFileOptions } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import type { ChildProcess, ExecFileOptions, SpawnOptions } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { CONCOS_VERSION } from "../../../_libs/version";
 import { RoomError } from "../../store/room-error";
-import type { HostAdapter } from "../types";
+import type { ClientHook, HostAdapter } from "../types";
 import { contextOutput, continueOutput, failed, normalizeEvent, object, patchFiles, withContinue } from "./shared";
 import { newestContextSize, tokenCount } from "./transcript";
 
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Days of Codex's dated session folders searched for a thread's record, newest first. */
 const ROLLOUT_SEARCH_DAYS = 31;
+/** How long the register screen waits for Codex to list its hooks; it answered in about 0.2 s here. */
+const HOOKS_LIST_TIMEOUT_MS = 5000;
+const HOOK_TRUST = ["trusted", "untrusted", "modified", "managed"];
 
 /**
  * Codex's record of a thread: `sessions/<year>/<month>/<day>/rollout-<time>-<thread id>.jsonl`
@@ -61,6 +65,28 @@ const CMD_LINE_ROOM = 7500;
 const windowsLine = (message: string) => message.replace(/\r?\n/g, " ⏎ ");
 
 /**
+ * The Codex thread an MCP tool call came from. Codex names it in each call's `_meta`, as
+ * `thread_id` in `x-codex-turn-metadata` and as `threadId` (seen in Codex 0.166.0), so a session
+ * whose hooks never ran can still be woken (2026-10-31). Null for other clients, whose calls lack
+ * the Codex key, and for a value that is not a thread id.
+ */
+export function codexThreadOf(meta: unknown): string | null {
+    if(meta == null || typeof meta != "object") {
+        return null;
+    }
+    const fields = meta as Record<string, unknown>;
+    const turn = fields["x-codex-turn-metadata"];
+    if(turn == null || typeof turn != "object") {
+        return null;
+    }
+    const thread = (turn as Record<string, unknown>).thread_id ?? fields.threadId;
+    if(typeof thread != "string" || THREAD_ID.test(thread) == false) {
+        return null;
+    }
+    return thread;
+}
+
+/**
  * Codex idle wake. `codex queue` adds the line to the session's queue through Codex's shared
  * app-server daemon; an idle session that Codex has open starts a turn with it. For a session no
  * Codex process has open, the line is only stored.
@@ -93,6 +119,106 @@ async function queueMessage(sessionId: string, message: string): Promise<void> {
     });
 }
 
+/**
+ * Codex's own view of the hooks it would run (2026-10-31 user decision: on a PC where Codex never
+ * trusted the concos hooks, none ran and no Codex session could be woken, while the register
+ * screen showed them on). A `codex app-server` started for this answers `hooks/list` with each
+ * hook's trust status and ends once its input closes. Null when Codex is not installed, too old to
+ * list hooks, or silent for HOOKS_LIST_TIMEOUT_MS.
+ */
+function listHooks(clientHome: string, cwd: string): Promise<ClientHook[] | null> {
+    let file = "codex";
+    let args = ["app-server"];
+    let options: SpawnOptions = { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, env: { ...process.env, CODEX_HOME: clientHome } };
+    if(process.platform == "win32") {
+        // codex.cmd from npm runs only under cmd.exe; closing the input ends the codex behind it too
+        file = process.env.ComSpec ?? "cmd.exe";
+        args = ["/d", "/s", "/c", "\"codex app-server\""];
+        options = { ...options, windowsVerbatimArguments: true };
+    }
+    return new Promise((resolve) => {
+        let child: ChildProcess;
+        try {
+            child = spawn(file, args, options);
+        }
+        catch {
+            resolve(null);
+            return;
+        }
+        let settled = false;
+        const finish = (hooks: ClientHook[] | null): void => {
+            if(settled == true) {
+                return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            child.stdin?.end();
+            resolve(hooks);
+        };
+        const timer = setTimeout(() => {
+            finish(null);
+            child.kill();
+        }, HOOKS_LIST_TIMEOUT_MS);
+        const send = (message: object): void => {
+            child.stdin?.write(`${JSON.stringify(message)}\n`);
+        };
+        child.on("error", () => finish(null));
+        child.on("exit", () => finish(null));
+        child.stdin?.on("error", () => finish(null));
+        let buffer = "";
+        child.stdout?.on("data", (chunk: Buffer) => {
+            buffer += chunk.toString();
+            let end = buffer.indexOf("\n");
+            while(end >= 0) {
+                const line = buffer.slice(0, end);
+                buffer = buffer.slice(end + 1);
+                end = buffer.indexOf("\n");
+                let message: { id?: unknown; result?: unknown; error?: unknown };
+                try {
+                    message = JSON.parse(line);
+                }
+                catch {
+                    continue;
+                }
+                if(message.id == 1) {
+                    if(message.error != null) {
+                        finish(null);
+                        return;
+                    }
+                    send({ method: "initialized" });
+                    send({ id: 2, method: "hooks/list", params: { cwds: [cwd] } });
+                }
+                else if(message.id == 2) {
+                    // an older Codex answers "method not found"
+                    finish(message.error == null ? clientHooks(message.result) : null);
+                    return;
+                }
+            }
+        });
+        send({ id: 1, method: "initialize", params: { clientInfo: { name: "concos", title: null, version: CONCOS_VERSION } } });
+    });
+}
+
+/** The command hooks in a `hooks/list` result: `{ data: [{ hooks: [{ command, trustStatus, enabled }] }] }`. */
+function clientHooks(result: unknown): ClientHook[] | null {
+    const data = object(result).data;
+    if(Array.isArray(data) == false) {
+        return null;
+    }
+    const hooks: ClientHook[] = [];
+    for(const entry of data) {
+        const listed = object(entry).hooks;
+        for(const hook of Array.isArray(listed) ? listed : []) {
+            const fields = object(hook);
+            if(typeof fields.command != "string" || HOOK_TRUST.includes(String(fields.trustStatus)) == false) {
+                continue;
+            }
+            hooks.push({ command: fields.command, trust: fields.trustStatus as ClientHook["trust"], enabled: fields.enabled != false });
+        }
+    }
+    return hooks;
+}
+
 export const codex: HostAdapter = {
     id: "codex",
     label: "Codex",
@@ -107,8 +233,9 @@ export const codex: HostAdapter = {
     ],
     // the hook starts the watch in a node of its own and ends, so this timeout never binds the watch;
     // it stays as registered, since Codex may ask to trust a changed hook again
-    wake: { event: "Stop", kind: "watch", timeout: 3660, async: true },
+    wake: [{ event: "Stop", kind: "watch", timeout: 3660, async: true }],
     deliverWake: queueMessage,
+    listHooks: listHooks,
     // what cmd.exe would alter or cut goes by number, so a carried text is never received changed
     wakeCarries: (body, whole) => process.platform != "win32"
         || (/["%\x00-\x1f\x7f]/.test(body.replace(/\r?\n/g, "")) == false && windowsLine(whole).length <= CMD_LINE_ROOM),

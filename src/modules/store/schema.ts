@@ -342,4 +342,11 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- 'questions': the agent chose to be woken only by questions to it and answers to its questions
     ALTER TABLE agent ADD COLUMN wake_for TEXT NOT NULL DEFAULT 'all' CHECK (wake_for IN ('all', 'questions'));
     `,
+    `
+    -- The client session the card's MCP tool calls named (Codex: the thread id in each call's
+    -- _meta), for idle wake when no hook bound the card to its session. Unlike host and
+    -- host_session_id it says nothing about hooks. Null until a call of this version named one.
+    ALTER TABLE agent ADD COLUMN mcp_host TEXT;
+    ALTER TABLE agent ADD COLUMN mcp_session_id TEXT;
+    `,
 ];

@@ -44,7 +44,8 @@ export const WAKE_WATCH_MS = 24 * 60 * 60 * 1000;
 /**
  * Idle wake without a watch: a message to wake for that has waited this long, to an agent that has
  * not acted for as long, is delivered by the session's MCP server. A failed turn ends without the
- * Stop hook, so no watch starts (2026-10-27 user decision).
+ * Stop hook, so no watch starts (2026-10-27 user decision). A card no hook bound has no watch at
+ * all and does not wait (2026-10-31).
  */
 export const WAKE_FALLBACK_MS = 10 * 60 * 1000;
 /** Node flags for the long-lived processes a client starts: a 1 MB young generation keeps an idle MCP server about 2 MB smaller (2026-10-26, 26.5 → 24.1 MB). */

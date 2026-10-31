@@ -11,6 +11,7 @@ import { SCHEMA_STEPS } from "../src/modules/store/schema";
 import { RoomStore } from "../src/modules/store/room-store";
 import { hookClientPid, processHook } from "../src/modules/hooks/handler";
 import { getHostAdapter, HOST_ADAPTERS } from "../src/modules/hooks/adapters";
+import { codexThreadOf } from "../src/modules/hooks/adapters/codex";
 import { watchForWake } from "../src/modules/hooks/watch";
 import { describeWake } from "../src/modules/hooks/notices";
 import type { HookEvent, HookEventKind } from "../src/modules/hooks/types";
@@ -641,6 +642,30 @@ describe("idle wake", () => {
         expect(store.startWakeWatch(event("watch", { sessionId: "never-started" }))).toBeNull();
     });
 
+    it("leaves the ending to the prompt's own watch where prompts start one, whichever hook runs first", () => {
+        const joined = start();
+        // the prompt's watch starts before the prompt hook records the prompt: the prompt does not end it
+        const fromPrompt = watch();
+        store.applyHookEvent(event("prompt", { keepsWatch: true }), "dev");
+        expect(store.checkWakeWatch(fromPrompt, true)).toEqual({ state: "wait" });
+        // the next prompt's watch replaces it, as a turn end's does
+        const next = watch();
+        store.applyHookEvent(event("prompt", { keepsWatch: true }), "dev");
+        expect(store.checkWakeWatch(fromPrompt, true)).toEqual({ state: "stop" });
+        // that turn is stopped with Esc and never runs Stop: its prompt's watch is still there to wake the session
+        const question = ask(asker(), joined.agent_id);
+        expect(store.checkWakeWatch(next, true)).toMatchObject({ state: "wake", notices: [{ id: question }] });
+    });
+
+    it("waits a little for the card of a session whose start hook runs beside its watch", async () => {
+        const waking = watchForWake(store, event("watch"), { idleMs: 0, pollMs: 20, watchMs: 2000, startTries: 5 });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        const joined = start();
+        ask(asker(), joined.agent_id);
+        expect(await waking).toContain("question");
+        expect(await watchForWake(store, event("watch", { sessionId: "never-started" }), { idleMs: 0, pollMs: 5, watchMs: 2000, startTries: 5 })).toBeNull();
+    });
+
     it("wakes a session for every new message with no hourly limit, keeping the last hour's wake times", () => {
         const joined = start();
         const from = asker();
@@ -742,7 +767,7 @@ describe("Codex idle wake", () => {
     const THREAD_ID = "01a16d85-083e-7373-9dd6-6ae1676b6d7c";
 
     it("watches in the background and hands the wake line to the session with codex queue", async () => {
-        expect(codex.wake).toEqual({ event: "Stop", kind: "watch", timeout: 3660, async: true });
+        expect(codex.wake).toEqual([{ event: "Stop", kind: "watch", timeout: 3660, async: true }]);
         // a stand-in codex first on PATH writes down what it was given
         const bin = path.join(directory, "bin");
         fs.mkdirSync(bin);
@@ -880,6 +905,86 @@ describe("Codex idle wake", () => {
         expect(targets.find((target) => target.agent_id == mcpOnly)).toMatchObject({ host: null, session_id: null });
         expect(targets.some((target) => target.agent_id == ended.agent_id)).toBe(false);
         expect(store.wakeTargets(nowMs + 49 * 60 * 60 * 1000).map((target) => target.agent_id)).toEqual([]);
+    });
+
+    it("reads the thread a Codex tool call names, and nothing from other clients", () => {
+        const meta = { threadId: THREAD_ID, "x-codex-turn-metadata": { thread_id: THREAD_ID, turn_id: "t" } };
+        expect(codexThreadOf(meta)).toBe(THREAD_ID);
+        expect(codexThreadOf({ ...meta, threadId: undefined })).toBe(THREAD_ID);
+        expect(codexThreadOf({ "x-codex-turn-metadata": {}, threadId: THREAD_ID })).toBe(THREAD_ID);
+        // no Codex key: another client's threadId is not taken for a Codex thread
+        expect(codexThreadOf({ threadId: THREAD_ID })).toBeNull();
+        expect(codexThreadOf({ "x-codex-turn-metadata": { thread_id: "1 & calc" } })).toBeNull();
+        expect(codexThreadOf(undefined)).toBeNull();
+        expect(codexThreadOf("text")).toBeNull();
+    });
+
+    it("wakes a card no hook bound through the thread its tool calls named, without telling it hooks run", () => {
+        const joined = store.join({ room: "main", displayName: "No hooks", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        const question = ask(asker(), joined.agent_id);
+        const later = Date.now() + WAKE_FALLBACK_MS + 1000;
+        online(joined.agent_id, later);
+        expect(store.fallbackWakeCandidates(["codex"], later)).toEqual([]);
+        store.recordMcpSession(joined.agent_id, "codex", THREAD_ID);
+        expect(store.fallbackWakeCandidates(["codex"], later)).toEqual([joined.agent_id]);
+        expect(store.fallbackWakeCandidates(["claude"], later)).toEqual([]);
+        expect(store.wakeTargets(later).find((target) => target.agent_id == joined.agent_id)).toMatchObject({ host: "codex", session_id: THREAD_ID });
+        expect(store.fallbackWake(joined.agent_id, ["codex"], later)).toEqual({
+            host: "codex", sessionId: THREAD_ID, notices: [expect.objectContaining({ id: question })], unread: 1,
+        });
+        // the card is still the model's own: no hook manages its status, and a bridge that ends ends it
+        const binding = () => database.prepare("SELECT host, host_session_id, disconnected_at IS NOT NULL AS ended FROM agent WHERE id = ?").get(joined.agent_id);
+        expect(binding()).toEqual({ host: null, host_session_id: null, ended: 0 });
+        const again = store.join({ room: "main", displayName: "No hooks", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: joined.handle });
+        expect(again.hooks_manage_status_and_editing).toBeUndefined();
+        store.disconnect([joined.agent_id]);
+        expect(binding()).toEqual({ host: null, host_session_id: null, ended: 1 });
+    });
+
+    it("wakes a card no hook bound as soon as a message comes, even while it calls concos", () => {
+        const joined = store.join({ room: "main", displayName: "No hooks", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        store.recordMcpSession(joined.agent_id, "codex", THREAD_ID);
+        const question = ask(asker(), joined.agent_id);
+        store.recordCall(joined.agent_id);
+        expect(store.fallbackWakeCandidates(["codex"])).toEqual([joined.agent_id]);
+        expect(store.fallbackWake(joined.agent_id, ["codex"])).toMatchObject({ sessionId: THREAD_ID, notices: [{ id: question }] });
+        expect(store.fallbackWake(joined.agent_id, ["codex"])).toBeNull();
+    });
+
+    it("does not wake a card no hook bound for what reached it in full, since no turn end receives it", () => {
+        const joined = store.join({ room: "main", displayName: "No hooks", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        store.recordMcpSession(joined.agent_id, "codex", THREAD_ID);
+        const from = asker();
+        const seen = ask(from, joined.agent_id);
+        store.markDelivered(joined.agent_id, [seen]);
+        expect(store.fallbackWake(joined.agent_id, ["codex"])).toBeNull();
+        // a message it has not seen wakes it, with only that one pointed out
+        const unseen = ask(from, joined.agent_id);
+        expect(store.fallbackWake(joined.agent_id, ["codex"])).toMatchObject({ notices: [{ id: unseen }], unread: 2 });
+        // the person at the board may still wake it for what went out in full
+        const other = store.join({ room: "main", displayName: "Board pick", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        store.recordMcpSession(other.agent_id, "codex", "01a16d85-083e-7373-9dd6-6ae1676b6d7f");
+        const sent = ask(from, other.agent_id);
+        store.markDelivered(other.agent_id, [sent]);
+        expect(store.fallbackWake(other.agent_id, ["codex"], Date.now(), { force: true })).toMatchObject({ notices: [{ id: sent }] });
+    });
+
+    it("keeps a hook's binding first and one card per named thread", () => {
+        const hooked = start({ host: "codex", sessionId: THREAD_ID });
+        const other = "01a16d85-083e-7373-9dd6-6ae1676b6d7f";
+        store.recordMcpSession(hooked.agent_id, "codex", other);
+        expect(store.wakeTargets().find((target) => target.agent_id == hooked.agent_id)).toMatchObject({ session_id: THREAD_ID });
+        // a second card that names the same thread takes it over
+        const first = store.join({ room: "main", displayName: "First", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        const second = store.join({ room: "main", displayName: "Second", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        store.recordMcpSession(first.agent_id, "codex", other);
+        store.recordMcpSession(second.agent_id, "codex", other);
+        const sessions = database.prepare("SELECT id, mcp_session_id FROM agent WHERE id IN (?, ?, ?)").all(hooked.agent_id, first.agent_id, second.agent_id);
+        expect(sessions).toEqual(expect.arrayContaining([
+            { id: hooked.agent_id, mcp_session_id: null },
+            { id: first.agent_id, mcp_session_id: null },
+            { id: second.agent_id, mcp_session_id: other },
+        ]));
     });
 });
 
@@ -1069,6 +1174,7 @@ describe("schema migration", () => {
                 ...before, recent_folder_list: "[]", client_pid: null, blocker_since: null, context_tokens: null, context_window: null, context_at: null,
                 // a card with a name of its own counts as one a model used
                 model_joined_at: (before as { joined_at: string }).joined_at, wake_for: "all",
+                mcp_host: null, mcp_session_id: null,
             });
             expect(upgraded.prepare("SELECT * FROM card_delivery").all()).toEqual(delivery);
             const folders = JSON.stringify([{ path: "src", at: now }]);

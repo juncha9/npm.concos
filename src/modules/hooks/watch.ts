@@ -11,6 +11,11 @@ export interface WakeTimings {
     watchMs: number;
     /** How often the watch keeps the waiting session's card online; HEARTBEAT_INTERVAL_MS when absent. */
     keepAliveMs?: number;
+    /**
+     * How many times to look for the session's card, a poll (at most a second) apart; once when
+     * absent. Claude Code runs a watch from a session's start beside the hook that makes the card.
+     */
+    startTries?: number;
 }
 
 export const WAKE_TIMINGS: WakeTimings = { idleMs: WAKE_IDLE_MS, pollMs: WAKE_POLL_MS, watchMs: WAKE_WATCH_MS, keepAliveMs: HEARTBEAT_INTERVAL_MS };
@@ -48,10 +53,10 @@ export interface WakeDelivery {
 }
 
 /**
- * Idle wake: watches a session that just ended its turn. Resolves with the wake
- * message once a message for it is waiting after the quiet time, or with null when a newer
- * watch or a prompt replaces this one, the session ends, or the watch's time runs out. The
- * messages the wake carries in full count as delivered once it went out.
+ * Idle wake: watches a session that just ended its turn, or (Claude Code) just started or got a
+ * prompt. Resolves with the wake message once a message for it is waiting after the quiet time,
+ * or with null when a newer watch or a prompt replaces this one, the session ends, or the watch's
+ * time runs out. The messages the wake carries in full count as delivered once it went out.
  */
 export async function watchForWake(
     store: RoomStore,
@@ -60,7 +65,11 @@ export async function watchForWake(
     liveness: WakeLiveness = { keepOnline: true },
     delivery: WakeDelivery = {},
 ): Promise<string | null> {
-    const watch = store.startWakeWatch(event);
+    let watch = store.startWakeWatch(event);
+    for(let tries = 1; watch == null && tries < (timings.startTries ?? 1); tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(timings.pollMs, 1000)));
+        watch = store.startWakeWatch(event);
+    }
     if(watch == null) {
         return null;
     }

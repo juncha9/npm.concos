@@ -22,6 +22,8 @@ const ANIMATION_FRAME_MS = 140;
 const BOARD_MESSAGE_LIMIT = 50;
 /** Pending names shown on a message row before the rest become a count. */
 const PENDING_NAMES_SHOWN = 2;
+/** Sessions "Delete all" names in its question before the rest become a count. */
+const CLEAR_NAMES_SHOWN = 6;
 const DETAIL_CHECKPOINT_LIMIT = 3;
 const MESSAGE_BODY_INDENT = 2;
 const MESSAGE_PREVIEW_LINES = 2;
@@ -46,7 +48,7 @@ export interface RoomBoardOptions extends StatusRenderOptions {
 type BoardTab = ActivityTab;
 
 /** Object rows carry a prefix so an agent id or a message id can never collide with an action value. */
-type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | BoardTab | "toggle:ended" | "toggle:compact" | "tidy:posts" | "search:messages" | "retire:flagged" | "clear:ended" | "wake:all" | "back";
+type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "search:messages" | "retire:flagged" | "wake:all" | "back";
 
 type Poster = ReturnType<RoomStore["livePosters"]>[number];
 
@@ -158,7 +160,7 @@ function writtenLineCount(text: string): number {
  * state column, its name and unread count followed by recent edit locations. Role, blocker,
  * task and next step sit on lines aligned under the name.
  */
-function buildAgentItems(allAgents: RoomOverviewAgent[], style: Style, english: boolean, nowMs: number, showEnded: boolean, activity: RoomActivity, unicode = true, compact = false): {
+function buildAgentItems(allAgents: RoomOverviewAgent[], style: Style, english: boolean, nowMs: number, activity: RoomActivity, unicode = true, compact = false): {
     items: SelectItem<BoardValue>[];
     inactiveCount: number;
 } {
@@ -325,19 +327,6 @@ function buildAgentItems(allAgents: RoomOverviewAgent[], style: Style, english: 
         }
         const sortedMembers = [...members].sort((left, right) => left.name.localeCompare(right.name));
         for(const agent of sortedMembers) {
-            items.push(agentRow(agent));
-        }
-    }
-
-    if(showEnded == true && inactive.length > 0) {
-        items.push({
-            separator: true,
-            rule: true,
-            label: english ? "Ended sessions" : "종료된 세션",
-            hint: english ? "left, closed, or silent for 30 minutes" : "퇴장, 종료, 또는 30분 동안 신호 없음",
-        });
-        const newestFirst = [...inactive].sort((left, right) => right.updated_at.localeCompare(left.updated_at));
-        for(const agent of newestFirst) {
             items.push(agentRow(agent));
         }
     }
@@ -534,7 +523,7 @@ function buildView(
     style: Style,
     options: StatusRenderOptions,
     tab: BoardTab,
-    toggles: { showEnded: boolean; compact: boolean },
+    toggles: { compact: boolean },
     activity: RoomActivity,
     searchField: { text: string; placeholder?: string },
 ): BoardView {
@@ -542,7 +531,7 @@ function buildView(
     const overview = store.getRoomOverview(SHARED_ROOM, BOARD_MESSAGE_LIMIT);
     const nowMs = Date.now();
     activity.update(overview.agents, overview.messages, tab, nowMs);
-    // the summary and the tab count describe who is around now; ended sessions sit behind the toggle
+    // the summary and the tab count describe who is around now; ended sessions have their own screen
     const agents = overview.agents.filter((agent) => agent.human == false && isInactive(agent) == false);
 
     let items: SelectItem<BoardValue>[];
@@ -575,19 +564,15 @@ function buildView(
         items.push(...messageItems);
     }
     else {
-        const built = buildAgentItems(overview.agents, style, english, nowMs, toggles.showEnded, activity, options.unicode ?? true, toggles.compact);
+        const built = buildAgentItems(overview.agents, style, english, nowMs, activity, options.unicode ?? true, toggles.compact);
         defaultValue = built.items.find((item): item is SelectChoice<BoardValue> => "value" in item)?.value;
         items = [{ value: "toggle:compact", key: "compact", label: english ? "Compact view" : "간단히 보기", hint: toggles.compact ? (english ? "on" : "켬") : (english ? "off" : "끔") }];
         if(built.inactiveCount > 0) {
-            let toggleLabel = english ? `Show ended sessions (${built.inactiveCount})` : `종료된 세션 보기 (${built.inactiveCount})`;
-            if(toggles.showEnded == true) {
-                toggleLabel = english ? `Hide ended sessions (${built.inactiveCount})` : `종료된 세션 숨기기 (${built.inactiveCount})`;
-            }
-            items.push({ value: "toggle:ended", key: "ended", label: toggleLabel });
+            // one level down (2026-10-31 user request): shown under the live cards they sat at the end of a long list
             items.push({
-                value: "clear:ended", key: "clear",
-                label: english ? `Clear ended sessions (${built.inactiveCount})` : `종료된 세션 지우기 (${built.inactiveCount})`,
-                hint: english ? "deletes their cards and last summaries" : "카드와 마지막 요약을 지움",
+                value: "open:ended", key: "ended",
+                label: english ? `Ended sessions (${built.inactiveCount})` : `종료된 세션 (${built.inactiveCount})`,
+                hint: english ? "view · delete" : "보기 · 지우기",
             });
         }
         const flagged = agents.filter(canTakeDownFlagged);
@@ -808,7 +793,7 @@ async function setRole(prompter: Prompter, store: RoomStore, agent: RoomOverview
 
 async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOverviewAgent, options: RoomBoardOptions, activity: RoomActivity, initialAction: "name" | "role" = "name"): Promise<void> {
     const english = options.language == "en";
-    type AgentAction = `message:${number}` | "say" | "name" | "role" | "retire" | "back";
+    type AgentAction = `message:${number}` | "say" | "name" | "role" | "retire" | "delete" | "back";
     let selected: AgentAction = initialAction;
     const nameInput: SelectInput = { text: oneLine(agent.name), savedText: oneLine(agent.name), edit: true };
     const roleInput: SelectInput = { text: oneLine(agent.role), savedText: oneLine(agent.role), edit: true, placeholder: english ? "none" : "없음" };
@@ -835,6 +820,7 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
             beforeCheckpointId: null,
         });
         let pending = store.pendingFor(current.agent_id);
+        let held = store.heldEndedAgentIds().has(current.agent_id);
         let rendered: { header: string; body: string } | null = null;
         let renderedWidth = 0;
         const sections = (width: number) => {
@@ -873,12 +859,34 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
             }
             if(current.human == false && current.left == false) {
                 items.push({ value: "say", label: english ? "Send a message" : "메시지 보내기", hint: english ? "to this agent" : "이 에이전트에게" });
+            }
+            if(current.human == false && isInactive(current) == false) {
                 items.push({ separator: true });
                 items.push({
                     value: "retire",
                     label: english ? "Take down this card" : "이 카드 내리기",
                     hint: english ? "it leaves the room; unread messages go to the live card of its name" : "대합실에서 빠짐 · 미확인 메시지는 같은 이름의 살아 있는 카드로",
                 });
+                items.push({ separator: true });
+            }
+            // an ended session's card is deleted from here (2026-10-31 user request), unless a kept message names it
+            if(current.human == false && isInactive(current) == true) {
+                items.push({ separator: true });
+                if(held == false) {
+                    items.push({
+                        value: "delete",
+                        label: english ? "Delete this session" : "이 세션 지우기",
+                        hint: english ? "its card and last summary; if it comes back it joins as a new card" : "카드와 마지막 요약을 지움 · 다시 열리면 새 카드로",
+                    });
+                }
+                else {
+                    items.push({
+                        separator: true, label: "",
+                        hint: english
+                            ? "Kept: messages still name this session. It can be deleted once they expire (48 hours at most)."
+                            : "이 세션을 가리키는 메시지가 남아 있어 지울 수 없습니다. 메시지가 지워지면(최대 48시간) 지울 수 있습니다.",
+                    });
+                }
                 items.push({ separator: true });
             }
             items.push({ value: "back", label: english ? "Back" : "뒤로" });
@@ -914,6 +922,7 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
                         syncInputs(current);
                         detail = store.inspectAgent(current.agent_id, { agentId: current.agent_id, checkpointLimit: DETAIL_CHECKPOINT_LIMIT, beforeCheckpointId: null });
                         pending = store.pendingFor(current.agent_id);
+                        held = store.heldEndedAgentIds().has(current.agent_id);
                     }
                     return { question: participantName(current.name, current.client, current.human), items: detailItems(), ...frame() };
                 },
@@ -956,6 +965,24 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
         if(action == "retire") {
             await takeDownCards(prompter, store, [current], english);
             return;
+        }
+        if(action == "delete") {
+            selected = "delete";
+            const name = participantName(current.name, current.client, false);
+            const question = english
+                ? `Delete ${name}? Its card and last summary are deleted; if the session comes back it joins as a new card.`
+                : `${name} 세션을 지울까요? 카드와 마지막 요약이 지워지고, 이 세션이 다시 열리면 새 카드로 들어옵니다.`;
+            if(await confirmInPlace(prompter, question) == false) {
+                continue;
+            }
+            // the list it came from shows it gone; only a refusal needs words
+            if(store.clearEndedAgents(Date.now(), [current.agent_id]).removed == 1) {
+                return;
+            }
+            await reportInPlace(prompter, english
+                ? `${name} was not deleted: the session came back, or a message now names it.`
+                : `${name} 세션을 지우지 않았습니다. 세션이 다시 열렸거나, 이 세션을 가리키는 메시지가 생겼습니다.`);
+            continue;
         }
         selected = "say";
         const mark = prompter.mark();
@@ -1018,25 +1045,147 @@ async function takeDownCards(prompter: Prompter, store: RoomStore, cards: RoomOv
 }
 
 /**
- * Deletes ended sessions' cards now rather than after a week (2026-10-30 user request: they
- * piled up behind the toggle). Asks first, Enter being no, since a card and its last summary go.
+ * Ended and left sessions on a screen of their own, one line each, grouped by project and newest
+ * first within it (2026-10-31 user request: under the live cards they sat at the end of a long
+ * list, three lines each, and went only all at once). A session opens its card, which can delete
+ * it; "Delete all" deletes those listed that no kept message names, after naming them. Sessions a
+ * message keeps are marked. Returns when the person goes back or none are left.
  */
-async function clearEndedSessions(prompter: Prompter, store: RoomStore, english: boolean): Promise<void> {
-    const count = store.getRoomOverview(SHARED_ROOM, 0).agents.filter((agent) => agent.human == false && isInactive(agent)).length;
+async function showEndedSessions(prompter: Prompter, store: RoomStore, options: RoomBoardOptions, activity: RoomActivity): Promise<void> {
+    const english = options.language == "en";
+    const unicode = options.unicode ?? true;
+    const style = prompter.paint;
+    type EndedValue = `agent:${string}` | "clear" | "back";
+    const keptText = english ? "messages remain" : "메시지 남음";
+
+    const load = () => {
+        const nowMs = Date.now();
+        const ended = store.getRoomOverview(SHARED_ROOM, 0).agents.filter((agent) => agent.human == false && isInactive(agent));
+        const held = store.heldEndedAgentIds(nowMs);
+        const removable = ended.filter((agent) => held.has(agent.agent_id) == false);
+        const groups = new Map<string, RoomOverviewAgent[]>();
+        for(const agent of ended) {
+            const key = agent.workspace_path ?? "";
+            groups.set(key, [...(groups.get(key) ?? []), agent]);
+        }
+        const sortedGroups = [...groups.entries()].sort(([leftKey], [rightKey]) => {
+            return projectName(leftKey, english).localeCompare(projectName(rightKey, english)) || leftKey.localeCompare(rightKey);
+        });
+
+        const items: SelectItem<EndedValue>[] = [];
+        if(removable.length > 0) {
+            let hint = english ? "deletes their cards and last summaries" : "카드와 마지막 요약을 지움";
+            if(held.size > 0) {
+                hint = english ? `${held.size} kept: messages still name them` : `메시지가 남은 ${held.size}개는 남김`;
+            }
+            items.push({ value: "clear", key: "clear", label: english ? `Delete all (${removable.length})` : `모두 지우기 (${removable.length})`, hint });
+        }
+        items.push({ value: "back", label: english ? "Back" : "뒤로" }, { separator: true });
+        const order: EndedValue[] = [];
+        for(const [key, members] of sortedGroups) {
+            items.push({ separator: true, rule: true, label: projectName(key, english) });
+            const newestFirst = [...members].sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+            for(const agent of newestFirst) {
+                order.push(`agent:${agent.agent_id}`);
+                const kept = held.has(agent.agent_id);
+                items.push({
+                    value: `agent:${agent.agent_id}`,
+                    key: agent.agent_id,
+                    label: oneLine(agent.name),
+                    // name, age, a kept mark, then as much of the last task as fits
+                    lines: (active, width) => {
+                        const name = participantName(agent.name, agent.client, false);
+                        const parts: LinePart[] = [
+                            { text: compactText(name, Math.max(4, width - 16), unicode), paint: active ? (text) => style.bold(style.accent(text)) : style.bold },
+                            { text: ` · ${age(agent.updated_at, nowMs, english)}`, paint: style.dim },
+                        ];
+                        if(kept == true) {
+                            parts.push({ text: " · ", paint: style.dim }, { text: keptText, paint: style.warning });
+                        }
+                        const task = oneLine(agent.task);
+                        const remaining = width - parts.reduce((total, part) => total + displayWidth(part.text), 0) - 3;
+                        if(task != "" && remaining >= 6) {
+                            parts.push({ text: " · ", paint: style.dim }, { text: compactText(task, remaining, unicode), paint: style.dim });
+                        }
+                        return [parts];
+                    },
+                });
+            }
+        }
+        return {
+            question: english ? `Ended sessions · ${ended.length}` : `종료된 세션 ${ended.length}개`,
+            banner: [[{ text: english ? "Left, closed, or silent for 30 minutes. A session that calls again comes back." : "퇴장·종료했거나 30분 동안 신호가 없는 세션입니다. 다시 호출하면 돌아옵니다.", paint: style.dim }]],
+            items, ended, removable, order,
+        };
+    };
+
+    let selected: EndedValue | undefined;
+    let previousOrder: EndedValue[] = [];
+    for(;;) {
+        let view = load();
+        if(view.ended.length == 0) {
+            return;
+        }
+        // a deleted session's row is gone: stay at its place, on the session that followed it
+        if(selected != null && selected.startsWith("agent:") && view.order.includes(selected) == false) {
+            const index = previousOrder.indexOf(selected);
+            const following = previousOrder.slice(index + 1).find((value) => view.order.includes(value));
+            selected = following ?? view.order.at(-1);
+        }
+        previousOrder = view.order;
+        const picked: EndedValue = await selectInPlace(prompter, view.question, view.items, {
+            cancelValue: "back", defaultValue: selected ?? view.order[0], banner: view.banner,
+            refresh: {
+                intervalMs: BOARD_REFRESH_MS,
+                load: () => {
+                    view = load();
+                    previousOrder = view.order;
+                    return { question: view.question, banner: view.banner, items: view.items };
+                },
+            },
+        });
+        if(picked == "back") {
+            return;
+        }
+        selected = picked;
+        if(picked == "clear") {
+            await deleteEndedSessions(prompter, store, view.removable, english);
+            continue;
+        }
+        const agent = view.ended.find((candidate) => `agent:${candidate.agent_id}` == picked);
+        if(agent != null) {
+            await showAgent(prompter, store, agent, options, activity);
+        }
+    }
+}
+
+/**
+ * Deletes the listed ended sessions after one question naming them (Enter is no, since cards and
+ * last summaries go). Only these go: one that ended meanwhile was not shown, and one that came
+ * back or a message now names stays, which the report says.
+ */
+async function deleteEndedSessions(prompter: Prompter, store: RoomStore, sessions: RoomOverviewAgent[], english: boolean): Promise<void> {
+    // names alone: the list sits in parentheses, and "Name (Client)" would nest them
+    const names = sessions.map((agent) => oneLine(agent.name));
+    let listed = names.join(", ");
+    if(names.length > CLEAR_NAMES_SHOWN) {
+        const rest = names.length - (CLEAR_NAMES_SHOWN - 1);
+        listed = `${names.slice(0, CLEAR_NAMES_SHOWN - 1).join(", ")} ${english ? `and ${rest} more` : `외 ${rest}개`}`;
+    }
+    const count = sessions.length;
     const question = english
-        ? `Clear ${count} ended session${count == 1 ? "" : "s"}? Their cards and last summaries are deleted; a session that comes back joins as a new card.`
-        : `종료된 세션 ${count}개를 지울까요? 카드와 마지막 요약이 지워지고, 다시 열린 세션은 새 카드로 들어옵니다.`;
+        ? `Delete ${count} ended session${count == 1 ? "" : "s"} (${listed})? Their cards and last summaries are deleted; a session that comes back joins as a new card.`
+        : `종료된 세션 ${count}개(${listed})를 지울까요? 카드와 마지막 요약이 지워지고, 다시 열린 세션은 새 카드로 들어옵니다.`;
     if(await confirmInPlace(prompter, question) == false) {
         return;
     }
-    const { removed, kept } = store.clearEndedAgents();
-    let report = english ? `Cleared ${removed} ended session${removed == 1 ? "" : "s"}.` : `종료된 세션 ${removed}개를 지웠습니다.`;
-    if(kept > 0) {
-        report += english
-            ? ` ${kept} stay${kept == 1 ? "s" : ""} until the messages that name ${kept == 1 ? "it" : "them"} expire.`
-            : ` ${kept}개는 그 카드를 가리키는 메시지가 지워질 때까지 남깁니다.`;
+    const { removed } = store.clearEndedAgents(Date.now(), sessions.map((agent) => agent.agent_id));
+    if(removed < count) {
+        const stayed = count - removed;
+        await reportInPlace(prompter, english
+            ? `Deleted ${removed}. ${stayed} stayed: the session came back, or a message now names it.`
+            : `${removed}개를 지웠습니다. ${stayed}개는 세션이 다시 열렸거나 그 세션을 가리키는 메시지가 생겨 남겼습니다.`);
     }
-    await reportInPlace(prompter, report);
 }
 
 /** Keeps a short report on screen until Enter or Esc, then takes it away again. */
@@ -1185,7 +1334,7 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
         // opening the board sweeps too, so residue goes even when no agent bridge is running
         store.cleanUp();
         let tab: BoardTab = "tab:agents";
-        const toggles = { showEnded: false, compact: false };
+        const toggles = { compact: false };
         const activity = new RoomActivity(prompter.isInteractive, prompter.motionEnabled, options.unicode ?? true, english);
         // the Messages tab's search row; kept here so the text outlives each refresh
         const searchField = {
@@ -1240,10 +1389,14 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
                 view = loadView();
                 continue;
             }
-            if(picked == "toggle:ended") {
-                toggles.showEnded = toggles.showEnded == false;
+            if(picked == "open:ended") {
                 selected[tab] = picked;
+                await showEndedSessions(prompter, store, options, activity);
                 view = loadView();
+                // with every ended session deleted the row is gone; start on the cards again
+                if(view.items.some((item) => "value" in item && item.value == picked) == false) {
+                    delete selected[tab];
+                }
                 continue;
             }
             if(picked == "toggle:compact") {
@@ -1269,11 +1422,6 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             if(picked == "retire:flagged") {
                 const flagged = view.agents.filter(canTakeDownFlagged);
                 await takeDownCards(prompter, store, flagged, english);
-                view = loadView();
-                continue;
-            }
-            if(picked == "clear:ended") {
-                await clearEndedSessions(prompter, store, english);
                 view = loadView();
                 continue;
             }

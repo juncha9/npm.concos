@@ -1448,7 +1448,8 @@ export class RoomStore {
             if(event.kind == "turn-end" || event.kind == "session-end") editing = [];
             const status = event.kind == "prompt" ? "working" : event.kind == "turn-end" ? "waiting" : current.status;
             const { values, cardChanged, editingChanged } = applyCardUpdate(current, { status, editing });
-            // a prompt means the session is in use: an idle-wake watch from the previous turn ends
+            // a prompt means the session is in use: an idle-wake watch from the previous turn ends,
+            // unless the prompt starts a watch of its own that replaces it
             this.prepare(`
                 UPDATE agent SET status = :status, editing_list = :editing, recent_folder_list = :recent_folder_list,
                     revision = revision + :changed, changed_seq = :seq,
@@ -1463,7 +1464,7 @@ export class RoomStore {
                 changed: Number(cardChanged), seq: cardChanged ? this.nextSeq() : current.changed_seq,
                 editing_changed: Number(editingChanged), now,
                 disconnected: event.kind == "session-end" ? now : null,
-                wake_step: event.kind == "prompt" ? 1 : 0,
+                wake_step: event.kind == "prompt" && event.keepsWatch != true ? 1 : 0,
             });
             // a session that started before 0.1.16 learns its client from its next hook
             this.recordClientPid(row.id, event.clientPid);
@@ -1574,7 +1575,10 @@ export class RoomStore {
      */
     wakeTargets(nowMs: number = Date.now()): WakeTarget[] {
         const rows = this.prepare(`
-            SELECT id, display_name, client, host, host_session_id, status, last_seen_at
+            SELECT id, display_name, client,
+                CASE WHEN host_session_id IS NULL THEN mcp_host ELSE host END AS host,
+                COALESCE(host_session_id, mcp_session_id) AS host_session_id,
+                status, last_seen_at
             FROM agent
             WHERE room = :room
                 AND is_human = 0
@@ -1595,18 +1599,22 @@ export class RoomStore {
      * The cards `fallbackWake` may wake: bound to a session of one of `hosts`, online, and quiet
      * for `WAKE_FALLBACK_MS`. Every MCP server looks at all of them, not only the cards joined
      * through it, so one server of this version on the machine covers every such session, even
-     * those whose own server is older (2026-10-27 user decision).
+     * those whose own server is older (2026-10-27 user decision). A card no hook bound counts
+     * through the session its tool calls named, and need not be quiet: no watch wakes it
+     * (2026-10-31: Codex without trusted hooks).
      */
     fallbackWakeCandidates(hosts: string[], nowMs: number = Date.now()): string[] {
         const rows = this.prepare(`
             SELECT id
             FROM agent
-            WHERE host IN (SELECT value FROM json_each(:hosts))
-                AND host_session_id IS NOT NULL
+            WHERE (
+                    (host IN (SELECT value FROM json_each(:hosts)) AND host_session_id IS NOT NULL)
+                    OR (host_session_id IS NULL AND mcp_host IN (SELECT value FROM json_each(:hosts)) AND mcp_session_id IS NOT NULL)
+                )
                 AND left_at IS NULL
                 AND disconnected_at IS NULL
                 AND last_seen_at >= :online_since
-                AND (last_call_at IS NULL OR last_call_at <= :quiet_since)
+                AND (host_session_id IS NULL OR last_call_at IS NULL OR last_call_at <= :quiet_since)
             ORDER BY id
         `).all({
             hosts: JSON.stringify(hosts),
@@ -1623,6 +1631,8 @@ export class RoomStore {
      * bound to a session of one of `hosts` and online, has not acted for as long, the wake is
      * recorded as a watch records it, any watch still running ends, and the session to wake comes
      * back. An offline card is left alone: its session may have closed without its end hook.
+     * A card no hook bound has no watch to wait for, so it wakes at once, but only for messages
+     * that have not reached it in full: no turn end receives those for it (2026-10-31).
      * `force`, for the person at the board waking every session, skips the online and waiting
      * conditions; the wake still needs a message not pointed out yet.
      *
@@ -1632,12 +1642,17 @@ export class RoomStore {
         const force = options.force == true;
         // the wake, and the wake times within the last hour
         const look = (): { wake: FallbackWake; woken: string[] } | null => {
+            // a hook's binding first; otherwise the session the card's tool calls named
             const row = this.prepare(`
-                SELECT host, host_session_id, hook_nudged_seq, woken_at_list, last_call_at, last_seen_at, wake_for
+                SELECT
+                    CASE WHEN host_session_id IS NULL THEN mcp_host ELSE host END AS host,
+                    COALESCE(host_session_id, mcp_session_id) AS host_session_id,
+                    host_session_id IS NOT NULL AS hooked,
+                    hook_nudged_seq, woken_at_list, last_call_at, last_seen_at, wake_for
                 FROM agent
                 WHERE id = :id AND left_at IS NULL AND disconnected_at IS NULL
             `).get({ id: agentId }) as {
-                host: string | null; host_session_id: string | null; hook_nudged_seq: number; woken_at_list: string;
+                host: string | null; host_session_id: string | null; hooked: number; hook_nudged_seq: number; woken_at_list: string;
                 last_call_at: string | null; last_seen_at: string; wake_for: WakeFor;
             } | undefined;
             if(row == null || row.host == null || row.host_session_id == null || hosts.includes(row.host) == false) {
@@ -1646,15 +1661,17 @@ export class RoomStore {
             if(force == false && nowMs - Date.parse(row.last_seen_at) > OFFLINE_AFTER_MS) {
                 return null;
             }
-            if(force == false && row.last_call_at != null && nowMs - Date.parse(row.last_call_at) < WAKE_FALLBACK_MS) {
+            // how long the agent and the message stay quiet first: a hooked card leaves the wake to its watch
+            const waitMs = row.hooked == 1 ? WAKE_FALLBACK_MS : 0;
+            if(force == false && row.last_call_at != null && nowMs - Date.parse(row.last_call_at) < waitMs) {
                 return null;
             }
-            const notices = this.hookNotices(agentId, row.hook_nudged_seq, row.wake_for == "all");
+            const notices = this.hookNotices(agentId, row.hook_nudged_seq, row.wake_for == "all", force == false && row.hooked == 0);
             if(notices.length == 0) {
                 return null;
             }
             const oldest = this.prepare(`SELECT created_at FROM message WHERE id = :id`).get({ id: notices[0].id }) as { created_at: string };
-            if(force == false && nowMs - Date.parse(oldest.created_at) < WAKE_FALLBACK_MS) {
+            if(force == false && nowMs - Date.parse(oldest.created_at) < waitMs) {
                 return null;
             }
             const woken = parseList(row.woken_at_list).filter((at) => nowMs - Date.parse(at) < 60 * 60 * 1000);
@@ -3072,21 +3089,40 @@ export class RoomStore {
     }
 
     /**
-     * The board's "Clear ended sessions": deletes the cards of sessions that left or ended, with
-     * their checkpoints, now instead of after AGENT_RETENTION_MS (2026-10-30 user request: ended
-     * sessions piled up on the board). A card a kept message still names, as sender or recipient
-     * or by an unread receipt, stays until that message goes, so no message loses an end. People
-     * stay. Returns how many went and how many stayed for their messages.
+     * Agent cards of sessions that left or ended, each with whether a kept message still names it,
+     * as sender or recipient or by an unread receipt: such a card cannot be deleted before that
+     * message goes, since the message's agent references restrict it.
      */
-    clearEndedAgents(nowMs: number = Date.now()): { removed: number; kept: number } {
+    private endedAgentsNamed(nowMs: number): { id: string; named: number }[] {
+        return this.prepare(`
+            SELECT A.id,
+                EXISTS (SELECT 1 FROM message AS M WHERE M.sender_agent_id = A.id OR M.recipient_agent_id = A.id)
+                OR EXISTS (SELECT 1 FROM message_receipt AS R WHERE R.agent_id = A.id AND R.received_at IS NULL) AS named
+            FROM agent AS A
+            WHERE A.is_human = 0 AND NOT ${ACTIVE_AGENT_CONDITION}
+        `).all({ active_since: activeSince(nowMs) }) as { id: string; named: number }[];
+    }
+
+    /** Ids of the ended or left cards a kept message still names; the board marks them as kept and offers no delete. */
+    heldEndedAgentIds(nowMs: number = Date.now()): Set<string> {
+        return new Set(this.endedAgentsNamed(nowMs).filter((row) => row.named != 0).map((row) => row.id));
+    }
+
+    /**
+     * The board's ended sessions: deletes the cards of sessions that left or ended, with their
+     * checkpoints, now instead of after AGENT_RETENTION_MS (2026-10-30 user request: ended sessions
+     * piled up on the board). `agentIds` limits it to the cards the person was shown (2026-10-31:
+     * one at a time, or all listed), so a session that ended meanwhile is not deleted unseen. A card
+     * a kept message still names stays until that message goes, so no message loses an end, and so
+     * does a session that came back. People stay. Returns how many went and how many stayed for
+     * their messages.
+     */
+    clearEndedAgents(nowMs: number = Date.now(), agentIds: string[] | null = null): { removed: number; kept: number } {
         return runInTransaction(this.database, () => {
-            const ended = this.prepare(`
-                SELECT A.id,
-                    EXISTS (SELECT 1 FROM message AS M WHERE M.sender_agent_id = A.id OR M.recipient_agent_id = A.id)
-                    OR EXISTS (SELECT 1 FROM message_receipt AS R WHERE R.agent_id = A.id AND R.received_at IS NULL) AS named
-                FROM agent AS A
-                WHERE A.is_human = 0 AND NOT ${ACTIVE_AGENT_CONDITION}
-            `).all({ active_since: activeSince(nowMs) }) as { id: string; named: number }[];
+            let ended = this.endedAgentsNamed(nowMs);
+            if(agentIds != null) {
+                ended = ended.filter((row) => agentIds.includes(row.id));
+            }
             const removable = ended.filter((row) => row.named == 0).map((row) => row.id);
             this.deleteAgents(removable);
             return { removed: removable.length, kept: ended.length - removable.length };
@@ -3218,6 +3254,23 @@ export class RoomStore {
                 WHERE id = :id AND left_at IS NULL
             `).run({ now: new Date().toISOString(), id: agentId });
             this.acknowledgeDelivered(agentId);
+        });
+    }
+
+    /**
+     * The client session the agent's tool call named, kept for idle wake (2026-10-31 user decision:
+     * a Codex session whose hooks never ran had no thread to wake). One card per session: another
+     * card that named it lets go. Only the wake reads it; the card's content does not change.
+     */
+    recordMcpSession(agentId: string, host: string, sessionId: string): void {
+        runInTransaction(this.database, () => {
+            this.prepare(`
+                UPDATE agent SET mcp_host = NULL, mcp_session_id = NULL
+                WHERE mcp_host = :host AND mcp_session_id = :session_id AND id <> :id
+            `).run({ host: host, session_id: sessionId, id: agentId });
+            this.prepare(`
+                UPDATE agent SET mcp_host = :host, mcp_session_id = :session_id WHERE id = :id
+            `).run({ host: host, session_id: sessionId, id: agentId });
         });
     }
 
