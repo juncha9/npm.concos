@@ -32,12 +32,6 @@ function contextTokenCount(tokens: number): string {
     return tokens < 1000 ? String(tokens) : `${Math.floor(tokens / 1000)}K`;
 }
 
-/** List rows stay quiet until an agent's measured context reaches the warning threshold. */
-export function contextWarning(agent: RoomOverviewAgent, english: boolean): string {
-    if(agent.human || agent.context == null || agent.context.tokens < CONTEXT_WARN_TOKENS) return "";
-    return `${english ? "ctx" : "문맥"} ${contextTokenCount(agent.context.tokens)}`;
-}
-
 /** Keep stored text from changing the terminal layout or its colors. */
 export function plain(text: string): string {
     return stripVTControlCharacters(text).replace(/\r\n?/g, "\n").replace(/\t/g, "    ").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");

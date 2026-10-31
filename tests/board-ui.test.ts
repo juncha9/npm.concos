@@ -122,19 +122,18 @@ describe("session context on the board", () => {
         expect(row).toContain(`${expected} · 3m ago`);
     });
 
-    it.each([199_999, 200_000, 200_001])("warns in both list modes and the detail at the exact threshold (%s tokens)", async (tokens) => {
+    it.each([199_999, 200_000, 200_001])("warns in the detail at the exact threshold, and in neither list mode (%s tokens)", async (tokens) => {
         const reader = agent("Reader");
         const at = measured(reader, tokens);
         const row = detail(reader, { color: true }).split("\n").find((line) => line.includes("Context"))!;
         const output = await board("compact\nback\n");
         if(tokens >= 200_000) {
             expect(row).toContain("\u001b[33m");
-            expect(output.match(/ctx 200K/g)).toHaveLength(2);
         }
         else {
             expect(row).not.toContain("\u001b[33m");
-            expect(output).not.toContain("ctx ");
         }
+        expect(output).not.toContain("ctx ");
         expect(database.prepare("SELECT context_tokens, context_window, context_at FROM agent WHERE id = ?").get(reader))
             .toEqual({ context_tokens: tokens, context_window: null, context_at: at });
     });
@@ -163,45 +162,26 @@ describe("session context on the board", () => {
         measured(reader, 205_000, 475_000);
         expect(detail(reader, { language: "ko" })).toMatch(/문맥 +475K 중 205K 토큰 · 3분 전/);
         const output = await board("compact\nback\n", undefined, { language: "ko" });
-        expect(output.match(/문맥 205K/g)).toHaveLength(2);
+        expect(output).not.toContain("문맥 205K");
         expect(output).not.toContain("ctx ");
     });
 
-    it.each([[false, true], [true, true], [false, false], [true, false]])("keeps the warning and unread count visible at 54 columns (compact=%s, color=%s)", async (compact, color) => {
-        vi.stubEnv("NO_COLOR", color ? undefined : "1");
+    it.each([false, true])("leaves a large context out of the row at 54 columns, keeping the unread count (compact=%s)", async (compact) => {
         const reader = agent("A fairly long agent name");
         send(agent("Reporter"), reader);
         measured(reader, 562_000);
         const tty = terminal(54, 20);
         try {
-            await vi.waitFor(() => expect(tty.visible()).toContain("ctx 562K"));
+            await vi.waitFor(() => expect(tty.visible()).toContain("(1 unread)"));
             if(compact) {
                 await tty.key("1");
                 await tty.key("\r");
                 await vi.waitFor(() => expect(tty.visible()).toMatch(/Compact view +on/));
             }
-            const row = tty.screen.visible().find((line) => line.includes("ctx 562K"))!;
-            expect(row).toContain("(1 unread)");
+            const row = tty.screen.visible().find((line) => line.includes("(1 unread)"))!;
+            expect(row).toContain("A fairly long agent name");
             expect(displayWidth(row)).toBeLessThanOrEqual(53);
-            if(color) expect(tty.written()).toMatch(/\u001b\[33mctx 562K\u001b\[39m/);
-            else expect(tty.written()).not.toMatch(/\u001b\[33mctx 562K/);
-        }
-        finally { await tty.close(); }
-    });
-
-    it("refreshes the warning without moving the selected agent when its measured size changes", async () => {
-        const reader = agent("Reader");
-        measured(reader, 150_000);
-        const tty = terminal();
-        try {
-            await vi.waitFor(() => expect(tty.visible()).toContain("Reader (Codex)"));
-            expect(tty.visible()).not.toContain("ctx ");
-            measured(reader, 250_000);
-            await vi.waitFor(() => expect(tty.visible()).toContain("ctx 250K"), { timeout: 2000 });
-            expect(tty.screen.visible().find((line) => /^[❯>]/.test(line))).toContain("Reader (Codex)");
-            measured(reader, 199_999);
-            await vi.waitFor(() => expect(tty.visible()).not.toContain("ctx "), { timeout: 2000 });
-            expect(tty.screen.visible().find((line) => /^[❯>]/.test(line))).toContain("Reader (Codex)");
+            expect(tty.visible()).not.toContain("562K");
         }
         finally { await tty.close(); }
     });
@@ -839,7 +819,8 @@ describe("board views and navigation", () => {
             .run(JSON.stringify([{ path: "tests", at: new Date().toISOString() }]), long);
         const output = await board("compact\ncompact\nA\nback\nback\n");
         const views = output.split("? Waiting room").slice(1);
-        for(const view of views.slice(0, 3)) {
+        // the full view before and after compact; the compact view shows no folder
+        for(const view of [views[0], views[2]]) {
             const shortLine = view.split("\n").find((line) => line.includes("A (Codex)"))!;
             const longLine = view.split("\n").find((line) => line.includes("Longest name (Codex)"))!;
             expect(shortLine).toContain("(1 unread)");
@@ -850,6 +831,8 @@ describe("board views and navigation", () => {
             expect(longLine).toContain("Longest name (Codex) · tests · just now");
             expect(view).not.toMatch(/\n +Folder/);
         }
+        expect(views[1].split("\n").find((line) => line.includes("A (Codex)"))).toMatch(/A \(Codex\) \(1 unread\) · just now$/);
+        expect(views[1].split("\n").find((line) => line.includes("Longest name (Codex)"))).toMatch(/Longest name \(Codex\) · just now$/);
         const detail = output.split("? A (Codex)")[1];
         expect(detail).toMatch(/A \(Codex\) \(1 unread\) +src\/cli/);
         expect(output).toMatch(/Reported \(Codex\) · docs \(reported\)/);
@@ -876,7 +859,8 @@ describe("board views and navigation", () => {
         expect(output).not.toContain(". (reported)");
         if(edited) {
             const views = output.split("? Waiting room").slice(1);
-            for(const view of views.slice(0, 3)) expect(view).toMatch(/Root card \(Codex\) · \(root\)/);
+            for(const view of [views[0], views[2]]) expect(view).toMatch(/Root card \(Codex\) · \(root\)/);
+            expect(views[1]).not.toContain("(root)");
             expect(output.split("? Root card (Codex)")[1]).toMatch(/Root card \(Codex\) +\(root\)/);
         }
         else {
@@ -1047,7 +1031,7 @@ describe("board views and navigation", () => {
         expect(output).not.toContain("Ended sessions (");
     });
 
-    it.each([false, true])("places a refreshed pulse directly between name and folder without moving the selected card (compact=%s)", async (compact) => {
+    it.each([false, true])("places a refreshed pulse directly after the name, before any folder, without moving the selected card (compact=%s)", async (compact) => {
         const target = agent("Alpha");
         agent("A much longer participant name");
         update(target, { task: "Old task" });
@@ -1059,9 +1043,11 @@ describe("board views and navigation", () => {
             await tty.key("5");
             const before = tty.screen.visible().findIndex((line) => /[>❯].*Alpha/.test(line));
             expect(before).toBeGreaterThanOrEqual(0);
-            expect(tty.visible()).toContain("Alpha (Codex) · src/card · just now");
+            // a compact row shows the task in place of the folder
+            const after = compact ? " · just now · " : " · src/card · just now";
+            expect(tty.visible()).toContain(`Alpha (Codex)${after}`);
             update(target, { task: "New task" });
-            await vi.waitFor(() => expect(tty.visible()).toContain("Alpha (Codex) · UPDATED · src/card · just now"), { timeout: 1800 });
+            await vi.waitFor(() => expect(tty.visible()).toContain(`Alpha (Codex) · UPDATED${after}`), { timeout: 1800 });
             expect(tty.screen.visible().findIndex((line) => /[>❯].*Alpha/.test(line))).toBe(before);
         }
         finally { await tty.close(); }
@@ -1244,7 +1230,7 @@ describe("board views and navigation", () => {
         finally { await tty.close(); }
     });
 
-    it("keeps a reported subfolder and unread count in a compact card at 54 columns", async () => {
+    it("keeps the unread count and the task, not the folder, in a compact card at 54 columns", async () => {
         const reader = agent("A fairly long agent name");
         const reporter = agent("Reporter");
         update(reader, { task: "Review checkout", nextStep: "Long next step hidden in compact view" });
@@ -1257,7 +1243,10 @@ describe("board views and navigation", () => {
             await tty.key("1");
             await tty.key("\r");
             await vi.waitFor(() => expect(tty.visible()).toMatch(/Compact view +on/));
-            expect(tty.screen.visible().find((line) => line.includes("(1 unread)"))).toMatch(/A fairly.*\(1 unread\).*\(reported\)/);
+            const row = tty.screen.visible().find((line) => line.includes("(1 unread)"))!;
+            expect(row).toMatch(/A fairly.*\(1 unread\).*Review/);
+            expect(row).not.toContain("(reported)");
+            expect(displayWidth(row)).toBeLessThanOrEqual(53);
             expect(tty.visible()).not.toContain("Long next step");
         }
         finally { await tty.close(); }

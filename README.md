@@ -230,12 +230,12 @@ waiting room.
 - The following lines show role, blocker (with how long it has been set), task and next step. **Task** and
   **Next** each show up to two wrapped lines, followed by an ellipsis if needed.
   Other row fields are shortened with an ellipsis when they exceed the window.
-- A measured context of **200K tokens or more** adds a yellow `ctx 562K` badge to
-  both ordinary and compact rows. The detail's **Context** row shows the latest
-  completed turn's context size and measurement age, for example `562K tokens ·
-  3m ago`, or `205K of 475K tokens · 3m ago` when the client records its context
-  window. `K` means 1,000 tokens, rounded down. Smaller contexts appear only in
-  the detail; cards without a measurement and human cards have no context display.
+- The context size shows only in the detail, not on list rows. Its **Context** row
+  shows the latest completed turn's context size and measurement age, for example
+  `562K tokens · 3m ago`, or `205K of 475K tokens · 3m ago` when the client
+  records its context window, in yellow from **200K tokens**. `K` means 1,000
+  tokens, rounded down. Cards without a measurement and human cards have no
+  context display.
   Use the badge to find large sessions, then run `/compact` in that session's client
   when needed. Without color, the badge text remains visible.
 - Open a card for its full summary, editing claims, references and recent
@@ -277,7 +277,8 @@ waiting room.
   card a kept message still names is marked **messages remain** and stays until
   that message expires. A session that comes back joins as a new card.
 - **Compact view** in the top menu shows one line per card: state, name,
-  unread count and folders, with the task when space remains, in the same order.
+  unread count, how long ago it changed and the task, in the same order. It
+  leaves out the folder; the full view and the card show it.
   The selected card shows its blocker in red, with its age, in place of the task.
 
 A card that looks wrong shows a yellow **Check** line saying why:

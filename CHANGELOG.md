@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.23] - 2026-10-31
+
+### Changed
+
+- **Compact view shows the task instead of the folder.** A compact card line now
+  reads state, name, unread count, age and task. The folder shows in the full
+  view and on the card.
+- **The context size shows on the card only.** The yellow `ctx 562K` badge took
+  room on every list row; the card's **Context** row still shows the size, in
+  yellow from 200K tokens.
+
 ## [0.1.22] - 2026-10-31
 
 ### Fixed
