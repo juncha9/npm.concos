@@ -1637,7 +1637,8 @@ export class RoomStore {
      * A card no hook bound has no watch to wait for, so it wakes at once, but only for messages
      * that have not reached it in full: no turn end receives those for it (2026-10-31).
      * `force`, for the person at the board waking every session, skips the online and waiting
-     * conditions; the wake still needs a message not pointed out yet.
+     * conditions; the wake still needs a message not pointed out yet. A wake taken back by
+     * `undoWake` is tried again `WAKE_FALLBACK_MS` after that try.
      *
      * Reads take no lock; the wake is checked again under the write lock before it is recorded.
      */
@@ -1678,6 +1679,14 @@ export class RoomStore {
                 return null;
             }
             const woken = parseList(row.woken_at_list).filter((at) => nowMs - Date.parse(at) < 60 * 60 * 1000);
+            // a message older than the last wake yet not pointed out: that wake failed and `undoWake`
+            // took it back. Without the wait every MCP server would run the client again at each heartbeat
+            if(force == false && woken.length > 0) {
+                const triedMs = Date.parse(woken[woken.length - 1]);
+                if(Date.parse(oldest.created_at) < triedMs && nowMs - triedMs < WAKE_FALLBACK_MS) {
+                    return null;
+                }
+            }
             return { wake: { host: row.host, sessionId: row.host_session_id, notices: notices, unread: this.countPending(agentId) }, woken: woken };
         };
         if(look() == null) {
@@ -1700,6 +1709,20 @@ export class RoomStore {
             });
             return confirmed.wake;
         });
+    }
+
+    /**
+     * Takes back a wake whose delivery failed: a wake is recorded before it goes out, so the failed
+     * one would keep its messages from ever waking the session again (2026-11-02 report: a note
+     * stayed unread 37 minutes, until another message came). `notices` are the ones the wake pointed
+     * out. Its time stays in `woken_at_list`, which spaces the tries. A position that moved since,
+     * through a newer wake, stays where it is.
+     */
+    undoWake(agentId: string, notices: HookNotice[]): void {
+        this.prepare(`
+            UPDATE agent SET hook_nudged_seq = :before
+            WHERE id = :id AND hook_nudged_seq = :recorded
+        `).run({ id: agentId, before: notices[0].seq - 1, recorded: notices[notices.length - 1].seq });
     }
 
     /**

@@ -758,15 +758,42 @@ describe("idle wake", () => {
         expect(await watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 40 })).toBeNull();
     });
 
-    it("counts a carried text as delivered only once the host took the wake", async () => {
+    it("takes a wake the host did not take back, keeps the reason, and counts nothing as delivered", async () => {
         const joined = start();
         const from = asker();
         const id = ask(from, joined.agent_id);
-        const failing = watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 2000 }, { keepOnline: true }, {
-            deliver: () => Promise.reject(new Error("codex queue failed")),
-        });
-        await expect(failing).rejects.toThrow("codex queue failed");
+        vi.stubEnv("CONCOS_HOME", directory);
+        let failed: string | null = "not finished";
+        try {
+            failed = await watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 2000 }, { keepOnline: true }, {
+                deliver: () => Promise.reject(new Error("codex queue failed (exit 1): no such thread")),
+            });
+        }
+        finally { vi.unstubAllEnvs(); }
+        expect(failed).toBeNull();
         expect(database.prepare("SELECT delivered_at FROM message_receipt WHERE message_id = ?").get(id)).toEqual({ delivered_at: null });
+        expect(store.pendingFor(joined.agent_id)).toMatchObject([{ id: id, notified: false, wake_target: true }]);
+        const logged = JSON.parse(fs.readFileSync(path.join(directory, "wake-failures.log"), "utf8"));
+        expect(logged).toMatchObject({ source: "watch", agent_id: joined.agent_id, reason: "codex queue failed (exit 1): no such thread" });
+        // nothing else needs to come for it: the next watch wakes for the same message
+        expect(await watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 2000 })).toContain(`question #${id}`);
+    });
+
+    it("still takes the wake back when the database stays busy for a moment", async () => {
+        const joined = start();
+        const id = ask(asker(), joined.agent_id);
+        const undo = vi.spyOn(store, "undoWake").mockImplementationOnce(() => { throw new Error("database is locked"); });
+        vi.stubEnv("CONCOS_HOME", directory);
+        try {
+            await watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 2000 }, { keepOnline: true }, {
+                deliver: () => Promise.reject(new Error("codex queue failed")),
+            });
+        }
+        finally {
+            vi.unstubAllEnvs();
+            undo.mockRestore();
+        }
+        expect(store.pendingFor(joined.agent_id)).toMatchObject([{ id: id, notified: false }]);
     });
 });
 
@@ -809,6 +836,23 @@ describe("Codex idle wake", () => {
         await expect(codex.deliverWake!("session-1 & calc", "line")).rejects.toThrow(/invalid Codex session id/);
     });
 
+    it("reports a failed codex queue by its exit code and stderr, never the text it was given", async () => {
+        const bin = path.join(directory, "bin");
+        fs.mkdirSync(bin);
+        fs.writeFileSync(path.join(bin, "fake-codex.cjs"), `console.error("no such thread"); process.exit(3);`);
+        if(process.platform == "win32") {
+            fs.writeFileSync(path.join(bin, "codex.cmd"), `@"${process.execPath}" "%~dp0fake-codex.cjs" %*\r\n`);
+        }
+        else {
+            fs.writeFileSync(path.join(bin, "codex"), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake-codex.cjs" "$@"\n`, { mode: 0o755 });
+        }
+        vi.stubEnv("PATH", `${bin}${path.delimiter}${process.env.PATH}`);
+        try {
+            await expect(codex.deliverWake!(THREAD_ID, "a private message")).rejects.toThrow(/^codex queue failed \(exit 3\): no such thread$/);
+        }
+        finally { vi.unstubAllEnvs(); }
+    });
+
     const asker = () => store.join({ room: "main", displayName: "Asker", client: "Claude Code", workingDirectory: directory, workspaceRoot: null, resumeHandle: null }).agent_id;
     const ask = (from: string, to: string) => store.sendMessage(from, { to, kind: "question", text: "body", replyTo: null, requestId: null }).message_id;
     // runs `act` with the clock at `ms`
@@ -842,6 +886,51 @@ describe("Codex idle wake", () => {
         expect(store.fallbackWake(joined.agent_id, ["codex"], nowMs + WAKE_FALLBACK_MS + 2000)).toBeNull();
         expect(store.checkWakeWatch(live, true)).toEqual({ state: "stop" });
         expect(card(joined.agent_id).status).toBe("working");
+    });
+
+    it("tries a wake that was taken back again after the wait, not at every heartbeat", () => {
+        const joined = start({ host: "codex", sessionId: THREAD_ID });
+        const question = ask(asker(), joined.agent_id);
+        const tried = Date.now() + WAKE_FALLBACK_MS + 1000;
+        online(joined.agent_id, tried);
+        const wake = store.fallbackWake(joined.agent_id, ["codex"], tried)!;
+        expect(wake.notices).toMatchObject([{ id: question }]);
+        store.undoWake(joined.agent_id, wake.notices);
+        online(joined.agent_id, tried + WAKE_FALLBACK_MS - 1000);
+        expect(store.fallbackWake(joined.agent_id, ["codex"], tried + WAKE_FALLBACK_MS - 1000)).toBeNull();
+        online(joined.agent_id, tried + WAKE_FALLBACK_MS);
+        expect(store.fallbackWake(joined.agent_id, ["codex"], tried + WAKE_FALLBACK_MS)).toMatchObject({ notices: [{ id: question }] });
+        // this try went out: nothing more to wake for
+        expect(store.fallbackWake(joined.agent_id, ["codex"], tried + 2 * WAKE_FALLBACK_MS)).toBeNull();
+    });
+
+    it("waits between tries on a card no hook bound too, but holds back no newer message after a wake that went out", () => {
+        const joined = store.join({ room: "main", displayName: "No hooks", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null });
+        store.recordMcpSession(joined.agent_id, "codex", THREAD_ID);
+        const from = asker();
+        const nowMs = Date.now();
+        at(nowMs, () => ask(from, joined.agent_id));
+        expect(store.fallbackWake(joined.agent_id, ["codex"], nowMs + 1000)).not.toBeNull();
+        const newer = at(nowMs + 2000, () => ask(from, joined.agent_id));
+        const failed = store.fallbackWake(joined.agent_id, ["codex"], nowMs + 3000)!;
+        expect(failed.notices).toMatchObject([{ id: newer }]);
+        store.undoWake(joined.agent_id, failed.notices);
+        expect(store.fallbackWake(joined.agent_id, ["codex"], nowMs + 4000)).toBeNull();
+        online(joined.agent_id, nowMs + 3000 + WAKE_FALLBACK_MS);
+        expect(store.fallbackWake(joined.agent_id, ["codex"], nowMs + 3000 + WAKE_FALLBACK_MS)).toMatchObject({ notices: [{ id: newer }] });
+    });
+
+    it("leaves the position alone when a newer wake moved it past the one taken back", () => {
+        const joined = start({ host: "codex", sessionId: THREAD_ID });
+        const from = asker();
+        ask(from, joined.agent_id);
+        const tried = Date.now() + WAKE_FALLBACK_MS + 1000;
+        online(joined.agent_id, tried);
+        const first = store.fallbackWake(joined.agent_id, ["codex"], tried)!;
+        ask(from, joined.agent_id);
+        expect(store.fallbackWake(joined.agent_id, ["codex"], tried + 1000, { force: true })).not.toBeNull();
+        store.undoWake(joined.agent_id, first.notices);
+        expect(store.pendingFor(joined.agent_id).map((message) => message.notified)).toEqual([true, true]);
     });
 
     it("leaves the wake to the watch while the agent acts or the message is new", () => {

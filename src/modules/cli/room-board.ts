@@ -8,6 +8,7 @@ import { RoomStore } from "../store/room-store";
 import type { RoomOverviewAgent, RoomOverviewMessage } from "../store/room-store";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
+import { recordWakeFailure } from "../hooks/wake-failures";
 import { displayWidth, padToWidth, PromptBackError } from "./prompter";
 import type { LinePart, Prompter, SelectChoice, SelectInput, SelectItem, SelectOptions, SelectTabs, Style } from "./prompter";
 import { age, blockerAge, issueText, plain, renderAgentDetailHeader, renderAgentDetailBody, recentFolderLines, renderMessageDetail, pendingMessageLines, stateLabel, stateOf, agentLocation, shortenPath, wrap, wrapMessageText, participantName, messageRecipientNames, previewText } from "./status-renderer";
@@ -1219,14 +1220,23 @@ async function wakeAllSessions(prompter: Prompter, store: RoomStore, options: Ro
         if(adapter?.deliverWake != null && target.session_id != null) {
             queueTargets.add(target.agent_id);
             const wake = store.fallbackWake(target.agent_id, hosts, Date.now(), { force: true });
-            if(wake == null) {
-                await adapter.deliverWake(target.session_id, MANUAL_WAKE);
+            try {
+                if(wake == null) {
+                    await adapter.deliverWake(target.session_id, MANUAL_WAKE);
+                    return "queue";
+                }
+                const line = describeWake(wake.notices, wake.unread, adapter.wakeCarries);
+                await adapter.deliverWake(target.session_id, line.text);
+                store.markDelivered(target.agent_id, line.delivered);
                 return "queue";
             }
-            const line = describeWake(wake.notices, wake.unread, adapter.wakeCarries);
-            await adapter.deliverWake(target.session_id, line.text);
-            store.markDelivered(target.agent_id, line.delivered);
-            return "queue";
+            catch(ex) {
+                recordWakeFailure("board", target.agent_id, ex);
+                if(wake != null) {
+                    store.undoWake(target.agent_id, wake.notices);
+                }
+                throw ex;
+            }
         }
         person ??= store.ensureHumanParticipant(SHARED_ROOM, os.userInfo().username);
         store.sendMessage(person, { to: target.agent_id, kind: "note", text: CHECK_IN_REQUEST, replyTo: null, requestId: null });

@@ -804,6 +804,13 @@ the machine, not only its own, so one new session of any client is enough. A car
 with no sign of life for 3 minutes is left alone, since its session may have
 closed without its end hook.
 
+A wake that `codex queue` could not deliver is taken back, so its messages can
+still wake the session. The MCP server tries again once the same 10-minute
+conditions hold and 10 minutes have passed since the failed try, however many
+servers are running. Each failure adds a line with its reason to
+`wake-failures.log` beside the database. A watch process that dies between
+recording the wake and delivering it leaves neither; that wake stays recorded.
+
 `codex queue` needs the session's thread id. Hooks used to be the only source of
 it, so a Codex session whose hooks never ran, for example on a PC where they were
 not trusted in `/hooks`, could not be woken at all. Codex also names the thread in

@@ -2,6 +2,9 @@ import { HEARTBEAT_INTERVAL_MS, WAKE_IDLE_MS, WAKE_POLL_MS, WAKE_WATCH_MS } from
 import type { RoomStore, WakeCheck } from "../store/room-store";
 import { describeWake } from "./notices";
 import type { HookEvent } from "./types";
+import { recordWakeFailure } from "./wake-failures";
+
+const UNDO_TRIES = 5;
 
 export interface WakeTimings {
     /** Quiet time after the turn ends before a wake is allowed. */
@@ -55,8 +58,9 @@ export interface WakeDelivery {
 /**
  * Idle wake: watches a session that just ended its turn, or (Claude Code) just started or got a
  * prompt. Resolves with the wake message once a message for it is waiting after the quiet time,
- * or with null when a newer watch or a prompt replaces this one, the session ends, or the watch's
- * time runs out. The messages the wake carries in full count as delivered once it went out.
+ * or with null when a newer watch or a prompt replaces this one, the session ends, the watch's
+ * time runs out, or the wake could not be delivered. The messages the wake carries in full count
+ * as delivered once it went out.
  */
 export async function watchForWake(
     store: RoomStore,
@@ -108,7 +112,24 @@ export async function watchForWake(
         }
         if(check.state == "wake") {
             const wake = describeWake(check.notices, check.unread, delivery.carries);
-            await delivery.deliver?.(wake.text);
+            try {
+                await delivery.deliver?.(wake.text);
+            }
+            catch(ex) {
+                recordWakeFailure("watch", watch.agentId, ex);
+                // this watch ends here, so the MCP server's fallback wake is what tries again; a database
+                // busy past this hook's short wait would otherwise leave the wake recorded for good
+                for(let tries = 0; tries < UNDO_TRIES; tries += 1) {
+                    try {
+                        store.undoWake(watch.agentId, check.notices);
+                        break;
+                    }
+                    catch {
+                        await new Promise((resolve) => setTimeout(resolve, timings.pollMs));
+                    }
+                }
+                return null;
+            }
             try {
                 store.markDelivered(watch.agentId, wake.delivered);
             }

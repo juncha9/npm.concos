@@ -275,6 +275,18 @@ describe("wake all sessions", () => {
         expect(database.prepare("SELECT count(*) AS n FROM message").get()).toEqual({ n: 1 });
     });
 
+    it("takes a forced wake that failed back and keeps the reason", async () => {
+        const reader = hooked("Codex", "codex");
+        const person = store.ensureHumanParticipant("main", os.userInfo().username);
+        const id = send(person, reader);
+        vi.mocked(codex.deliverWake!).mockRejectedValue(new Error("Queue unavailable"));
+        const output = await board("wake\ny\nback\n");
+        expect(output).toContain("Codex queued: 0 (failed: 1).");
+        expect(store.pendingFor(reader)).toMatchObject([{ id, notified: false, delivered_at: null }]);
+        const logged = JSON.parse(fs.readFileSync(path.join(directory, "wake-failures.log"), "utf8"));
+        expect(logged).toMatchObject({ source: "board", agent_id: reader, reason: "Queue unavailable" });
+    });
+
     it("starts queue deliveries concurrently and counts rejection without stopping the others", async () => {
         for(const name of ["One", "Two", "Three"]) hooked(name, "codex");
         const deliveries: { resolve: () => void; reject: (error: Error) => void }[] = [];

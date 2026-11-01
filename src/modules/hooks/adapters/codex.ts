@@ -61,6 +61,9 @@ function findRollout(sessionId: string): string | null {
  * ends at 8,191 characters, and codex.cmd runs node with the paths to node and Codex in front.
  */
 const CMD_LINE_ROOM = 7500;
+const QUEUE_TIMEOUT_MS = 60_000;
+/** Characters of `codex queue`'s stderr kept when it fails. */
+const QUEUE_ERROR_LENGTH = 500;
 /** On Windows a line break would end the command, so it shows as a mark and a carried message keeps its lines. */
 const windowsLine = (message: string) => message.replace(/\r?\n/g, " ⏎ ");
 
@@ -98,7 +101,7 @@ async function queueMessage(sessionId: string, message: string): Promise<void> {
     }
     let file = "codex";
     let args = ["queue", "--thread", sessionId, "--message", message];
-    let options: ExecFileOptions = { timeout: 60_000, windowsHide: true };
+    let options: ExecFileOptions = { timeout: QUEUE_TIMEOUT_MS, windowsHide: true };
     if(process.platform == "win32") {
         // npm installs codex as codex.cmd, which only cmd.exe runs. Inside the quotes cmd still
         // reads " and % and ends the line at a control character, so the line goes without them;
@@ -109,9 +112,14 @@ async function queueMessage(sessionId: string, message: string): Promise<void> {
         options = { ...options, windowsVerbatimArguments: true };
     }
     await new Promise<void>((resolve, reject) => {
-        execFile(file, args, options, (error) => {
+        execFile(file, args, options, (error, _stdout, stderr) => {
             if(error != null) {
-                reject(error);
+                // not error.message: it repeats the command line, and that holds the carried message's text
+                let ending = `exit ${error.code}`;
+                if(error.killed == true) {
+                    ending = `no answer in ${QUEUE_TIMEOUT_MS / 1000} seconds`;
+                }
+                reject(new Error(`codex queue failed (${ending}): ${String(stderr).trim().slice(0, QUEUE_ERROR_LENGTH)}`));
                 return;
             }
             resolve();

@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.25] - 2026-11-02
+
+### Fixed
+
+- **A Codex wake that could not be delivered is tried again.** concos recorded a
+  wake before handing it to `codex queue`, so a failed delivery kept its messages
+  from ever waking the session: a note stayed unread for 37 minutes, until another
+  message came. The wake is now taken back, and the MCP server tries again 10
+  minutes after the failed try. The reason goes to `wake-failures.log` beside the
+  database, without the message's text.
+
 ## [0.1.24] - 2026-11-01
 
 ### Fixed

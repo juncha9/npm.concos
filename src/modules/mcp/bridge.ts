@@ -30,6 +30,7 @@ import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
 import { clientPidFromEnvironment, HOST_ADAPTERS } from "../hooks/adapters";
 import { codexThreadOf } from "../hooks/adapters/codex";
 import { describeWake } from "../hooks/notices";
+import { recordWakeFailure } from "../hooks/wake-failures";
 import { isRunning } from "../hooks/watch";
 import { openDatabase } from "../store/database";
 import { RoomError } from "../store/room-error";
@@ -538,8 +539,12 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
                 const line = describeWake(wake.notices, wake.unread, adapter?.wakeCarries);
                 adapter?.deliverWake?.(wake.sessionId, line.text).then(() => {
                     store.markDelivered(agentId, line.delivered);
-                }).catch((ex) => {
+                }, (ex) => {
                     _logger.error(ex, "fallback wake was not delivered");
+                    recordWakeFailure("fallback", agentId, ex);
+                    store.undoWake(agentId, wake.notices);
+                }).catch((ex) => {
+                    _logger.error(ex, "fallback wake record failed");
                 });
             }
             catch(ex) {
