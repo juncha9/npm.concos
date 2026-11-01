@@ -141,7 +141,7 @@ const AGENT_COLUMNS = `
 
 /**
  * What wakes an agent: `all` (the default) the questions, notes and notices named to it and the
- * answers to its own; `questions` only questions named to it and answers to its questions, for a
+ * answers to its own messages; `questions` only questions named to it and answers to its questions, for a
  * coordinator whose workers' progress can wait for its next turn (2026-10-30 user decision).
  */
 export type WakeFor = "all" | "questions";
@@ -201,7 +201,7 @@ export interface InboxCounts {
     notes: number;
 }
 
-/** An unread message a hook points the model at: a question to it, an answer to its own question, or on a prompt or wake a note to it or an answer to its note. */
+/** An unread message a hook points the model at: a question to it, an answer to its own question, or on a prompt or wake a note to it or an answer to its note or answer. */
 export interface HookNotice {
     id: number;
     seq: number;
@@ -369,7 +369,7 @@ export interface FullMessage {
 }
 
 export type PendingWakeExclusion =
-    | "reply_to_your_reply" | "reply_to_other_reply" | "reply_to_other_question"
+    | "reply_to_other_reply" | "reply_to_other_question"
     | "reply_to_your_note" | "reply_to_other_note"
     | "reply_to_your_notice" | "reply_to_other_notice" | "reply_target_missing" | "sent_without_wake" | "agent_wakes_for_questions";
 
@@ -1248,12 +1248,13 @@ export class RoomStore {
     /**
      * Unread messages a hook may point out, newer than `afterSeq`: questions named to this agent,
      * alone or in a group, and answers to its own questions. Room-wide messages would continue
-     * every session in the room, and answers to answers would bounce between agents, so neither
-     * counts. `includeNotes` adds notes and notices named to it and answers to its own notes and
-     * notices, for the line a prompt or session start shows and for idle wake; they never continue
-     * a turn. A message sent with wake false is never pointed out: it waits for the next turn,
-     * counted among the unread. `undeliveredOnly` leaves out what already reached the agent in full
-     * and waits only for its turn end to count as received. Reading this list acknowledges nothing.
+     * every session in the room, so they never count. `includeNotes` adds notes and notices named
+     * to it and answers to any message of its own, its answers included, for the line a prompt or
+     * session start shows and for idle wake; they never continue a turn, so answers to answers
+     * cannot keep two agents' turns going. A message sent with wake false is never pointed out: it
+     * waits for the next turn, counted among the unread. `undeliveredOnly` leaves out what already
+     * reached the agent in full and waits only for its turn end to count as received. Reading this
+     * list acknowledges nothing.
      */
     hookNotices(agentId: string, afterSeq = 0, includeNotes = false, undeliveredOnly = false): HookNotice[] {
         return this.prepare(`
@@ -1293,8 +1294,10 @@ export class RoomStore {
                             WHERE Q.id = M.reply_to_message_id
                                 AND Q.sender_agent_id = :agent_id
                                 -- work is often handed over as a note and its result comes back as
-                                -- the answer, so idle wake counts those too (2026-10-27 user decision)
-                                AND (Q.kind = 'question' OR (:include_notes = 1 AND Q.kind IN ('note', 'notice')))
+                                -- the answer, so idle wake counts those too (2026-10-27 user decision),
+                                -- and an answer to its answer, which senders mean to wake it
+                                -- (2026-11-01 user decision)
+                                AND (Q.kind = 'question' OR :include_notes = 1)
                         )
                     )
                 )
@@ -1335,7 +1338,7 @@ export class RoomStore {
             if(target == false) {
                 if(row.wake == 0) reason = "sent_without_wake";
                 else if(allTargets.has(row.id)) reason = "agent_wakes_for_questions";
-                else if(row.reply_kind == "reply") reason = own ? "reply_to_your_reply" : "reply_to_other_reply";
+                else if(row.reply_kind == "reply") reason = "reply_to_other_reply";
                 else if(row.reply_kind == "question") reason = "reply_to_other_question";
                 else if(row.reply_kind == "note") reason = own ? "reply_to_your_note" : "reply_to_other_note";
                 else if(row.reply_kind == "notice") reason = own ? "reply_to_your_notice" : "reply_to_other_notice";

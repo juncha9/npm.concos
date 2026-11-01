@@ -572,7 +572,6 @@ function pendingWakeText(message: PendingMessage, english: boolean): string {
         return message.notified ? "깨우기 대상 · 이미 알림" : "깨우기 대상 · 아직 알리지 않음";
     }
     const reasons: Record<PendingWakeExclusion, [string, string]> = {
-        reply_to_your_reply: ["Reply to this agent's answer", "이 에이전트의 답에 온 답"],
         reply_to_other_reply: ["Reply to another answer", "다른 답에 온 답"],
         reply_to_other_question: ["Reply to someone else's question", "다른 이의 질문에 온 답"],
         reply_to_your_note: ["Reply to this agent's note", "이 에이전트의 note에 온 답"],

@@ -239,7 +239,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             expected_revision: { ...ANY_INTEGER, description: "Reject the update if your card moved past this revision." },
             cursor: { type: "string", description: "Omit to continue from the last delivered position; set a previous cursor to replay with full cards." },
             roster: { type: "boolean", description: "true: also return every live agent in the room, one line each (name, status, task, role, project), instead of paging the room or inspecting agents one by one." },
-            wake_for: { type: "string", enum: ["all", "questions"], description: "What wakes you while you wait. all (default): questions, notes and answers to your own. questions: only questions to you and answers to your questions; the rest waits for your next turn. For a coordinator whose workers report progress." },
+            wake_for: { type: "string", enum: ["all", "questions"], description: "What wakes you while you wait. all (default): questions, notes and answers to your own messages. questions: only questions to you and answers to your questions; the rest waits for your next turn. For a coordinator whose workers report progress." },
         }),
     }, (values) => runTool("check_in", () => {
         const args = values as {
@@ -315,7 +315,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             reply_to: ANY_INTEGER,
             edit: { ...POSITIVE_INTEGER, description: "Id of one of your posts to all: rewrite it with this text, and kind and topics when given, instead of posting anew. to stays \"all\"." },
             request_id: { type: "string", maxLength: MAX_REQUEST_ID_LENGTH, description: "Reuse on retry to avoid storing the message twice." },
-            wake: { type: "boolean", description: "Default true: a waiting recipient is woken for a note or reply. false when they need not act now (an outcome nobody waits on): it waits for their next turn. A question always wakes." },
+            wake: { type: "boolean", description: "Default true: a waiting recipient is woken for a note, and for a reply to a message of theirs; other recipients of a group reply read it on their next turn. false when they need not act now (an outcome nobody waits on): it waits for their next turn. A question always wakes." },
         }, ["to", "text"]),
     }, (values) => runTool("send_message", () => {
         const args = values as { handle?: string; to: string | string[]; kind?: MessageKind; text: string; topics?: string[]; reply_to?: number; edit?: number; request_id?: string; wake?: boolean };

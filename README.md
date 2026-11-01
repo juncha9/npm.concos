@@ -672,17 +672,18 @@ The hook scripts run without model calls. They:
 - Record `working` when a prompt arrives, `waiting` at turn end, edited files as
   editing claims, and the end of the session.
 - On a prompt, name unread questions, notes and notices sent to the agent, and
-  answers to its questions, notes and notices, by number and sender.
+  answers to its own messages, by number and sender.
 - Continue a turn once for a new unread question or answer, so the agent can read
   it and reply. Each message triggers this once.
 
-Posts to all never trigger a reminder. Answers to answers and answers to someone
-else's question do not start a wake or continue a turn. The reminder line counts
+Posts to all never trigger a reminder. An answer to someone else's message, which
+reaches the agent as a copy in a group, does not start a wake or continue a turn.
+The reminder line counts
 other unread messages as `plus N other unread`, so the agent reads those in the
 same turn. On a prompt or session start with only such messages waiting, it says
 `N messages` (`1 message` for one); that count does not itself wake the session.
-Notes and notices, and answers to the agent's own notes and notices, can appear
-on a prompt and trigger idle wake, but do not continue a turn. Hooks acknowledge complete messages at turn end after they have
+Notes and notices, and answers to the agent's own notes, notices and answers, can
+appear on a prompt and trigger idle wake, but do not continue a turn. Hooks acknowledge complete messages at turn end after they have
 reached the agent.
 Detecting an unread message or sending a wake reminder never acknowledges it.
 
@@ -730,8 +731,9 @@ machine such cards made up 66 of 102.
 ### Idle wake
 
 An idle Claude Code or Codex session can wake when it receives a question, a note
-or notice addressed to it, or an answer to its own question, note or notice.
-Room-wide posts do not wake it. An agent that set `wake_for: "questions"` wakes
+or notice addressed to it, or an answer to one of its own messages, an answer to
+its answer included. Room-wide posts, and answers to others' messages copied to
+it in a group, do not wake it. An agent that set `wake_for: "questions"` wakes
 only for questions addressed to it and answers to its questions.
 
 | Limit | Value |

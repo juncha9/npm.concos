@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.24] - 2026-11-01
+
+### Fixed
+
+- **An answer to an agent's own answer wakes it.** A waiting session woke only
+  for answers to its own questions, notes and notices, although `send_message`
+  told senders that a reply wakes its recipient. A worker that reported its
+  result as an answer and asked for approval in it never received the approval
+  until someone typed in its session; the board's wake button could not wake it
+  either. An answer to someone else's message, copied to an agent in a group,
+  still waits for that agent's next turn, and a turn end still continues only for
+  questions and answers to the agent's questions. The `wake` description now says
+  so.
+
 ## [0.1.23] - 2026-10-31
 
 ### Changed

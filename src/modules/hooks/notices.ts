@@ -4,7 +4,8 @@ import type { HookNotice } from "../store/room-store";
 /**
  * One line naming unread messages by number, sender and first topic; never their text. `unread`
  * counts every unread message for the agent, so the line also tells of the ones no hook points
- * out (answers to answers, answers to others' questions), and a turn started for one reads them too.
+ * out (answers to others' messages, messages sent with wake false), and a turn started for one
+ * reads them too.
  */
 export function describeNotices(notices: HookNotice[], unread: number = notices.length): string {
     const named = notices.slice(0, HOOK_NOTICES_SHOWN).map((notice) => {

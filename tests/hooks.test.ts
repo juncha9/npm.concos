@@ -441,10 +441,10 @@ describe("turn end", () => {
         // an answer to the asker's own question, and an answer to an answer
         send(asker.agent_id, joined.agent_id, "reply", direct);
         const myAnswer = send(joined.agent_id, asker.agent_id, "reply", direct);
-        send(asker.agent_id, joined.agent_id, "reply", myAnswer);
+        const answerToMine = send(asker.agent_id, joined.agent_id, "reply", myAnswer);
         expect(store.hookNotices(joined.agent_id).map((notice) => notice.id)).toEqual([direct, group, answer]);
-        // a prompt's line names notes too; a turn end still continues only for the others
-        expect(store.applyHookEvent(event("prompt"), "dev")?.notices?.map((notice) => notice.id)).toEqual([direct, group, note, answer]);
+        // a prompt's line names notes and answers to its answers too; a turn end still continues only for the others
+        expect(store.applyHookEvent(event("prompt"), "dev")?.notices?.map((notice) => notice.id)).toEqual([direct, group, note, answer, answerToMine]);
         expect(processHook(store, event("prompt"), "dev")?.context).toContain(`note #${note} from Asker`);
         expect(turnEnd(true)?.continueFor?.map((notice) => notice.id)).toEqual([direct, group, answer]);
     });
@@ -598,16 +598,27 @@ describe("idle wake", () => {
         expect(store.checkWakeWatch(watch(), true)).toEqual({ state: "wait" });
     });
 
-    it("keeps an answer to an answer unread without waking the session for it", () => {
+    it("wakes for an answer to its own answer, which a turn end does not continue for", () => {
         const joined = start();
         const from = asker();
         const question = ask(joined.agent_id, from);
-        const answer = store.sendMessage(from, { to: joined.agent_id, kind: "reply", text: "answer", replyTo: question, requestId: null }).message_id;
-        const thanks = store.sendMessage(joined.agent_id, { to: from, kind: "reply", text: "thanks", replyTo: answer, requestId: null }).message_id;
-        const followUp = store.sendMessage(from, { to: joined.agent_id, kind: "reply", text: "acknowledged", replyTo: thanks, requestId: null }).message_id;
-        expect(store.hookNotices(joined.agent_id, 0, true).map((notice) => notice.id)).toEqual([answer]);
+        const answer = store.sendMessage(from, { to: joined.agent_id, kind: "reply", text: "done, may I ship it?", replyTo: question, requestId: null }).message_id;
+        const report = store.sendMessage(joined.agent_id, { to: from, kind: "reply", text: "reviewed, ship it?", replyTo: answer, requestId: null }).message_id;
+        const approval = store.sendMessage(from, { to: joined.agent_id, kind: "reply", text: "approved", replyTo: report, requestId: null }).message_id;
         store.acknowledge(joined.agent_id, [answer]);
-        expect(store.readMessages(joined.agent_id, { messageIds: null, limit: null }).messages.map((message) => message.id)).toEqual([followUp]);
+        expect(store.applyHookEvent(event("turn-end", { canContinue: true }), "dev")?.continueFor).toBeUndefined();
+        expect(store.checkWakeWatch(watch(), true)).toMatchObject({ state: "wake", notices: [{ id: approval, kind: "reply" }] });
+    });
+
+    it("leaves a group answer to another's message for the copied agent's next turn", () => {
+        const joined = start();
+        const from = asker();
+        const other = store.join({ room: "main", displayName: "Other", client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null }).agent_id;
+        const question = ask(other, from);
+        const answer = store.sendMessage(from, { to: [other, joined.agent_id], kind: "reply", text: "answer", replyTo: question, requestId: null }).message_id;
+        const followUp = store.sendMessage(other, { to: [from, joined.agent_id], kind: "reply", text: "one more thing", replyTo: answer, requestId: null }).message_id;
+        expect(store.hookNotices(joined.agent_id, 0, true)).toEqual([]);
+        expect(store.readMessages(joined.agent_id, { messageIds: null, limit: null }).messages.map((message) => message.id)).toEqual([answer, followUp]);
         expect(store.checkWakeWatch(watch(), true)).toEqual({ state: "wait" });
     });
 
@@ -696,11 +707,8 @@ describe("idle wake", () => {
     it("tells of the other unread messages in the wake line, so the woken turn reads them too", async () => {
         const joined = start();
         const from = asker();
-        // an answer to the session's answer wakes nobody, but stays unread
-        const note = store.sendMessage(from, { to: joined.agent_id, kind: "note", text: "fyi", replyTo: null, requestId: null }).message_id;
-        store.acknowledge(joined.agent_id, [note]);
-        const thanks = store.sendMessage(joined.agent_id, { to: from, kind: "reply", text: "thanks", replyTo: note, requestId: null }).message_id;
-        store.sendMessage(from, { to: joined.agent_id, kind: "reply", text: "noted", replyTo: thanks, requestId: null });
+        // a note sent with wake false wakes nobody, but stays unread
+        store.sendMessage(from, { to: joined.agent_id, kind: "note", text: "fyi", replyTo: null, requestId: null, wake: false });
         const waking = watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 2000 });
         setTimeout(() => ask(from, joined.agent_id), 30);
         expect(await waking).toMatch(/^concos: unread for you — question #\d+ from Asker; plus 1 other unread\.\n\n#\d+ question from Asker:\nbody\n\nThe texts above count as read\. Read the rest with read_messages\./);

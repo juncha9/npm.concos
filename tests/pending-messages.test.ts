@@ -66,8 +66,11 @@ describe("pending message diagnostics", () => {
         expect(store.pendingFor("unknown")).toEqual([]);
     });
 
-    it.each(["note", "notice"] as const)("includes a reply to this agent's %s in wake diagnostics, while Stop still excludes it", (kind) => {
-        const root = send(reader, reporter, kind);
+    it.each(["note", "notice", "reply"] as const)("includes a reply to this agent's %s in wake diagnostics, while Stop still excludes it", (kind) => {
+        // this agent's reply answers a question it has already read
+        const asked = kind == "reply" ? send(reporter, reader) : null;
+        if(asked != null) store.acknowledge(reader, [asked]);
+        const root = send(reader, reporter, kind, asked);
         const reply = send(reporter, reader, "reply", root);
         timestamp(reply, 25 * 60_000);
         expect(store.hookNotices(reader, 0, true).map((message) => message.id)).toEqual([reply]);
@@ -97,7 +100,7 @@ describe("pending message diagnostics", () => {
     });
 
     it.each([
-        ["reply", true, "reply_to_your_reply"], ["reply", false, "reply_to_other_reply"],
+        ["reply", false, "reply_to_other_reply"],
         ["question", false, "reply_to_other_question"],
         ["note", false, "reply_to_other_note"],
         ["notice", false, "reply_to_other_notice"],
