@@ -475,6 +475,19 @@ describe("concos mcp over stdio", () => {
         expect(byTopic.messages.map((message: { text: string }) => message.text)).toEqual(["tabs first pass", "layout review"]);
     }, E2E_TIMEOUT_MS);
 
+    it("hands a message's references to its recipient through the tools", async () => {
+        const writer = await connectBridge();
+        const reader = await connectBridge();
+        await callTool(writer, "join", { display_name: "writer", client: "test", working_directory: workDirectory });
+        const joined = await callTool(reader, "join", { display_name: "reader", client: "test", working_directory: workDirectory });
+        const sendTool = (await writer.listTools()).tools.find((tool) => tool.name == "send_message")!;
+        expect(sendTool.inputSchema.properties).toHaveProperty("references");
+        const sent = await callTool(writer, "send_message", { to: joined.agent_id, text: "error envelope settled", references: ["docs/api.md:40-72"] });
+        expect((await callTool(reader, "read_messages", {})).messages).toEqual([
+            expect.objectContaining({ id: sent.message_id, references: ["docs/api.md:40-72"] }),
+        ]);
+    }, E2E_TIMEOUT_MS);
+
     it("shares reported status and messages between separate bridge processes without hooks", async () => {
         const claude = await connectBridge();
         const codex = await connectBridge();

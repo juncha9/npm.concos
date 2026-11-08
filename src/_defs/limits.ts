@@ -15,6 +15,8 @@ export const MAX_RECEIVED_IDS = 50;
 /** Agents one message can name at once; more than this is what `all` is for. */
 export const MAX_RECIPIENTS = 10;
 export const MAX_TOPICS_PER_MESSAGE = 3;
+/** Docs, files or commits one message points at; each at most `MAX_LIST_ITEM_LENGTH`. */
+export const MAX_MESSAGE_REFERENCES = 10;
 /** A topic key: two to six lowercase words joined by underscores, broad to narrow. */
 export const TOPIC_KEY_PATTERN = /^[a-z0-9]+(_[a-z0-9]+){1,5}$/;
 export const MAX_TOPIC_KEY_LENGTH = 48;

@@ -11,6 +11,7 @@ import {
     MESSAGE_PREVIEW_LENGTH,
     MAX_LIST_ITEMS,
     MAX_LIST_ITEM_LENGTH,
+    MAX_MESSAGE_REFERENCES,
     AGENT_RETENTION_MS,
     CHECKPOINT_KEEP_PER_AGENT,
     ENDED_AFTER_MS,
@@ -97,6 +98,8 @@ interface MessageRow {
     received_at: string | null;
     /** JSON array of topic keys in the sender's order (`MESSAGE_TOPICS_COLUMN`). */
     topics: string;
+    /** JSON array of the message's references, as the sender wrote them. */
+    reference_list: string;
 }
 
 /** Selects `topics` for a message aliased `M`: a JSON array of its topic keys in the sender's order. */
@@ -210,6 +213,8 @@ export interface HookNotice {
     /** The message's first topic key. */
     topic: string | null;
     body: string;
+    /** The message's references, as the sender wrote them. */
+    references: string[];
 }
 
 export interface HookOutcome {
@@ -288,6 +293,8 @@ export interface MessagePreview {
     reply_to?: number;
     topics?: string[];
     text: string;
+    /** What the sender points at: docs with a section or line range, files, commits. */
+    references?: string[];
     truncated?: true;
     /** A post its sender rewrote: when. */
     edited_at?: string;
@@ -362,6 +369,8 @@ export interface FullMessage {
     reply_to?: number;
     topics?: string[];
     text: string;
+    /** Same as `MessagePreview.references`. */
+    references?: string[];
     at: string;
     /** A post its sender rewrote: when. */
     edited_at?: string;
@@ -600,6 +609,20 @@ export function normalizeTopics(raw: string[]): string[] {
         }
     }
     return topics;
+}
+
+/** A message's references: trimmed, blanks and repeats dropped, in the sender's order. */
+function normalizeReferences(raw: string[]): string[] {
+    const references = [...new Set(raw.map((reference) => reference.trim()).filter((reference) => reference != ""))];
+    if(references.length > MAX_MESSAGE_REFERENCES) {
+        throw new RoomError(`at most ${MAX_MESSAGE_REFERENCES} references per message`);
+    }
+    for(const reference of references) {
+        if(reference.length > MAX_LIST_ITEM_LENGTH) {
+            throw new RoomError(`a reference may be at most ${MAX_LIST_ITEM_LENGTH} characters`);
+        }
+    }
+    return references;
 }
 
 /** A topic or the leading words of one, for reading a topic with everything narrower under it. */
@@ -1257,7 +1280,7 @@ export class RoomStore {
      * list acknowledges nothing.
      */
     hookNotices(agentId: string, afterSeq = 0, includeNotes = false, undeliveredOnly = false): HookNotice[] {
-        return this.prepare(`
+        const rows = this.prepare(`
             SELECT
                 M.id,
                 M.seq,
@@ -1270,7 +1293,8 @@ export class RoomStore {
                     ORDER BY MT.position
                     LIMIT 1
                 ) AS topic,
-                M.body
+                M.body,
+                M.reference_list
             FROM message_receipt AS R
             JOIN message AS M
                 ON M.id = R.message_id
@@ -1302,7 +1326,8 @@ export class RoomStore {
                     )
                 )
             ORDER BY M.seq
-        `).all({ agent_id: agentId, after_seq: afterSeq, include_notes: Number(includeNotes), undelivered_only: Number(undeliveredOnly) }) as unknown as HookNotice[];
+        `).all({ agent_id: agentId, after_seq: afterSeq, include_notes: Number(includeNotes), undelivered_only: Number(undeliveredOnly) }) as unknown as (Omit<HookNotice, "references"> & { reference_list: string })[];
+        return rows.map(({ reference_list, ...row }) => ({ ...row, references: parseList(reference_list) }));
     }
 
     /** Card diagnostics, oldest first: previews only, with the same wake targets as the hooks. */
@@ -1880,6 +1905,7 @@ export class RoomStore {
                 M.body,
                 M.created_at,
                 M.edited_at,
+                M.reference_list,
                 MR.received_at,
                 ${MESSAGE_TOPICS_COLUMN}
             FROM message AS M
@@ -2135,6 +2161,10 @@ export class RoomStore {
         if(topics.length > 0) {
             item.topics = topics;
         }
+        const references = parseList(row.reference_list);
+        if(references.length > 0) {
+            item.references = references;
+        }
         if(row.body.length > MESSAGE_PREVIEW_LENGTH) {
             item.truncated = true;
         }
@@ -2238,6 +2268,8 @@ export class RoomStore {
         topics?: string[];
         /** false: the recipients need not act now; it waits for their next turn. A question always wakes. */
         wake?: boolean;
+        /** What the recipients should read, or where the sender recorded what this settles. */
+        references?: string[];
     }): SendResult {
         // (1) Input
         const text = input.text.trim();
@@ -2248,6 +2280,7 @@ export class RoomStore {
             throw new RoomError("kind reply needs reply_to");
         }
         const topics = normalizeTopics(input.topics ?? []);
+        const references = normalizeReferences(input.references ?? []);
 
         return runInTransaction(this.database, () => {
             const sender = this.requireAgent(senderId);
@@ -2363,11 +2396,11 @@ export class RoomStore {
             const inserted = this.prepare(`
                 INSERT INTO message (
                     id, seq, room, sender_agent_id, recipient_agent_id, recipient_scope, kind, reply_to_message_id,
-                    body, workspace_id, request_id, created_at, wake
+                    body, workspace_id, request_id, created_at, wake, reference_list
                 )
                 VALUES (
                     :id, :seq, :room, :sender_agent_id, :recipient_agent_id, :recipient_scope, :kind, :reply_to_message_id,
-                    :body, :workspace_id, :request_id, :created_at, :wake
+                    :body, :workspace_id, :request_id, :created_at, :wake, :reference_list
                 )
                 RETURNING id
             `).get({
@@ -2384,6 +2417,7 @@ export class RoomStore {
                 request_id: input.requestId,
                 created_at: new Date(nowMs).toISOString(),
                 wake: input.wake == false && input.kind != "question" ? 0 : 1,
+                reference_list: JSON.stringify(references),
             }) as { id: number };
 
             const insertTopic = this.prepare(`
@@ -2431,17 +2465,17 @@ export class RoomStore {
     }
 
     /**
-     * Rewrites one of the sender's own posts to the room in place: its text, and its kind and
-     * topics when given. It takes the next seq, so other agents' check_in brings it again, marked
-     * with `edited_at`, and it counts as the sender's newest post.
+     * Rewrites one of the sender's own posts to the room in place: its text, and its kind, topics
+     * and references when given. It takes the next seq, so other agents' check_in brings it again,
+     * marked with `edited_at`, and it counts as the sender's newest post.
      *
      * Flow:
-     *  1) Check the text, the kind and the topic keys before taking the write lock
+     *  1) Check the text, the kind, the topic keys and the references before taking the write lock
      *  2) The post must exist and be the sender's own
      *  3) Update the row and replace its topics when given
      *  4) Report existing topics similar to new ones
      */
-    editPost(senderId: string, input: { messageId: number; text: string; kind?: MessageKind; topics?: string[] }): EditResult {
+    editPost(senderId: string, input: { messageId: number; text: string; kind?: MessageKind; topics?: string[]; references?: string[] }): EditResult {
         // (1) Input
         const text = input.text.trim();
         if(text == "") {
@@ -2450,6 +2484,10 @@ export class RoomStore {
         let topics: string[] | null = null;
         if(input.topics != null) {
             topics = normalizeTopics(input.topics);
+        }
+        let references: string[] | null = null;
+        if(input.references != null) {
+            references = normalizeReferences(input.references);
         }
 
         return runInTransaction(this.database, () => {
@@ -2476,6 +2514,11 @@ export class RoomStore {
             this.prepare(`
                 UPDATE message SET body = :body, kind = :kind, seq = :seq, edited_at = :edited_at WHERE id = :id
             `).run({ body: text, kind: kind, seq: this.nextSeq(), edited_at: editedAt, id: input.messageId });
+            if(references != null) {
+                this.prepare(`
+                    UPDATE message SET reference_list = :reference_list WHERE id = :id
+                `).run({ reference_list: JSON.stringify(references), id: input.messageId });
+            }
             let similar: string[] = [];
             if(topics != null) {
                 const knownTopics = (this.prepare(`
@@ -2729,6 +2772,7 @@ export class RoomStore {
                 M.body,
                 M.created_at,
                 M.edited_at,
+                M.reference_list,
                 MR.received_at,
                 ${MESSAGE_TOPICS_COLUMN}
             FROM message AS M
@@ -2810,6 +2854,10 @@ export class RoomStore {
             const topics = parseList(row.topics);
             if(topics.length > 0) {
                 message.topics = topics;
+            }
+            const references = parseList(row.reference_list);
+            if(references.length > 0) {
+                message.references = references;
             }
             return message;
         });

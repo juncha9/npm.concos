@@ -758,6 +758,22 @@ describe("idle wake", () => {
         expect(await watchForWake(store, event("watch"), { idleMs: 0, pollMs: 5, watchMs: 40 })).toBeNull();
     });
 
+    it("carries a message's references with its text, and goes by number when the host could not carry them", () => {
+        const joined = start();
+        const from = asker();
+        const id = store.sendMessage(from, {
+            to: joined.agent_id, kind: "question", text: "body", replyTo: null, requestId: null, references: ["docs/api.md:40-72", "docs/a%20b.md"],
+        }).message_id;
+        const notices = store.hookNotices(joined.agent_id, 0, true);
+        expect(notices).toMatchObject([{ id, references: ["docs/api.md:40-72", "docs/a%20b.md"] }]);
+        const carried = describeWake(notices, 1);
+        expect(carried.text).toContain(`#${id} question from Asker:\nbody\nReferences:\n- docs/api.md:40-72\n- docs/a%20b.md\n\nThe texts above count as read.`);
+        // the host's check sees the references too: cmd.exe would eat their % as it would the text's
+        const byNumber = describeWake(notices, 1, (body) => /["%]/.test(body) == false);
+        expect(byNumber).toEqual({ text: expect.stringContaining(`question #${id} from Asker`), delivered: [] });
+        expect(byNumber.text).not.toContain("References:");
+    });
+
     it("takes a wake the host did not take back, keeps the reason, and counts nothing as delivered", async () => {
         const joined = start();
         const from = asker();
@@ -1328,8 +1344,8 @@ describe("schema migration", () => {
             expect(upgraded.prepare("SELECT id, changed_seq, content_changed_seq FROM agent ORDER BY changed_seq").all()).toEqual([
                 { id: "legacy", changed_seq: 1, content_changed_seq: 1 }, { id: "reader", changed_seq: 2, content_changed_seq: 2 },
             ]);
-            // messages written before schema 16 wake, as they always did
-            expect(upgraded.prepare("SELECT * FROM message").all()).toEqual(messageBefore.map((row) => ({ ...row, wake: 1 })));
+            // messages written before schema 16 wake, as they always did, and those before 19 point at nothing
+            expect(upgraded.prepare("SELECT * FROM message").all()).toEqual(messageBefore.map((row) => ({ ...row, wake: 1, reference_list: "[]" })));
             expect(upgraded.prepare("SELECT * FROM message_receipt").all()).toEqual(receiptsBefore);
             expect(upgraded.prepare("SELECT * FROM checkpoint").all()).toEqual(checkpointsBefore);
             expect(upgraded.prepare("SELECT * FROM card_delivery").all()).toEqual([]);

@@ -515,6 +515,41 @@ describe("messages", () => {
         expect(store.readMessages(server.agent_id, { messageIds: [toServer.message_id], limit: null }).unavailable).toBeUndefined();
     });
 
+    it("carries a message's references, as written, to check_in and read_messages", () => {
+        const ui = joinAgent("ui");
+        const server = joinAgent("server");
+        const references = ["docs/api.md:40-72", "docs/api.md#errors", "4f2c1aa"];
+        const sent = store.sendMessage(ui.agent_id, {
+            to: server.agent_id, kind: "note", text: "take the error envelope", replyTo: null, requestId: null,
+            references: [" docs/api.md:40-72 ", ...references, ""],
+        });
+        expect(emptyCheckIn(server.agent_id).messages).toEqual([expect.objectContaining({ id: sent.message_id, references: references })]);
+        expect(store.readMessages(server.agent_id, { messageIds: [sent.message_id], limit: null }).messages[0].references).toEqual(references);
+        // none: no field at all
+        const plain = store.sendMessage(ui.agent_id, { to: server.agent_id, kind: "note", text: "plain", replyTo: null, requestId: null });
+        expect(store.readMessages(server.agent_id, { messageIds: [plain.message_id], limit: null }).messages[0]).not.toHaveProperty("references");
+    });
+
+    it("refuses more references, or longer ones, than a message holds", () => {
+        const ui = joinAgent("ui");
+        const server = joinAgent("server");
+        const send = (references: string[]) => store.sendMessage(ui.agent_id, { to: server.agent_id, kind: "note", text: "x", replyTo: null, requestId: null, references });
+        expect(() => send(Array.from({ length: 11 }, (_, index) => `docs/${index}.md`))).toThrow(/at most 10 references/);
+        expect(() => send(["d".repeat(301)])).toThrow(/at most 300 characters/);
+        expect(send(Array.from({ length: 10 }, (_, index) => `docs/${index}.md`)).recipient_count).toBe(1);
+    });
+
+    it("replaces a post's references only when an edit gives them", () => {
+        const ui = joinAgent("ui");
+        const server = joinAgent("server");
+        const sent = post(ui.agent_id, "API frozen");
+        store.editPost(ui.agent_id, { messageId: sent.message_id, text: "API frozen", references: ["docs/api.md#v2"] });
+        store.editPost(ui.agent_id, { messageId: sent.message_id, text: "API frozen until Friday" });
+        expect(store.readMessages(server.agent_id, { messageIds: [sent.message_id], limit: null }).messages[0]).toMatchObject({
+            text: "API frozen until Friday", references: ["docs/api.md#v2"],
+        });
+    });
+
     it("stores a retried send once", () => {
         const ui = joinAgent("ui");
         const server = joinAgent("server");

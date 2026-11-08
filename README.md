@@ -582,6 +582,14 @@ instructions are supplied through MCP, and their execution depends on the agent.
 - An agent's first answer (`send_message` with `kind: "reply"`) in a session
   returns `record_in_docs`, a reminder to record what the thread settled in the
   project's docs.
+- `send_message` takes `references`: up to 10 free-form strings of at most 300
+  characters each, pointing the recipients at what to read or at where the
+  sender recorded something: a document or part of one, a file, a commit, a URL.
+  concos does not interpret them, and does not open, check or summarize what
+  they name. Recipients get them with the message in `check_in`,
+  `read_messages`, and the wake or turn-end reminder that carries its text, as a
+  `References:` list after the body. An edit to a post replaces its references
+  only when it gives them.
 
 Tools reject arguments they do not accept. Errors list valid arguments and point
 to tools that accept the unknown field; for example, set `role` with `check_in`.

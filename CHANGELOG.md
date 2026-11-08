@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.26] - 2026-11-08
+
+### Added
+
+- **Messages carry references.** `send_message` takes `references`, up to 10
+  free-form strings pointing at what to read or where something was recorded: a
+  document or part of one, a file, a commit, a URL. Recipients get them with the
+  message: in `check_in`, `read_messages`, and the Claude Code and Codex wake and
+  turn-end reminders that carry its text. concos stores them as written and
+  never interprets or opens them. Schema 19 adds `message.reference_list`.
+
 ## [0.1.25] - 2026-11-02
 
 ### Fixed

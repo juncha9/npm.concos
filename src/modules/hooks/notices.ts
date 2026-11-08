@@ -58,10 +58,15 @@ function withTexts(
     const blocks: string[] = [];
     const delivered: number[] = [];
     for(const notice of notices) {
-        const block = `#${notice.id} ${notice.kind == "reply" ? "answer" : notice.kind} from ${notice.from_name}:\n${notice.body}`;
+        // the references go with the text, so a woken turn reads only what they point at
+        let carried = notice.body;
+        if(notice.references.length > 0) {
+            carried += `\nReferences:\n${notice.references.map((reference) => `- ${reference}`).join("\n")}`;
+        }
+        const block = `#${notice.id} ${notice.kind == "reply" ? "answer" : notice.kind} from ${notice.from_name}:\n${carried}`;
         // measured with the longer ending, as if something were left to read
         const whole = compose([...blocks, block], true);
-        if(whole.length > HOOK_TEXT_LIMIT || carries(notice.body, whole) == false) {
+        if(whole.length > HOOK_TEXT_LIMIT || carries(carried, whole) == false) {
             continue;
         }
         blocks.push(block);

@@ -9,6 +9,7 @@ import {
     MAX_LIST_ITEM_LENGTH,
     MAX_LIST_ITEMS,
     MAX_MESSAGE_LENGTH,
+    MAX_MESSAGE_REFERENCES,
     MAX_NEXT_STEP_LENGTH,
     MAX_PATH_LENGTH,
     MAX_RECEIVED_IDS,
@@ -98,13 +99,13 @@ const SERVER_INSTRUCTIONS = [
     "Use read_messages for unread or truncated messages and inspect_agent for card details. Full texts count as received on your next call; inbox counts unread messages. has_more is available history, not an obligation to drain the room; fetch unread direct messages through read_messages.",
     "Use question for requests needing answers; answer requests with reply and reply_to, including requests received as note. Send only requested results, substantive questions, blockers, or corrections. A message can wake a waiting agent, which then rereads its whole conversation: never send receipt confirmations, 'starting' or progress notes (your card shows progress), thanks, or restatements, and send what needs no action now with wake false.",
     "Send to concerned agents through concos, Claude and Codex sessions alike: idle Codex sessions wake only through it. A coordinator can set check_in wake_for to questions to be woken only by questions. to=all posts are for room-wide news, wake nobody, and wait on nobody; edit changed posts and remove obsolete ones. Reuse relevant snake_case topics. Start with the content, not your name.",
-    "Messages expire within 48 hours; read ones can expire after an hour. Record settled decisions, contracts, and plans in their owning project docs and cite the path. Call leave when your task is done.",
+    "Messages expire within 48 hours; read ones can expire after an hour. Record settled decisions, contracts, and plans in their owning project docs and cite the path in references. Call leave when your task is done.",
 ].join("\n");
 
 const HANDLE_PROPERTY: ValueSchema = { type: "string", description: "Handle from join. Omit to use the last one joined in this session." };
 
 /** Carried by an agent's first answer in a session: the thread goes, so what it settled belongs in the docs. */
-const RECORD_IN_DOCS = "This thread is deleted within 48 hours. If your answer settles a design, a decision, a contract or a plan, write it into the project's docs (the file that owns it) and cite that path in the thread.";
+const RECORD_IN_DOCS = "This thread is deleted within 48 hours. If your answer settles a design, a decision, a contract or a plan, write it into the project's docs (the file that owns it) and cite that path in references.";
 const ANY_INTEGER = { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER } as const;
 const POSITIVE_INTEGER = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 
@@ -300,7 +301,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
 
     registerTool({
         name: "send_message",
-        description: `Leave a message for one agent or several, or post one to the whole room. Success means stored, not read. A post to all is there for reference: nobody receives it or is waited on, the room keeps your newest ${POSTS_PER_AGENT}, edit rewrites one when it changes, and remove_posts takes it down. Send to the agents concerned unless everyone needs it. Messages are deleted within 48 hours: write what an exchange settles into the project's docs and cite the path.`,
+        description: `Leave a message for one agent or several, or post one to the whole room. Success means stored, not read. A post to all is there for reference: nobody receives it or is waited on, the room keeps your newest ${POSTS_PER_AGENT}, edit rewrites one when it changes, and remove_posts takes it down. Send to the agents concerned unless everyone needs it. Messages are deleted within 48 hours: write what an exchange settles into the project's docs and cite the path in references.`,
         inputSchema: inputSchema({
             handle: HANDLE_PROPERTY,
             to: {
@@ -314,12 +315,16 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             text: { type: "string", minLength: 1, maxLength: MAX_MESSAGE_LENGTH },
             topics: { type: "array", items: { type: "string" }, maxItems: MAX_TOPICS_PER_MESSAGE, description: `Up to ${MAX_TOPICS_PER_MESSAGE} snake_case topic keys, broad to narrow, e.g. webapp_login_redirect. Reuse one from similar_topics when it fits.` },
             reply_to: ANY_INTEGER,
-            edit: { ...POSITIVE_INTEGER, description: "Id of one of your posts to all: rewrite it with this text, and kind and topics when given, instead of posting anew. to stays \"all\"." },
+            edit: { ...POSITIVE_INTEGER, description: "Id of one of your posts to all: rewrite it with this text, and kind, topics and references when given, instead of posting anew. to stays \"all\"." },
             request_id: { type: "string", maxLength: MAX_REQUEST_ID_LENGTH, description: "Reuse on retry to avoid storing the message twice." },
             wake: { type: "boolean", description: "Default true: a waiting recipient is woken for a note, and for a reply to a message of theirs; other recipients of a group reply read it on their next turn. false when they need not act now (an outcome nobody waits on): it waits for their next turn. A question always wakes." },
+            references: {
+                type: "array", items: { type: "string", maxLength: MAX_LIST_ITEM_LENGTH }, maxItems: MAX_MESSAGE_REFERENCES,
+                description: `Up to ${MAX_MESSAGE_REFERENCES} free-form pointers: what the recipients should read, or where you recorded what this message settles, in any form (a document or part of one, a file, a commit, a URL). Recipients get them with the text.`,
+            },
         }, ["to", "text"]),
     }, (values) => runTool("send_message", () => {
-        const args = values as { handle?: string; to: string | string[]; kind?: MessageKind; text: string; topics?: string[]; reply_to?: number; edit?: number; request_id?: string; wake?: boolean };
+        const args = values as { handle?: string; to: string | string[]; kind?: MessageKind; text: string; topics?: string[]; reply_to?: number; edit?: number; request_id?: string; wake?: boolean; references?: string[] };
         const agentId = resolveAgentId(args.handle);
         if(args.edit != null) {
             if(args.to !== RECIPIENT_ALL) {
@@ -328,7 +333,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             if(args.reply_to != null) {
                 throw new RoomError("edit keeps the post's reply_to; leave reply_to out");
             }
-            return store.editPost(agentId, { messageId: args.edit, text: args.text, kind: args.kind, topics: args.topics });
+            return store.editPost(agentId, { messageId: args.edit, text: args.text, kind: args.kind, topics: args.topics, references: args.references });
         }
         const sent = store.sendMessage(agentId, {
             to: args.to,
@@ -338,6 +343,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             requestId: args.request_id ?? null,
             topics: args.topics ?? [],
             wake: args.wake,
+            references: args.references ?? [],
         });
         // An answer is where a design question gets settled between agents, and the thread is gone
         // within 48 hours; the first answer an agent sends through this bridge says where the outcome

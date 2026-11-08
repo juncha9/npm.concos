@@ -349,4 +349,9 @@ export const SCHEMA_STEPS: readonly string[] = [
     ALTER TABLE agent ADD COLUMN mcp_host TEXT;
     ALTER TABLE agent ADD COLUMN mcp_session_id TEXT;
     `,
+    `
+    -- JSON array of what the sender points the recipients at, as written: a doc path with a
+    -- section or line range, a file, a commit. Older writers never name it and send none.
+    ALTER TABLE message ADD COLUMN reference_list TEXT NOT NULL DEFAULT '[]';
+    `,
 ];
