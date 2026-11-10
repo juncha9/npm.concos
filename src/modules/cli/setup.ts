@@ -768,7 +768,7 @@ function addWake(change: SetupChange, input: SetupTarget): void {
     change.notes.push(
         `A waiting ${HOST_LABELS[input.host]} session wakes by itself when a question, an answer to its question, or a note or notice addressed to it arrives: `
         + `after ${WAKE_IDLE_MS / 1000} seconds without input, until the session ends, for up to ${WAKE_WATCH_MS / 3_600_000} hours after each turn.`
-        + (input.host == "claude" ? " A session that has not ended a turn yet, or whose turn was stopped with Esc or by an error, is watched too." : "")
+        + (input.host == "claude" ? " A session whose turn was stopped with Esc or by an error is watched too; one opened but never given a prompt is not." : "")
         + (input.host == "codex" ? " concos sends one line to that session with codex queue to wake it." : ""),
     );
     if(input.host == "codex" && change.notes.includes(CODEX_HOOK_TRUST_NOTE) == false) {
@@ -839,6 +839,13 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
         targets.set("watch", expectedWake(input.host)[0].handler);
     }
     const hooksFile = loadChange(resolveHooksPath(input));
+    // a watch on an event this CLI no longer watches from goes: Claude Code's SessionStart watch
+    // could hold a session's start for the hook's whole day (2026-11-10 report)
+    if(wake != null) {
+        const watched = new Set(wake.map((item) => item.event));
+        const unwatched = Object.fromEntries(Object.entries(hookLists(json(hooksFile), hooksFile.path)).filter(([event]) => watched.has(event) == false));
+        removeHandlers(hooksFile, unwatched, (handler) => isConcosHandler(handler, "watch"));
+    }
     for(const [event, groups] of Object.entries(hookLists(json(hooksFile), hooksFile.path))) {
         groups.forEach((group, groupIndex) => {
             handlersOf(group).forEach((handler, handlerIndex) => {
@@ -864,8 +871,8 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
             });
         });
     }
-    // idle wake that is on watches from every event it now has (Claude Code: session start and
-    // prompts, 2026-10-31), each new handler starting as the registered watch does
+    // idle wake that is on watches from every event it now has (Claude Code: prompts, 2026-10-31),
+    // each new handler starting as the registered watch does
     const registeredWatch = Object.values(hookLists(json(hooksFile), hooksFile.path))
         .flatMap((groups) => groups.flatMap(handlersOf))
         .find((handler) => isConcosHandler(handler, "watch")) as Record<string, unknown> | undefined;
@@ -885,7 +892,7 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
             setJson(hooksFile, ["hooks", item.event, groups.length], { ...item.group, hooks: [handler] }, true);
         }
     }
-    if(hooksFile.additions.length > 0) {
+    if(hooksFile.additions.length + hooksFile.removals.length > 0) {
         if(input.host == "codex") {
             hooksFile.notes.push(CODEX_HOOK_TRUST_NOTE);
         }

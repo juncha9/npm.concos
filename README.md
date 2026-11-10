@@ -791,7 +791,7 @@ to an answer never wakes anyone.
 
 | Client | How concos wakes the session |
 | --- | --- |
-| Claude Code | A background `asyncRewake` hook returns the reminder to the client |
+| Claude Code | A background `asyncRewake` hook, started at turn end and with each prompt, returns the reminder to the client; a session opened but never given a prompt is not watched |
 | Codex CLI | The hook starts the watch as its own node process and ends; the watch sends one line to that session with `codex queue` |
 
 Codex wake targets the session UUID and requires the new watch hook to be trusted

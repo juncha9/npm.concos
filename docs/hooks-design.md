@@ -281,6 +281,8 @@ exec 형식인지는 node가 concos 옵션 `--max-semi-space-size=1`로 시작�
 
 **세션 시작과 프롬프트의 감시 (2026-10-31 사용자 결정).** Esc로 중단한 턴과 API 오류로 끝난 턴(`StopFailure`)에는 Stop이 돌지 않고, 연 뒤 턴을 끝낸 적 없는 세션에도 Stop이 없었다. 그래서 같은 감시를 SessionStart와 UserPromptSubmit에도 `asyncRewake`로 등록하고, 새 감시가 이전 감시를 교체한다. 프롬프트의 감시도 60초 뒤부터 깨운다. 턴 도중에 종료 코드 2로 끝나면 Claude Code는 실행 중인 도구를 끊지 않고 알림을 큐에 두었다가 같은 턴의 다음 요청에 싣는다(V11~V14). Claude의 프롬프트 훅은 감시 세대를 올리지 않는다(`HookEvent.keepsWatch`). 같은 이벤트의 훅은 동시에 돌아, 프롬프트의 감시가 먼저 세대를 올리면 프롬프트 훅이 그 새 감시까지 끝내기 때문이다. 세션 시작의 감시는 카드를 만드는 SessionStart 훅과 동시에 돌므로 카드를 1초 간격으로 다섯 번까지 찾는다.
 
+**세션 시작의 감시를 뺌 (2026-11-10 사용자 보고·결정).** VS Code에서 Claude Code를 열 때 시작이 "훅 실행 중"에서 끝나지 않았다. SessionStart의 `asyncRewake` 감시가 그때만 백그라운드로 넘어가지 못했고(로그에 `moved to the background` 줄이 없음, 바로 뒤에 연 세션은 21 ms에 넘어감), Claude Code는 그 훅을 timeout 86,460초 동안 기다렸다. 경합은 Claude Code 쪽이지만, 하루짜리 훅을 시작에 건 것이 멈춤을 무한 대기로 만들었다. timeout을 줄이면 백그라운드로 넘어간 감시도 그 시간에 끝나므로 대안이 되지 않는다. 그래서 감시는 Stop과 UserPromptSubmit에만 둔다. 연 뒤 아직 프롬프트를 받지 않은 세션은 concos 메시지로 깨어나지 않는다. `planUpdate`는 감시하지 않는 이벤트에 남은 concos 감시를 지운다. Codex는 해당하지 않는다. Codex의 감시 훅은 감시를 따로 띄우고 바로 끝나며, 세션 시작에서 띄울 때도 기다림은 감시를 띄우는 PowerShell의 최대 5초(훅 timeout 10초)뿐이다.
+
 Notification(`idle_prompt`)은 종료 코드를 무시하므로 감시 시작점으로 쓰지 않는다. VS Code 확장에서는 세션이 4분 넘게 쉬어도 이 알림 훅이 아예 돌지 않았다(2026-10-31). 0단계 V6에서 깨운 턴이 `<task-notification>` 프롬프트로 들어와 UserPromptSubmit을 일으키고, 그 턴의 Stop에는 `stop_hook_active`가 참인 것을 확인했다. 제한 시간이 지난 감시는 화면 표시 없이 정리됐다.
 
 두 클라이언트 모두 취소·종료 때 남는 프로세스, 전달 직전 새 입력, 깨운 턴의 토큰 비용을 확인한다. 큐 전달이나 종료 코드만으로 성공을 판단하지 않고, 같은 세션이 새 턴에서 전문을 읽고 답하는 것까지 확인한다.

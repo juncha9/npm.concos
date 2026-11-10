@@ -17,10 +17,11 @@ export const claude: HostAdapter = {
         { event: "SessionEnd", kind: "session-end", timeout: 10 },
     ],
     // the watch stops itself after WAKE_WATCH_MS; the timeout is the host's backstop a minute later. A
-    // turn stopped with Esc or by an API error ends without Stop, and a new session has had none, so
-    // a watch also starts with the session and with each prompt; one that wakes mid-turn reaches the
-    // model at its next step (2026-10-31, checked on the VS Code extension)
-    wake: ["Stop", "SessionStart", "UserPromptSubmit"].map((event) => ({ event, kind: "watch" as const, timeout: WAKE_WATCH_MS / 1000 + 60, asyncRewake: true })),
+    // turn stopped with Esc or by an API error ends without Stop, so a watch also starts with each
+    // prompt; one that wakes mid-turn reaches the model at its next step (2026-10-31, checked on the
+    // VS Code extension). Not with the session's start: Claude Code now and then kept that hook in
+    // the foreground, and the session hung loading for the timeout's whole day (2026-11-10 report)
+    wake: ["Stop", "UserPromptSubmit"].map((event) => ({ event, kind: "watch" as const, timeout: WAKE_WATCH_MS / 1000 + 60, asyncRewake: true })),
     normalize(kind, raw) {
         const payload = object(raw);
         let files: string[] = [];

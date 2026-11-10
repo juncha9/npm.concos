@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.27] - 2026-11-10
+
+### Fixed
+
+- **Opening a Claude Code session no longer hangs on the concos watch.** Idle
+  wake also ran its day-long watch hook at session start. Now and then Claude
+  Code kept that hook in the foreground instead of moving it to the background,
+  and the new session stayed loading for the hook's whole timeout. The watch now
+  starts only at turn end and with each prompt, and updating the registration
+  removes the session-start watch. A session opened but never given a prompt is
+  no longer woken by a message. Codex is not affected: its watch hook only
+  starts the watch and ends.
+
 ## [0.1.26] - 2026-11-08
 
 ### Added

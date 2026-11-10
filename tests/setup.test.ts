@@ -435,11 +435,11 @@ describe("hooks", () => {
             { type: "command", command: `concos hook turn-end --host ${host}`, timeout: 10 },
             watchHandler,
         ]);
-        // Claude Code also watches from a session's start and from each prompt, beside the hooks of those events
-        for(const name of ["SessionStart", "UserPromptSubmit"]) {
-            const handlers = written[name].map((group: { hooks: unknown[] }) => group.hooks[0]);
-            expect(handlers.filter((handler: { command: string }) => handler.command.includes("hook watch"))).toEqual(host == "claude" ? [watchHandler] : []);
-        }
+        // Claude Code also watches from each prompt, beside the prompt hook; never from a session's start
+        const watchesOn = (name: string) => written[name].map((group: { hooks: unknown[] }) => group.hooks[0])
+            .filter((handler: { command: string }) => handler.command.includes("hook watch"));
+        expect(watchesOn("UserPromptSubmit")).toEqual(host == "claude" ? [watchHandler] : []);
+        expect(watchesOn("SessionStart")).toEqual([]);
         if(host == "claude") {
             expect(on[0].notes.join(" ")).toContain("stopped with Esc or by an error");
         }
@@ -835,16 +835,34 @@ describe("starting node directly", () => {
         expect(inspectWake(claude)).toBe(true);
 
         const update = planUpdate(claude);
-        expect(update[0].additions.map((addition) => addition.key)).toEqual(["hooks.SessionStart.1", "hooks.UserPromptSubmit.1"]);
+        expect(update[0].additions.map((addition) => addition.key)).toEqual(["hooks.UserPromptSubmit.1"]);
         applySetup(update);
         const hooks = readJson(".claude/settings.json").hooks;
         const watch = { type: "command", ...start("hook", "watch", "--host", "claude"), timeout: 86460, asyncRewake: true };
-        expect(hooks.SessionStart[1].hooks).toEqual([watch]);
         expect(hooks.UserPromptSubmit[1].hooks).toEqual([watch]);
+        expect(hooks.SessionStart).toHaveLength(1);
         expect(planUpdate(claude)).toEqual([]);
 
         // idle wake that is off gets none
         applySetup(planWake(claude, "off"));
+        expect(planUpdate(claude)).toEqual([]);
+    });
+
+    it("takes away the SessionStart watch 0.1.22 to 0.1.26 registered, which could hang a session's start", () => {
+        const claude = { host: "claude", home: directory };
+        applySetup(planRegistration(claude, { wake: true }));
+        const settings = readJson(".claude/settings.json");
+        const watchGroup = settings.hooks.Stop.find((group: any) => group.hooks[0].args.includes("watch"));
+        settings.hooks.SessionStart.push(watchGroup);
+        fs.writeFileSync(path.join(directory, ".claude", "settings.json"), JSON.stringify(settings, null, 2));
+
+        const update = planUpdate(claude);
+        expect(update[0].removals.map((removal) => removal.key)).toEqual(["hooks.SessionStart.1"]);
+        applySetup(update);
+        const hooks = readJson(".claude/settings.json").hooks;
+        expect(hooks.SessionStart.map((group: any) => group.hooks[0].args.includes("watch"))).toEqual([false]);
+        expect(hooks.Stop.some((group: any) => group.hooks[0].args.includes("watch"))).toBe(true);
+        expect(hooks.UserPromptSubmit.some((group: any) => group.hooks[0].args.includes("watch"))).toBe(true);
         expect(planUpdate(claude)).toEqual([]);
     });
 
