@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.28] - 2026-11-10
+
+### Changed
+
+- **Updates moved into a Runtime screen.** The main menu shows **Runtime** with
+  the installed version, and *Update available* when npm has a newer release,
+  in place of the Update concos row that appeared only then. The Runtime screen
+  shows how concos was installed, its folder and Node, the latest release, the
+  data folder, the database's size and schema, the newest daily backup, failed
+  wakes of the last 24 hours, and live sessions by concos version. A global
+  installation updates from there or asks npm again. The message after an
+  update no longer asks to restart agent sessions, which switch on their own.
+
 ## [0.1.27] - 2026-11-10
 
 ### Fixed

@@ -8,7 +8,7 @@ import { SCHEMA_STEPS } from "./schema";
 
 export const DATABASE_FILE_NAME = "concos.db";
 const MIGRATION_BACKUP_MARKER = ".bak-v";
-const DAILY_BACKUP_MARKER = ".bak-daily-";
+export const DAILY_BACKUP_MARKER = ".bak-daily-";
 /** Only the copy taken before the latest migration; backups of earlier schemas go. */
 const MIGRATION_BACKUP_KEEP_COUNT = 1;
 const DAILY_BACKUP_KEEP_COUNT = 7;

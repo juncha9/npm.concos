@@ -43,21 +43,33 @@ concos · Shared waiting room
 Open a screen directly with `concos config`, `concos config --host codex`, or
 `concos ui`.
 
-### Update concos
+### Runtime and updates
 
-When a newer stable release is available on npm, a global installation shows
-**Update concos** in the main menu, with the installed and available versions.
-The check runs once per menu session and waits at most 1.5 seconds. Offline or
-failed checks leave the menu available without an update row. Development
-checkouts, `npm link` and npx runs do not offer this action.
+**Runtime** in the main menu shows the installed version, and *Update available*
+beside it when npm has a newer stable release. The menu asks npm once per menu
+session and waits at most 1.5 seconds; offline or failed checks leave the menu
+as it is.
 
-Select it to review the version and command, then press Enter to confirm. It runs
+The Runtime screen shows:
+
+| Group | What it shows |
+| --- | --- |
+| Runtime | The version and how it was installed (global npm install, `npm link`, a checkout or npx), its folder, the Node that runs it, and the latest release: up to date, available, could not reach npm, or not checked |
+| Data | The data folder, the database's size and schema, the newest daily backup, and the wakes that failed in the last 24 hours (`wake-failures.log`) |
+| Sessions on this PC | Live sessions counted by the concos version their MCP server reported; *not reported* is a session only its hooks keep alive so far |
+
+It reads the database without changing it. A global installation offers
+**Update to** a newer release, or **Check for updates** to ask npm again.
+Development checkouts, `npm link` and npx runs offer neither: update them where
+they came from.
+
+Select **Update to** to review the version and command, then press Enter to confirm. It runs
 `npm install -g concos-mcp@<version>` by starting npm's CLI with Node directly.
 Installation output and the result appear in the terminal. If npm's CLI cannot
 be found, concos shows the manual command instead.
 
 After success, concos closes the menu; open it again for the new board. A failed
-installation keeps the menu available to retry.
+installation returns to the Runtime screen to retry.
 
 Agent sessions need no restart. A running MCP server notices the newer
 installation at its next tool call, or within a minute while idle, and the agent

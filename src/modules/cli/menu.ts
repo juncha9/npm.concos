@@ -11,7 +11,9 @@ import type { SelectItem } from "./prompter";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
 import { applySetup, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveHooksPath, resolveMcpPath, UPDATED_MESSAGE } from "./setup";
 import type { HookTrust, SetupChange, SetupTarget } from "./setup";
-import { checkForSelfUpdate, showSelfUpdate } from "./self-update";
+import { CONCOS_VERSION } from "../../_libs/version";
+import { showRuntime } from "./runtime-screen";
+import { checkForSelfUpdate } from "./self-update";
 import { changedHunks, comparableText, hunkHeader, maskSecrets } from "./settings-diff";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
 
@@ -510,6 +512,8 @@ async function sendFromMenu(prompter: Prompter, drafts: { saved: SendDraft | nul
     await prompter.pause();
 }
 
+type MainAction = "setup" | "status" | "runtime" | "quit";
+
 /** Keyboard menu and line-mode equivalent; setting previews always precede writes. */
 export async function runMenu(options: MenuOptions): Promise<void> {
     if(options.host != null) getMcpClient(options.host);
@@ -523,7 +527,7 @@ export async function runMenu(options: MenuOptions): Promise<void> {
     // the send form's unsent draft, kept while the menu runs
     const sendDrafts: { saved: SendDraft | null } = { saved: null };
     const prompter = new Prompter(options.input, options.output);
-    let selected: "setup" | "status" | "update" | "quit" = "status";
+    let selected: MainAction = "status";
     let startWithSetup = options.startWithSetup ?? false;
     let update: AvailableUpdate | null | undefined;
     const top = prompter.mark();
@@ -535,15 +539,20 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                     update = options.selfUpdate === false ? null : await checkForSelfUpdate(options.selfUpdate);
                 }
                 // the board first, where the cursor starts: registering is done once (2026-10-26 user decision)
-                let action: "setup" | "status" | "update" | "quit" = "setup";
+                let action: MainAction = "setup";
                 if(startWithSetup == false) {
                     const previousTransient = prompter.transient;
                     prompter.transient = true;
+                    // the update moved into Runtime, beside the install it changes (2026-11-10 user decision)
+                    const runtime: SelectItem<MainAction> = { value: "runtime", label: "Runtime", hint: `concos-mcp ${(options.selfUpdate || undefined)?.currentVersion ?? CONCOS_VERSION}` };
+                    if(update != null && "value" in runtime) {
+                        runtime.hintWarning = `Update available ${update.latestVersion}`;
+                    }
                     try {
-                        action = await prompter.select("concos · Shared waiting room", [
+                        action = await prompter.select<MainAction>("concos · Shared waiting room", [
                             { value: "status", label: "Enter concos", hint: "Agents · Messages" },
                             { value: "setup", label: "Register MCP", hint: "Set up once for this user" },
-                            ...(update != null ? [{ value: "update" as const, label: "Update concos", hint: `${update.currentVersion} → ${update.latestVersion}` }] : []),
+                            runtime,
                             { separator: true },
                             { value: "quit", label: "Quit" },
                         ], { defaultValue: selected, cancelValue: "quit" });
@@ -557,8 +566,10 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                 selected = action;
                 if(action == "setup") await editSetup(prompter, draft);
                 else if(action == "status") await showStatus(prompter, options, sendDrafts);
-                else if(action == "update") {
-                    if(update != null && await showSelfUpdate(prompter, update, options.selfUpdate || undefined)) return;
+                else if(action == "runtime") {
+                    const shown = await showRuntime(prompter, options.selfUpdate, update);
+                    if(shown.exit == true) return;
+                    update = shown.update;
                 }
             }
             catch(error) {

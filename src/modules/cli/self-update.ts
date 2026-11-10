@@ -75,7 +75,7 @@ function release(version: string): { numbers: bigint[]; prerelease: boolean } | 
     return { numbers: match.slice(1, 4).map(BigInt), prerelease: match[4] != null };
 }
 
-function newer(current: string, latest: string): boolean {
+export function newer(current: string, latest: string): boolean {
     const from = release(current);
     const to = release(latest);
     if(from == null || to == null || to.prerelease) return false;
@@ -85,10 +85,11 @@ function newer(current: string, latest: string): boolean {
     return from.prerelease;
 }
 
-/** One bounded, silent lookup. A fetch or response body that ignores abort cannot hold the menu. */
-export async function checkForSelfUpdate(options: SelfUpdateOptions = {}): Promise<AvailableUpdate | null> {
-    if(!isGlobalInstallation(options.cliPath ?? process.argv[1] ?? "")) return null;
-    const currentVersion = options.currentVersion ?? CONCOS_VERSION;
+/**
+ * The latest release npm names, or null when the registry could not be read in time or named none.
+ * One bounded, silent lookup: a fetch or response body that ignores abort cannot hold the menu.
+ */
+export async function fetchLatestVersion(options: SelfUpdateOptions = {}): Promise<string | null> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -100,8 +101,8 @@ export async function checkForSelfUpdate(options: SelfUpdateOptions = {}): Promi
                 if(!response.ok) return null;
                 const metadata: unknown = await response.json();
                 const latestVersion = metadata != null && typeof metadata == "object" && "version" in metadata ? metadata.version : null;
-                return typeof latestVersion == "string" && newer(currentVersion, latestVersion)
-                    ? { currentVersion, latestVersion } : null;
+                if(typeof latestVersion != "string" || release(latestVersion) == null) return null;
+                return latestVersion;
             })(),
             new Promise<null>((resolve) => {
                 timer = setTimeout(() => { controller.abort(); resolve(null); }, options.timeoutMs ?? 1500);
@@ -113,6 +114,15 @@ export async function checkForSelfUpdate(options: SelfUpdateOptions = {}): Promi
         clearTimeout(timer);
         controller.abort();
     }
+}
+
+/** A newer release for a global installation; null for anything else, the menu checks quietly. */
+export async function checkForSelfUpdate(options: SelfUpdateOptions = {}): Promise<AvailableUpdate | null> {
+    if(!isGlobalInstallation(options.cliPath ?? process.argv[1] ?? "")) return null;
+    const currentVersion = options.currentVersion ?? CONCOS_VERSION;
+    const latestVersion = await fetchLatestVersion(options);
+    if(latestVersion == null || newer(currentVersion, latestVersion) == false) return null;
+    return { currentVersion, latestVersion };
 }
 
 /** Returns true only after a successful install, when the menu must exit its old code. */
@@ -139,7 +149,8 @@ export async function showSelfUpdate(prompter: Prompter, update: AvailableUpdate
         child.once("close", (code, signal) => resolve({ code, signal }));
     });
     if(result.code == 0) {
-        prompter.write(`\nconcos updated to ${update.latestVersion}. Restart concos and your open agent sessions to use it.\n`);
+        // running MCP servers load the new code themselves; this menu and background hooks do not
+        prompter.write(`\nconcos updated to ${update.latestVersion}. Open the menu again to use it. Agent sessions switch on their own; their background wake watches do at their next turn.\n`);
         return true;
     }
     const reason = result.error ?? (result.signal != null ? `signal ${result.signal}` : `exit code ${result.code}`);

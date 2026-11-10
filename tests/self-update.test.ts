@@ -62,9 +62,10 @@ describe("self-update availability", () => {
         expect(isGlobalInstallation(cli)).toBe(true);
         expect(isGlobalInstallation(globalCli(path.join(directory, "unix"), true))).toBe(true);
         const fetch = metadata();
-        const output = await menu("update\nn\nquit\n", options({ fetch, npmCli: () => fakeNpm() }));
-        expect(output).toContain("Update concos");
-        expect(output).toContain("0.1.10 → 0.1.11");
+        const output = await menu("runtime\nupdate\nn\nback\nquit\n", options({ fetch, npmCli: () => fakeNpm() }));
+        expect(output).toContain("Runtime");
+        expect(output).toContain("Update available 0.1.11");
+        expect(output).toContain("Update to 0.1.11");
         expect(fetch).toHaveBeenCalledOnce();
         expect(fetch.mock.calls[0][0]).toBe("https://registry.npmjs.org/concos-mcp/latest");
         expect(fs.existsSync(record)).toBe(false);
@@ -105,7 +106,7 @@ describe("self-update availability", () => {
         for(const fetch of responses) {
             const output = await menu("quit\n", options({ fetch }));
             expect(output).toContain("Enter concos");
-            expect(output).not.toContain("Update concos");
+            expect(output).not.toContain("Update available");
             expect(output).not.toContain("offline");
             expect(output).not.toContain("unavailable");
         }
@@ -126,7 +127,7 @@ describe("self-update availability", () => {
 
     it("can disable checks and keeps registration screens ahead of the main menu check", async () => {
         const output = await menu("quit\n", false);
-        expect(output).not.toContain("Update concos");
+        expect(output).not.toContain("Update available");
         const fetch = metadata();
         const input = Readable.from(["back\nquit\n"]);
         const stream = new PassThrough();
@@ -166,10 +167,10 @@ describe("npm CLI discovery", () => {
     });
 });
 
-describe("updating from the menu", () => {
+describe("updating from the Runtime screen", () => {
     it("previews the exact Node command, installs only after default-yes confirmation, and exits after success", async () => {
         const npmCli = fakeNpm();
-        const output = await menu("update\n\n", options({ npmCli: () => npmCli }));
+        const output = await menu("runtime\nupdate\n\n", options({ npmCli: () => npmCli }));
         const installed = JSON.parse(fs.readFileSync(record, "utf8"));
         expect(installed).toEqual({ execPath: process.execPath, args: ["install", "-g", "concos-mcp@0.1.11"] });
         expect(output.indexOf("Command:")).toBeLessThan(output.indexOf("Install this update?"));
@@ -177,23 +178,84 @@ describe("updating from the menu", () => {
         expect(output).toContain("(Y/n)");
         expect(output).toContain("npm output");
         expect(output).toContain("npm diagnostics");
-        expect(output).toContain("Restart concos and your open agent sessions");
+        expect(output).toContain("Agent sessions switch on their own");
         expect(output.match(/concos · Shared waiting room/g)).toHaveLength(1);
     });
 
     it("shows the manual command without executing or confirming when npm is missing", async () => {
-        const output = await menu("update\nquit\n", options());
+        const output = await menu("runtime\nupdate\n\nback\nquit\n", options());
         expect(output).toContain("Could not find npm's CLI");
         expect(output).toContain("npm install -g concos-mcp@0.1.11");
         expect(output).not.toContain("Install this update?");
         expect(fs.existsSync(record)).toBe(false);
     });
 
-    it("shows installation failures and returns to the menu", async () => {
-        const output = await menu("update\ny\nquit\n", options({ npmCli: () => fakeNpm(17) }));
+    it("shows installation failures and returns to the Runtime screen", async () => {
+        const output = await menu("runtime\nupdate\ny\n\nback\nquit\n", options({ npmCli: () => fakeNpm(17) }));
         expect(output).toContain("npm diagnostics");
         expect(output).toContain("Update failed (exit code 17)");
-        expect(output.match(/concos · Shared waiting room/g)).toHaveLength(2);
-        expect(output).not.toContain("Restart concos and your open agent sessions");
+        expect(output.match(/concos · Runtime/g)!.length).toBeGreaterThanOrEqual(2);
+        expect(output).not.toContain("Agent sessions switch on their own");
+    });
+});
+
+describe("Runtime screen", () => {
+    it("shows the install, asks npm only when told to, and says whether it is up to date or unreachable", async () => {
+        const fetch = vi.fn<typeof globalThis.fetch>()
+            .mockResolvedValueOnce(new Response(JSON.stringify({ version: "0.1.10" })))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ version: "0.1.10" })))
+            .mockRejectedValueOnce(new Error("offline"));
+        const output = await menu("runtime\ncheck\ncheck\nback\nquit\n", options({ fetch }));
+        expect(output).toContain("global npm install");
+        expect(output).toContain(path.dirname(path.dirname(fs.realpathSync(cli))));
+        expect(output).toContain(process.version);
+        expect(output).toContain("0.1.10 · up to date");
+        expect(output).toContain("could not reach npm");
+        // the menu's quiet check, then the two asked for
+        expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("offers no update for an install the menu cannot update", async () => {
+        const checkout = write(path.join(directory, "checkout", "dist", "cli.js"));
+        const fetch = metadata();
+        const output = await menu("runtime\nback\nquit\n", options({ cliPath: checkout, fetch }));
+        expect(output).toContain("update it where it came from (checkout)");
+        expect(output).not.toContain("Check for updates");
+        expect(fetch).not.toHaveBeenCalled();
+    });
+});
+
+describe("runtime data", () => {
+    it("reads the database, the newest daily backup, recent failed wakes and live sessions by version without writing", async () => {
+        const { openDatabase } = await import("../src/modules/store/database");
+        const { RoomStore } = await import("../src/modules/store/room-store");
+        const { readRuntimeData } = await import("../src/modules/cli/runtime-screen");
+        const data = path.join(directory, "runtime-data");
+        const database = await openDatabase(data);
+        const store = new RoomStore(database);
+        const join = (name: string) => store.join({ room: "main", displayName: name, client: "Codex", workingDirectory: directory, workspaceRoot: null, resumeHandle: null }).agent_id;
+        const [one, two, old, gone] = [join("One"), join("Two"), join("Old"), join("Gone")];
+        store.heartbeat([one, two], "0.1.27");
+        store.heartbeat([old], "0.1.9");
+        store.heartbeat([gone], "0.1.27");
+        store.disconnect([gone]);
+        database.close();
+        write(path.join(data, "concos.db.bak-daily-2026-11-08"));
+        write(path.join(data, "concos.db.bak-daily-2026-11-10"));
+        const nowMs = Date.now();
+        write(path.join(data, "wake-failures.log"), [
+            JSON.stringify({ at: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(), reason: "x" }),
+            JSON.stringify({ at: new Date(nowMs - 30 * 60 * 60 * 1000).toISOString(), reason: "y" }),
+        ].join("\n") + "\n");
+        const before = fs.statSync(path.join(data, "concos.db")).mtimeMs;
+
+        const read = readRuntimeData(data, nowMs);
+        expect(read.database).toMatchObject({ schema: expect.any(Number) });
+        expect(read.database!.bytes).toBeGreaterThan(0);
+        expect(read.newestBackup).toBe("2026-11-10");
+        expect(read.failedWakes).toBe(1);
+        expect(read.sessions).toEqual([{ version: "0.1.27", count: 2 }, { version: "0.1.9", count: 1 }]);
+        expect(fs.statSync(path.join(data, "concos.db")).mtimeMs).toBe(before);
+        expect(readRuntimeData(path.join(directory, "nothing-here"), nowMs)).toMatchObject({ database: null, newestBackup: null, failedWakes: 0, sessions: [] });
     });
 });
