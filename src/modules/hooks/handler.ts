@@ -229,6 +229,9 @@ export async function runHook(args: string[]): Promise<void> {
             if(kind == "prompt" && adapter.wake?.some((item) => item.event == promptEvent) == true) {
                 hookEvent.keepsWatch = true;
             }
+            if(kind == "session-start" && adapter.cardAtFirstPrompt == true) {
+                hookEvent.defersCard = true;
+            }
             const clientPid = hookClientPid(adapter);
             if(clientPid != null) {
                 hookEvent.clientPid = clientPid;

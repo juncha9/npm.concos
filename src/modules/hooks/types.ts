@@ -20,6 +20,8 @@ export interface HookEvent {
     context?: ContextSize;
     /** A prompt on a host whose prompts start a watch of their own, which replaces the one before. */
     keepsWatch?: boolean;
+    /** A session start that makes no card: a session without one gets it at its first prompt. */
+    defersCard?: boolean;
 }
 
 /** A session's conversation as its client recorded it for its last call: every call rereads it. */
@@ -76,6 +78,12 @@ export interface HostAdapter {
     wakeCarries?(body: string, whole: string): boolean;
     /** The environment variable in which the client names its own process id to the hooks and MCP servers it starts. */
     clientPidVariable?: string;
+    /**
+     * The card of a new session is made at its first prompt, not at its start: the client starts
+     * sessions that never get a prompt. Only for a host whose prompt hook can carry the join
+     * instructions and that nothing wakes before its first prompt.
+     */
+    cardAtFirstPrompt?: boolean;
     normalize(kind: HookEventKind, payload: unknown): HookEvent | null;
     output(kind: HookEventKind, context?: string): Record<string, unknown>;
     /** Output that continues the turn at its end; a host without one never continues a turn. */

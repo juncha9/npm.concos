@@ -39,6 +39,8 @@ beforeEach(async () => {
     reader = store.applyHookEvent({ ...event("session-start"), client: "Claude Code" })!.joined!.agent_id;
     store.checkIn(reader, { update: { displayName: "Reader" }, receivedMessageIds: [], checkpoint: null, cursor: null, expectedRevision: null });
     store.applyHookEvent(event("turn-end"));
+    // the turn end started its watch, which shows itself
+    database.prepare("UPDATE agent SET watch_seen_at = ? WHERE id = ?").run(ago(0), reader);
     reporter = join("Reporter");
 });
 afterEach(() => {
@@ -127,6 +129,34 @@ describe("unread without a wake", () => {
         const question = send(reporter, reader);
         timestamp(question, elapsed);
         expect(warning() != null).toBe(flagged);
+    });
+
+    it("flags a session nothing can wake at once, and tells the sender so without naming how else to reach it", () => {
+        // its watch went silent: a session opened again and not given a prompt has none
+        database.prepare("UPDATE agent SET watch_seen_at = ? WHERE id = ?").run(ago(151_000), reader);
+        const sent = store.sendMessage(reporter, { to: reader, kind: "note", text: "hello", replyTo: null, requestId: null });
+        expect(sent.cannot_wake).toEqual([reader]);
+        expect(warning()).toMatchObject({ count: 1 });
+        // a message that wakes nobody says nothing of it
+        expect(store.sendMessage(reporter, { to: reader, kind: "note", text: "later", replyTo: null, requestId: null, wake: false }).cannot_wake).toBeUndefined();
+
+        // a running watch, or a host concos wakes from outside, can be woken
+        database.prepare("UPDATE agent SET watch_seen_at = ? WHERE id = ?").run(ago(149_000), reader);
+        expect(store.sendMessage(reporter, { to: reader, kind: "note", text: "again", replyTo: null, requestId: null }).cannot_wake).toBeUndefined();
+        database.prepare("UPDATE agent SET watch_seen_at = NULL WHERE id = ?").run(reader);
+        store.outsideWakeHosts = ["claude"];
+        expect(store.sendMessage(reporter, { to: reader, kind: "question", text: "outside", replyTo: null, requestId: null }).cannot_wake).toBeUndefined();
+    });
+
+    it("keeps a watch's sign of life only while it is the live watch", () => {
+        const first = store.startWakeWatch({ host: "claude", sessionId: SESSION, cwd: directory, files: [], kind: "watch" })!;
+        const second = store.startWakeWatch({ host: "claude", sessionId: SESSION, cwd: directory, files: [], kind: "watch" })!;
+        const seen = () => (database.prepare("SELECT watch_seen_at FROM agent WHERE id = ?").get(reader) as { watch_seen_at: string }).watch_seen_at;
+        vi.setSystemTime(NOW + 60_000);
+        store.touchWatch(first);
+        expect(seen()).toBe(ago(0));
+        store.touchWatch(second);
+        expect(seen()).toBe(new Date(NOW + 60_000).toISOString());
     });
 
     it("counts only targets not yet notified, using their oldest arrival rather than an older excluded reply", () => {

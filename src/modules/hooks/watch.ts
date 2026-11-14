@@ -97,8 +97,11 @@ export async function watchForWake(
         }
         let check: WakeCheck;
         try {
-            if(keepOnline == true && nowMs - keptAliveMs >= keepAliveMs) {
-                store.keepAlive(watch.agentId);
+            if(nowMs - keptAliveMs >= keepAliveMs) {
+                store.touchWatch(watch);
+                if(keepOnline == true) {
+                    store.keepAlive(watch.agentId);
+                }
                 keptAliveMs = nowMs;
             }
             check = store.checkWakeWatch(watch, elapsedMs >= timings.idleMs);

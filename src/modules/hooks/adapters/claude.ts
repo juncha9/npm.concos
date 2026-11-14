@@ -8,6 +8,8 @@ export const claude: HostAdapter = {
     label: "Claude Code",
     // claude.exe, the parent of the MCP servers it starts (checked 2026-10-28 on 2.1.x)
     clientPidVariable: "CLAUDE_PID",
+    // the VS Code extension starts sessions ahead of use: 12 cards no prompt ever reached (2026-11-14)
+    cardAtFirstPrompt: true,
     registrations: [
         { event: "SessionStart", kind: "session-start", timeout: 10 },
         { event: "UserPromptSubmit", kind: "prompt", timeout: 10 },

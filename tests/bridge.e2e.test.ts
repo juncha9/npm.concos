@@ -73,8 +73,10 @@ describe("concos mcp over stdio", () => {
                 env: childEnvironment(), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
                 input: JSON.stringify({ session_id: sessionId, cwd: workDirectory, stop_hook_active: true, ...extra }),
             }));
-        const viewerStart = hook("session-start", "viewer");
-        const peerStart = hook("session-start", "peer");
+        // a Claude Code session gets its card at its first prompt
+        const first = host == "claude" ? "prompt" : "session-start";
+        const viewerStart = hook(first, "viewer");
+        const peerStart = hook(first, "peer");
         const viewer = await connectBridge();
         const peer = await connectBridge();
         const viewerHandle = /handle=([\w-]+)/.exec(viewerStart.hookSpecificOutput.additionalContext)![1];
@@ -117,7 +119,7 @@ describe("concos mcp over stdio", () => {
         const otherDirectory = path.join(dataDirectory, "other-project");
         fs.mkdirSync(otherDirectory);
         const start = (host: string, cwd: string) => {
-            const output = JSON.parse(execFileSync(process.execPath, [CLI_PATH, "hook", "session-start", "--host", host], {
+            const output = JSON.parse(execFileSync(process.execPath, [CLI_PATH, "hook", host == "claude" ? "prompt" : "session-start", "--host", host], {
                 env: childEnvironment(), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
                 input: JSON.stringify({ session_id: `${host}-user-session`, cwd }),
             }));
@@ -259,7 +261,7 @@ describe("concos mcp over stdio", () => {
                 env: childEnvironment(), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
                 input: JSON.stringify({ session_id: "host-session", cwd: workDirectory, ...extra }),
             }));
-        const started = hook("session-start");
+        const started = hook("prompt");
         const handle = /handle=([\w-]+)/.exec(started.hookSpecificOutput.additionalContext)![1];
         const database = new DatabaseSync(path.join(dataDirectory, "concos.db"));
         const recipient = database.prepare("SELECT id FROM agent WHERE host_session_id = 'host-session'").get() as { id: string };

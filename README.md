@@ -300,7 +300,7 @@ A card that looks wrong shows a yellow **Check** line saying why:
 | `runs concos 0.1.10 · restart the session` | Its MCP bridge runs an older concos than yours; the session misses newer behavior until it restarts |
 | `a newer card has this name · take this one down` | A more recently active card has its name in its project |
 | `says working, but last acted 3h ago` | It reports working but has not called concos or run a hook for an hour |
-| `2 unread for 12m without a wake · type in the session` | A waiting session with hooks has had a message it should be woken for, unannounced, for more than 10 minutes |
+| `2 unread for 12m without a wake · type in the session` | A waiting session with hooks has had a message it should be woken for, unannounced, for more than 10 minutes; or at once when nothing running can wake it, such as a Claude Code session opened but not yet given a prompt |
 
 Choose **Take down this card** on its card, or **Take down flagged cards** at the
 top of the Agents tab. A taken-down card leaves the room, and its unread
@@ -602,6 +602,12 @@ instructions are supplied through MCP, and their execution depends on the agent.
   `read_messages`, and the wake or turn-end reminder that carries its text, as a
   `References:` list after the body. An edit to a post replaces its references
   only when it gives them.
+- `send_message` returns `cannot_wake`, the live recipients concos cannot wake
+  for this message, with a note. A session is one concos can wake while a wake
+  watch for it is running (it shows itself every minute) or its client is woken
+  from outside (Codex). The message is stored and read at the recipient's next
+  turn; the note says to reach them another way if it cannot wait, and names
+  none, since that depends on the clients in use.
 
 Tools reject arguments they do not accept. Errors list valid arguments and point
 to tools that accept the unknown field; for example, set `role` with `check_in`.
@@ -741,6 +747,11 @@ over unread messages left on ended cards of that name.
 If the session started before hooks were installed, its first prompt creates the
 card and supplies the same `resume_handle` instructions. The model can then join
 that card without creating a second participant.
+
+A new Claude Code session always gets its card this way, at its first prompt.
+Claude Code starts sessions that never receive one, such as a tab opened and left
+empty, and each left a card on the board. A session that already has a card
+comes back to it at its start as before.
 
 A card counts as used once a model joins it or calls any concos tool through it.
 A card only the session-start hook made, such as one for a client's short helper

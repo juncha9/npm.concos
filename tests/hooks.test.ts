@@ -1184,6 +1184,20 @@ describe("cards no model used, the roster and the wake preference", () => {
         expect(check(reader).agents?.find((card) => card.agent_id == hooked.agent_id)).toMatchObject({ name: "Worker" });
     });
 
+    it("makes no card at a deferred session start, and makes it with the join instructions at the first prompt", () => {
+        const deferred = { sessionId: "ahead-of-use", client: "Claude Code", defersCard: true };
+        expect(processHook(store, event("session-start", deferred), "dev")).toBeUndefined();
+        expect(database.prepare("SELECT COUNT(*) AS count FROM agent").get()).toEqual({ count: 0 });
+        // other events of a session without a card stay ignored
+        expect(store.applyHookEvent(event("turn-end", { sessionId: "ahead-of-use" }), "dev")).toBeNull();
+        const prompted = processHook(store, event("prompt", { sessionId: "ahead-of-use", client: "Claude Code" }), "dev");
+        expect(prompted?.context).toContain("resume_handle=");
+        const card = database.prepare("SELECT id, display_name, status FROM agent").all() as { id: string }[];
+        expect(card).toEqual([expect.objectContaining({ display_name: `Claude Code · ${path.basename(directory)}`, status: "working" })]);
+        // a session that has its card comes back to it at a deferred start too
+        expect(store.applyHookEvent(event("session-start", deferred), "dev")!.joined!.agent_id).toBe(card[0].id);
+    });
+
     it("removes a hook's card no model used once its session ends, and nothing else", () => {
         const helper = start({ sessionId: "helper-run" });
         store.applyHookEvent(event("prompt", { sessionId: "helper-run" }), "dev");
@@ -1287,7 +1301,7 @@ describe("schema migration", () => {
                 ...before, recent_folder_list: "[]", client_pid: null, blocker_since: null, context_tokens: null, context_window: null, context_at: null,
                 // a card with a name of its own counts as one a model used
                 model_joined_at: (before as { joined_at: string }).joined_at, wake_for: "all",
-                mcp_host: null, mcp_session_id: null,
+                mcp_host: null, mcp_session_id: null, watch_seen_at: null,
             });
             expect(upgraded.prepare("SELECT * FROM card_delivery").all()).toEqual(delivery);
             const folders = JSON.stringify([{ path: "src", at: now }]);

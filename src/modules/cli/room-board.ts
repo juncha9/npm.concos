@@ -1341,6 +1341,7 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
     const database = await openDatabase(resolveDataDirectory());
     try {
         const store = new RoomStore(database);
+        store.outsideWakeHosts = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null).map((adapter) => adapter.id);
         // opening the board sweeps too, so residue goes even when no agent bridge is running
         store.cleanUp();
         let tab: BoardTab = "tab:agents";

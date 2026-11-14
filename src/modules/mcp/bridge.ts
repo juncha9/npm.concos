@@ -106,6 +106,8 @@ const HANDLE_PROPERTY: ValueSchema = { type: "string", description: "Handle from
 
 /** Carried by an agent's first answer in a session: the thread goes, so what it settled belongs in the docs. */
 const RECORD_IN_DOCS = "This thread is deleted within 48 hours. If your answer settles a design, a decision, a contract or a plan, write it into the project's docs (the file that owns it) and cite that path in references.";
+/** Goes with `cannot_wake`: names no client, since how else to reach a session is the sender's to know. */
+const CANNOT_WAKE_NOTE = "concos cannot wake these recipients now: nothing is watching their sessions. The message is stored and they read it at their next turn. If it cannot wait, reach them another way.";
 const ANY_INTEGER = { type: "integer", minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER } as const;
 const POSITIVE_INTEGER = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 
@@ -120,6 +122,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
     _logger = _logger.child({ data_directory: dataDirectory });
     const database = await openDatabase(dataDirectory);
     const store = new RoomStore(database);
+    store.outsideWakeHosts = WAKE_HOSTS.map((adapter) => adapter.id);
 
     // an older bridge that loaded this code, or (before 0.1.19) started this process, carries its state
     const takeover = options.takeover;
@@ -348,11 +351,15 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
         // An answer is where a design question gets settled between agents, and the thread is gone
         // within 48 hours; the first answer an agent sends through this bridge says where the outcome
         // belongs (2026-10-26 report: agents settled designs in messages and left the docs behind)
+        let answer: typeof sent & { cannot_wake_note?: string; record_in_docs?: string } = sent;
+        if(sent.cannot_wake != null) {
+            answer = { ...answer, cannot_wake_note: CANNOT_WAKE_NOTE };
+        }
         if(args.kind == "reply" && agentsToldToRecord.has(agentId) == false) {
             agentsToldToRecord.add(agentId);
-            return { ...sent, record_in_docs: RECORD_IN_DOCS };
+            answer = { ...answer, record_in_docs: RECORD_IN_DOCS };
         }
-        return sent;
+        return answer;
     }));
 
     registerTool({

@@ -33,6 +33,7 @@ import {
     STALE_CARD_MS,
     TOPIC_KEY_PATTERN,
     WAKE_FALLBACK_MS,
+    WAKE_WATCH_ALIVE_MS,
 } from "../../_defs";
 import type { AgentStatus, MessageKind } from "../../_defs";
 import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
@@ -54,6 +55,12 @@ interface AgentRow {
     current_directory: string | null;
     /** The concos version of the MCP bridge that last joined or kept it alive; null before 0.1.11. */
     concos_version: string | null;
+    /** The client whose hooks bound the card, and the one its MCP tool calls named; null without. */
+    host: string | null;
+    mcp_host: string | null;
+    mcp_session_id: string | null;
+    /** When an idle-wake watch for the card last showed it was running; null before any did. */
+    watch_seen_at: string | null;
     status: AgentStatus;
     role: string;
     task: string;
@@ -123,6 +130,8 @@ export interface SendResult {
     reply_target_removed?: true;
     /** Topics already in use that look like a new topic this message introduced. */
     similar_topics?: string[];
+    /** Live recipients concos cannot wake now for this message: they read it at their next turn. */
+    cannot_wake?: string[];
 }
 
 export interface EditResult {
@@ -139,7 +148,7 @@ const AGENT_COLUMNS = `
     status, role, task, summary, next_step, blocker, blocker_since, context_tokens, context_window, context_at,
     model_joined_at, wake_for, reference_list, editing_list, recent_folder_list,
     revision, changed_seq, content_changed_seq, delivered_seq, joined_at, updated_at, editing_updated_at,
-    last_seen_at, last_call_at, disconnected_at, left_at
+    last_seen_at, last_call_at, disconnected_at, left_at, host, mcp_host, mcp_session_id, watch_seen_at
 `;
 
 /**
@@ -441,7 +450,7 @@ export interface RoomOverviewAgent {
  * Why a live card looks wrong. `old_concos`: its bridge runs an older concos than the one
  * reading, so it misses newer behaviour until the session restarts. `duplicate`: a more recently
  * active card has its name in its project. `stuck`: it says working but has not acted for an hour.
- * `unread_unwoken`: a waiting host session has wake targets not yet pointed out for over ten minutes.
+ * `unread_unwoken`: a waiting host session has wake targets not yet pointed out, for over ten minutes or with nothing running that could wake it.
  */
 export type AgentIssue =
     | { kind: "old_concos"; version: string }
@@ -781,8 +790,36 @@ export class RoomStore {
      */
     private readonly statements = new Map<string, StatementSync>();
 
+    /**
+     * Hosts whose sessions concos wakes from outside, without a watch (the adapters with
+     * `deliverWake`). Set by whoever knows the adapters; the store reads them to tell whether a
+     * card can be woken now.
+     */
+    outsideWakeHosts: string[] = [];
+
     constructor(database: DatabaseSync) {
         this.database = database;
+    }
+
+    /**
+     * Whether concos can start a turn in the card's session now: it is online, and either its host
+     * is woken from outside or a watch for it showed itself within WAKE_WATCH_ALIVE_MS. A session
+     * opened but never given a prompt has no watch (2026-11-12 report: a note waited two hours).
+     */
+    private canWake(row: AgentRow, nowMs: number): boolean {
+        if(isOnline(row, nowMs) == false) {
+            return false;
+        }
+        let host = row.mcp_host;
+        let sessionId = row.mcp_session_id;
+        if(row.host_session_id != null) {
+            host = row.host;
+            sessionId = row.host_session_id;
+        }
+        if(host != null && sessionId != null && this.outsideWakeHosts.includes(host) == true) {
+            return true;
+        }
+        return row.watch_seen_at != null && nowMs - Date.parse(row.watch_seen_at) <= WAKE_WATCH_ALIVE_MS;
     }
 
     /**
@@ -1385,7 +1422,8 @@ export class RoomStore {
      *
      * Flow:
      *  1) session-start: join or come back by host session key; a prompt from a session with no
-     *     card yet, one that started before its hooks were on, joins the same way first
+     *     card yet, one that started before its hooks were on or whose start made none
+     *     (`defersCard`), joins the same way first
      *  2) Other events: find the participant by session key; none, or one that left, is ignored
      *  3) A turn end receives what went out in full during the turn, then with unread messages not
      *     pointed out yet continues the turn once: it stays working, keeps its editing claims and
@@ -1406,6 +1444,13 @@ export class RoomStore {
         }
         // (1) Session start
         if(event.kind == "session-start") {
+            // a session that may never get a prompt: its card waits for the first one
+            if(event.defersCard == true) {
+                const known = this.prepare(`
+                    SELECT 1 FROM agent WHERE host = :host AND host_session_id = :session_id AND room = :room
+                `).get({ host: event.host, session_id: event.sessionId, room: room });
+                if(known == null) return null;
+            }
             const client = event.client ?? event.host;
             // the model's join renames it to the session's own name
             const displayName = `${client} · ${path.basename(event.cwd) || event.cwd}`.slice(0, MAX_DISPLAY_NAME_LENGTH);
@@ -1524,8 +1569,8 @@ export class RoomStore {
                 return null;
             }
             const started = this.prepare(`
-                UPDATE agent SET wake_generation = wake_generation + 1 WHERE id = :id RETURNING wake_generation
-            `).get({ id: row.id }) as { wake_generation: number };
+                UPDATE agent SET wake_generation = wake_generation + 1, watch_seen_at = :now WHERE id = :id RETURNING wake_generation
+            `).get({ id: row.id, now: new Date().toISOString() }) as { wake_generation: number };
             return { agentId: row.id, generation: started.wake_generation };
         });
     }
@@ -2313,6 +2358,8 @@ export class RoomStore {
             let scope: "direct" | "group" | "all" = "all";
             const recipientIds: string[] = [];
             const inactiveRecipients: string[] = [];
+            const cannotWake: string[] = [];
+            const wakes = input.wake != false || input.kind == "question";
             const forwarded: { from: string; to: string }[] = [];
             if(requested.includes(RECIPIENT_ALL) == true) {
                 if(requested.length > 1) {
@@ -2345,6 +2392,9 @@ export class RoomStore {
                     // still stored: an ended session that comes back reads it, but the sender should know
                     if(recipient.left_at != null || isEnded(recipient, nowMs) == true) {
                         inactiveRecipients.push(recipient.id);
+                    }
+                    else if(wakes == true && recipient.is_human == 0 && this.canWake(recipient, nowMs) == false) {
+                        cannotWake.push(recipient.id);
                     }
                 }
                 scope = "direct";
@@ -2452,6 +2502,9 @@ export class RoomStore {
             }
             if(forwarded.length > 0) {
                 result.forwarded = forwarded;
+            }
+            if(cannotWake.length > 0) {
+                result.cannot_wake = cannotWake;
             }
             if(replyTargetRemoved == true) {
                 result.reply_target_removed = true;
@@ -3412,6 +3465,13 @@ export class RoomStore {
         `).run({ now: new Date().toISOString(), id: agentId });
     }
 
+    /** A running watch shows itself, so the card counts as one concos can wake; only while it is still the live watch. */
+    touchWatch(watch: WakeWatch): void {
+        this.prepare(`
+            UPDATE agent SET watch_seen_at = :now WHERE id = :id AND wake_generation = :generation
+        `).run({ now: new Date().toISOString(), id: watch.agentId, generation: watch.generation });
+    }
+
     /**
      * Bridge shutdown: releases editing claims at once (a visible change) and marks the agents
      * disconnected, except those a host session holds: such a card ends with its session, through
@@ -3575,7 +3635,8 @@ export class RoomStore {
             if(row.host_session_id != null && row.status == "waiting" && agent.pending_count > 0) {
                 const waiting = this.pendingFor(row.id).filter((message) => message.wake_target && !message.notified);
                 const oldest = waiting[0];
-                if(oldest != null && nowMs - Date.parse(oldest.created_at) > WAKE_FALLBACK_MS) {
+                // a card nothing can wake shows at once; one the fallback wakes, after it had its time
+                if(oldest != null && (this.canWake(row, nowMs) == false || nowMs - Date.parse(oldest.created_at) > WAKE_FALLBACK_MS)) {
                     agent.issues.push({ kind: "unread_unwoken", count: waiting.length, since: oldest.created_at });
                 }
             }

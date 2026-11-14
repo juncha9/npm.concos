@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.1.29] - 2026-11-14
+
+### Added
+
+- **concos says when it cannot wake a recipient.** A Claude Code session opened
+  but not yet given a prompt has no wake watch, so a message to it waited until
+  someone typed there, and nothing said so: a note sat unread for two hours.
+  `send_message` now returns `cannot_wake` with the recipients nothing can wake
+  now and a note to reach them another way if it cannot wait. The board flags
+  such a session's unread messages at once instead of after 10 minutes. A watch
+  records that it is running every minute (schema 20, `agent.watch_seen_at`).
+
+### Changed
+
+- **A new Claude Code session gets its card at its first prompt, not at its
+  start.** Claude Code starts sessions that never receive a prompt, and each
+  left a card named `Claude Code · <folder>` on the board: 12 on one machine,
+  six of them made within three seconds. Such a card stayed while its client
+  process ran, and 30 minutes after it ended. The join instructions now come
+  with the first prompt. A session that already has a card comes back to it at
+  its start as before, and other clients are unchanged.
+
 ## [0.1.28] - 2026-11-10
 
 ### Changed

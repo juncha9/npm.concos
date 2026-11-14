@@ -240,8 +240,8 @@ describe("runtime data", () => {
         store.heartbeat([gone], "0.1.27");
         store.disconnect([gone]);
         database.close();
-        write(path.join(data, "concos.db.bak-daily-2026-11-08"));
-        write(path.join(data, "concos.db.bak-daily-2026-11-10"));
+        write(path.join(data, "concos.db.bak-daily-2098-12-31"));
+        write(path.join(data, "concos.db.bak-daily-2099-01-01"));
         const nowMs = Date.now();
         write(path.join(data, "wake-failures.log"), [
             JSON.stringify({ at: new Date(nowMs - 2 * 60 * 60 * 1000).toISOString(), reason: "x" }),
@@ -252,7 +252,8 @@ describe("runtime data", () => {
         const read = readRuntimeData(data, nowMs);
         expect(read.database).toMatchObject({ schema: expect.any(Number) });
         expect(read.database!.bytes).toBeGreaterThan(0);
-        expect(read.newestBackup).toBe("2026-11-10");
+        // opening the database made today's backup too; the newest by name wins
+        expect(read.newestBackup).toBe("2099-01-01");
         expect(read.failedWakes).toBe(1);
         expect(read.sessions).toEqual([{ version: "0.1.27", count: 2 }, { version: "0.1.9", count: 1 }]);
         expect(fs.statSync(path.join(data, "concos.db")).mtimeMs).toBe(before);

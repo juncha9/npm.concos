@@ -25,8 +25,13 @@ describe("hook CLI", () => {
     it.each(["claude", "codex", "gemini", "cursor", "copilot"])("runs %s lifecycle payloads in separate processes", (host) => {
         const payload = { session_id: "s", sessionId: "s", conversation_id: "s", cwd: directory };
         const started = invoke("session-start", host, payload);
-        expect(JSON.stringify(started)).toContain("resume_handle=");
-        invoke("prompt", host, payload);
+        const prompted = invoke("prompt", host, payload);
+        // Claude Code starts sessions no prompt ever reaches: its card waits for the first prompt
+        if(host == "claude") {
+            expect(started).toEqual({});
+            expect(JSON.stringify(prompted)).toContain("resume_handle=");
+        }
+        else expect(JSON.stringify(started)).toContain("resume_handle=");
         invoke("turn-end", host, payload);
         invoke("session-end", host, payload);
         const db = new DatabaseSync(path.join(environment.CONCOS_HOME!, "concos.db"));
@@ -58,7 +63,8 @@ describe("hook CLI", () => {
             });
             child.stdin!.end(JSON.stringify({ session_id: "same-session", cwd: directory, ...extra }));
         });
-        await Promise.all(Array.from({ length: 4 }, () => run("session-start")));
+        // a Claude Code session's first prompt makes its card
+        await Promise.all(Array.from({ length: 4 }, () => run("prompt")));
         await Promise.all(Array.from({ length: 4 }, (_, i) => run("file-edited", { tool_name: "Write", tool_input: { file_path: `file-${i}.ts` } })));
         const db = new DatabaseSync(path.join(environment.CONCOS_HOME!, "concos.db"));
         try {
@@ -115,7 +121,7 @@ describe("hook CLI", () => {
 
     it.each(["claude", "codex"])("continues a %s turn once with the questions sent to it, and points at the one it could not carry on the next prompt", (host) => {
         const payload = { session_id: "s", cwd: directory };
-        const agentId = /agent_id=(agt_\w+);/.exec(JSON.stringify(invoke("session-start", host, payload)))?.[1] ?? "";
+        const agentId = /agent_id=(agt_\w+);/.exec(JSON.stringify(invoke(host == "claude" ? "prompt" : "session-start", host, payload)))?.[1] ?? "";
         execFileSync(process.execPath, [CLI, "say", agentId, "Which port?", "--kind", "question", "--as", "Reviewer"], { env: environment, stdio: "pipe" });
         // three of the longest messages: the third would take the text past what a hook may hand over
         for(const letter of ["x", "y", "z"]) {
@@ -146,7 +152,8 @@ describe("hook CLI", () => {
         const codexWake = spawnSync(process.execPath, [CLI, "setup", "--host", "codex", "--wake", "on"], { cwd: directory, env: environment, encoding: "utf8" });
         expect(codexWake.status, codexWake.stderr).toBe(0);
         expect(codexWake.stdout).toContain("concos hook watch --host codex");
-    });
+        // the Claude Code watch looks for its card five times a second apart before it gives up
+    }, 30000);
 
     it("previews and turns on Codex hooks, registering MCP in the same step when it is missing", () => {
         const hooks = (...args: string[]) => spawnSync(process.execPath, [CLI, "setup", "--host", "codex", "--hooks", ...args], { cwd: directory, env: environment, encoding: "utf8" });
@@ -188,8 +195,10 @@ describe("hook CLI", () => {
         const start = hooks.SessionStart[0].hooks[0];
         expect(start).toEqual({ type: "command", command: process.execPath, args: ["--max-semi-space-size=1", CLI, "hook", "session-start", "--host", "claude"], timeout: 10 });
         expect(hooks.Stop[1].hooks[0]).toMatchObject({ args: ["--max-semi-space-size=1", CLI, "hook", "watch", "--host", "claude"], asyncRewake: true });
-        // exec form: no shell, the event on stdin
-        const output = JSON.parse(execFileSync(start.command, start.args, { env: environment, input: JSON.stringify({ session_id: "s", cwd: directory }), encoding: "utf8" }));
+        // exec form: no shell, the event on stdin; the first prompt makes the session's card
+        const prompt = hooks.UserPromptSubmit[0].hooks[0];
+        expect(prompt.args).toEqual(["--max-semi-space-size=1", CLI, "hook", "prompt", "--host", "claude"]);
+        const output = JSON.parse(execFileSync(prompt.command, prompt.args, { env: environment, input: JSON.stringify({ session_id: "s", cwd: directory }), encoding: "utf8" }));
         expect(output.hookSpecificOutput.additionalContext).toContain("resume_handle=");
         // registered again: nothing to update
         expect(spawnSync(process.execPath, [CLI, "setup", "--host", "claude"], { cwd: directory, env: claudeEnvironment, encoding: "utf8" }).stdout).toContain("already registered");
@@ -210,7 +219,7 @@ describe("hook CLI", () => {
     it("leaves a Claude Code prompt's watch to replace the one before, while a Codex prompt ends it", () => {
         const generationAfterPrompt = (host: string, sessionId: string) => {
             const payload = { session_id: sessionId, cwd: directory };
-            invoke("session-start", host, payload);
+            invoke(host == "claude" ? "prompt" : "session-start", host, payload);
             const db = new DatabaseSync(path.join(environment.CONCOS_HOME!, "concos.db"));
             const read = () => (db.prepare("SELECT wake_generation FROM agent WHERE host_session_id = :id").get({ id: sessionId }) as { wake_generation: number }).wake_generation;
             try {

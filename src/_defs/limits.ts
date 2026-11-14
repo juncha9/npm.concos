@@ -50,6 +50,8 @@ export const WAKE_WATCH_MS = 24 * 60 * 60 * 1000;
  * all and does not wait (2026-10-31).
  */
 export const WAKE_FALLBACK_MS = 10 * 60 * 1000;
+/** A watch shows itself every heartbeat; one silent for this long no longer counts as running. */
+export const WAKE_WATCH_ALIVE_MS = 150 * 1000;
 /** `wake-failures.log` past this size starts over, keeping one older file. */
 export const WAKE_FAILURE_LOG_BYTES = 256 * 1024;
 /** Node flags for the long-lived processes a client starts: a 1 MB young generation keeps an idle MCP server about 2 MB smaller (2026-10-26, 26.5 → 24.1 MB). */

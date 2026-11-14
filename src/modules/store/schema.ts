@@ -354,4 +354,9 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- section or line range, a file, a commit. Older writers never name it and send none.
     ALTER TABLE message ADD COLUMN reference_list TEXT NOT NULL DEFAULT '[]';
     `,
+    `
+    -- When an idle-wake watch for the card last showed it was running. A card with a stale or
+    -- null value, on a host concos cannot wake from outside, cannot be woken until its next turn.
+    ALTER TABLE agent ADD COLUMN watch_seen_at TEXT;
+    `,
 ];
