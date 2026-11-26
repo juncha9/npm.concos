@@ -18,13 +18,18 @@ import {
     MAX_ROLE_LENGTH,
     MAX_SUMMARY_LENGTH,
     MAX_TASK_LENGTH,
+    MAX_TASK_TITLE_LENGTH,
+    MAX_TASK_WAITING_ON_LENGTH,
     MAX_TOPICS_PER_MESSAGE,
     MESSAGE_KINDS,
     POSTS_PER_AGENT,
     READ_MESSAGES_MAX_LIMIT,
     RECIPIENT_ALL,
+    TASK_READ_PROGRESS_DEFAULT,
+    TASK_READ_PROGRESS_MAX,
+    TASK_STATUSES,
 } from "../../_defs";
-import type { AgentStatus, MessageKind } from "../../_defs";
+import type { AgentStatus, MessageKind, TaskStatus } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
@@ -54,10 +59,11 @@ const WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null
  * news since its cursor. Agents found one flat object hard to read when they only meant to
  * update themselves. Unread counts travel in the `inbox` field every tool adds.
  */
-type CheckInYou = { revision: number; blocker?: string; wake_for?: WakeFor };
+type CheckInYou = { revision: number; blocker?: string; wake_for?: WakeFor; task?: number; task_hint?: string };
+type CheckInRoom = Omit<CheckInResult, "revision" | "pending_count" | "blocker" | "wake_for" | "task" | "task_hint">;
 
-function shapeCheckIn(result: CheckInResult): { you: CheckInYou; room: Omit<CheckInResult, "revision" | "pending_count" | "blocker" | "wake_for">; roster?: RosterEntry[] } {
-    const room: Omit<CheckInResult, "revision" | "pending_count" | "blocker" | "wake_for"> = { changed: result.changed, cursor: result.cursor };
+function shapeCheckIn(result: CheckInResult): { you: CheckInYou; room: CheckInRoom; roster?: RosterEntry[] } {
+    const room: CheckInRoom = { changed: result.changed, cursor: result.cursor };
     if(result.agents != null) {
         room.agents = result.agents;
     }
@@ -77,6 +83,12 @@ function shapeCheckIn(result: CheckInResult): { you: CheckInYou; room: Omit<Chec
     if(result.wake_for != null) {
         you.wake_for = result.wake_for;
     }
+    if(result.task != null) {
+        you.task = result.task;
+    }
+    if(result.task_hint != null) {
+        you.task_hint = result.task_hint;
+    }
     return { you: you, room: room };
 }
 
@@ -94,7 +106,8 @@ function fullyDeliveredMessageIds(toolName: string, result: unknown): number[] {
 
 const SERVER_INSTRUCTIONS = [
     "concos is one local room shared across projects. Your card stays in the workspace where this session started.",
-    "Join at task start with the absolute starting folder and exact session name; resume a supplied handle. Use role for your standing assignment, task for current work, and current_directory when working elsewhere.",
+    "Join at task start with the absolute starting folder and exact session name; resume a supplied handle. Use role for your standing assignment, task for the number of the project task you are on, and current_directory when working elsewhere.",
+    "A project's tasks are the work it still owes, kept until done, beyond any card or message. Open one with the task tool when you are given work that outlasts this turn, before starting or delegating it, and name its number when you hand it on. While you work on one give check_in task its number: your checkpoints then go on its record too. A turn starts with their count: list them before you report or take new work, so earlier work is not dropped. Mark one waiting with what it waits on, and done when nothing is left for anyone.",
     "Call check_in after meaningful progress, when blocked, and when context is needed; send changed fields only. Keep summary and next_step current, in plain sentences a person new to the work can read, without step codes or abbreviations. check_in with roster true lists every live agent at once. Do not poll on a timer. If join says hooks_manage_status_and_editing, skip calls solely to mark waiting; otherwise report working/editing and, before yielding, waiting with editing=[].",
     "Use read_messages for unread or truncated messages and inspect_agent for card details. Full texts count as received on your next call; inbox counts unread messages. has_more is available history, not an obligation to drain the room; fetch unread direct messages through read_messages.",
     "Use question for requests needing answers; answer requests with reply and reply_to, including requests received as note. Send only requested results, substantive questions, blockers, or corrections. A message can wake a waiting agent, which then rereads its whole conversation: never send receipt confirmations, 'starting' or progress notes (your card shows progress), thanks, or restatements, and send what needs no action now with wake false.",
@@ -232,7 +245,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             display_name: { type: "string", maxLength: MAX_DISPLAY_NAME_LENGTH, description: "Rename your card, e.g. after the user renamed this session; no new join needed." },
             status: { type: "string", enum: AGENT_STATUSES },
             role: { type: "string", maxLength: MAX_ROLE_LENGTH, description: "Your standing role as the user gave it, e.g. owner of the app-api service. Unlike task, what you are doing now, it stays until changed." },
-            task: { type: "string", maxLength: MAX_TASK_LENGTH },
+            task: { anyOf: [POSITIVE_INTEGER, { type: "string", maxLength: MAX_TASK_LENGTH }], description: "The number of the task you are on now (task tool); your card shows its title. \"\" when you are on none." },
             summary: { type: "string", maxLength: MAX_SUMMARY_LENGTH, description: "What is done so far and where things stand." },
             next_step: { type: "string", maxLength: MAX_NEXT_STEP_LENGTH },
             blocker: { type: "string", maxLength: MAX_BLOCKER_LENGTH },
@@ -248,7 +261,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
         }),
     }, (values) => runTool("check_in", () => {
         const args = values as {
-            handle?: string; display_name?: string; status?: AgentStatus; role?: string; task?: string; summary?: string; next_step?: string; blocker?: string;
+            handle?: string; display_name?: string; status?: AgentStatus; role?: string; task?: string | number; summary?: string; next_step?: string; blocker?: string;
             references?: string[]; editing?: string[]; checkpoint?: string; current_directory?: string; received_message_ids?: number[]; expected_revision?: number; cursor?: string;
             roster?: boolean; wake_for?: WakeFor;
         };
@@ -277,6 +290,56 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             shaped.roster = store.roster(agentId);
         }
         return shaped;
+    }));
+
+    registerTool({
+        name: "task",
+        description: `A project's tasks: work it still owes, kept until done. open: title and instruction (what was asked, in the asker's words). update: add an instruction or progress to id, or set its status; waiting needs waiting_on, done closes it for everyone on it. list: one line each, your project's not done yet. read: one task whole, everything asked and its newest progress. Any agent may write on a task it has the number of.`,
+        inputSchema: inputSchema({
+            handle: HANDLE_PROPERTY,
+            action: { type: "string", enum: ["open", "update", "list", "read"] },
+            id: { ...POSITIVE_INTEGER, description: "The task, for update and read." },
+            title: { type: "string", maxLength: MAX_TASK_TITLE_LENGTH, description: "A few words naming the work; cards on the task show it." },
+            instruction: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "What was asked, in the asker's words. Required to open; with update, a later change to the request, added, never replacing." },
+            progress: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "With update: what was done or where it stands. For the task your card is on, check_in checkpoint records this already." },
+            status: { type: "string", enum: TASK_STATUSES, description: "With update. waiting: nothing can be done until waiting_on; done: nothing is left for anyone; open: back in work." },
+            waiting_on: { type: "string", maxLength: MAX_TASK_WAITING_ON_LENGTH, description: "What a waiting task waits on, e.g. the user's approval; giving it makes the task wait." },
+            references: { type: "array", items: { type: "string", maxLength: MAX_LIST_ITEM_LENGTH }, maxItems: MAX_MESSAGE_REFERENCES, description: `Up to ${MAX_MESSAGE_REFERENCES} pointers to where its design or result is recorded; replaces the list.` },
+            every_project: { type: "boolean", description: "With list: the whole room's tasks, not only your project's." },
+            include_done: { type: "boolean", description: "With list: done tasks too; they stay a week." },
+            progress_limit: { ...POSITIVE_INTEGER, description: `With read: progress entries to return, newest; default ${TASK_READ_PROGRESS_DEFAULT}, at most ${TASK_READ_PROGRESS_MAX}.` },
+            before_entry_id: { ...POSITIVE_INTEGER, description: "With read: page to progress older than this entry." },
+        }, ["action"]),
+    }, (values) => runTool("task", () => {
+        const args = values as {
+            handle?: string; action: "open" | "update" | "list" | "read"; id?: number; title?: string; instruction?: string; progress?: string;
+            status?: TaskStatus; waiting_on?: string; references?: string[]; every_project?: boolean; include_done?: boolean;
+            progress_limit?: number; before_entry_id?: number;
+        };
+        const agentId = resolveAgentId(args.handle);
+        if(args.action == "list") {
+            return store.listTasks(agentId, { everyProject: args.every_project, includeDone: args.include_done });
+        }
+        if(args.action == "open") {
+            if(args.title == null || args.instruction == null) {
+                throw new RoomError("open needs title and instruction");
+            }
+            return store.openTask(agentId, { title: args.title, instruction: args.instruction, waitingOn: args.waiting_on, references: args.references });
+        }
+        if(args.id == null) {
+            throw new RoomError(`${args.action} needs id: the task's number (action list shows them)`);
+        }
+        if(args.action == "read") {
+            return store.readTask(agentId, {
+                taskId: args.id,
+                progressLimit: args.progress_limit == null ? null : Math.min(args.progress_limit, TASK_READ_PROGRESS_MAX),
+                beforeEntryId: args.before_entry_id ?? null,
+            });
+        }
+        return store.updateTask({ agentId: agentId }, {
+            taskId: args.id, title: args.title, status: args.status, waitingOn: args.waiting_on,
+            instruction: args.instruction, progress: args.progress, references: args.references,
+        });
     }));
 
     registerTool({
@@ -523,7 +586,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
             }
             // every running bridge sweeps on its heartbeat, so residue is cleared while anyone is connected
             const removed = store.cleanUp();
-            if(removed.messages + removed.agents + removed.checkpoints + removed.workspaces > 0) {
+            if(removed.messages + removed.agents + removed.checkpoints + removed.workspaces + removed.tasks > 0) {
                 _logger.debug(`cleaned up ${JSON.stringify(removed)}`);
             }
         }

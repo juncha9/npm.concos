@@ -1,7 +1,7 @@
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { CONTEXT_WARN_TOKENS } from "../../_defs";
-import type { AgentIssue, InspectResult, PendingMessage, PendingWakeExclusion, RoomOverviewAgent, RoomOverviewMessage } from "../store/room-store";
+import type { AgentIssue, InspectResult, PendingMessage, PendingWakeExclusion, RoomOverviewAgent, RoomOverviewMessage, TaskDetail } from "../store/room-store";
 import { displayWidth } from "./prompter";
 
 export interface StatusRenderOptions {
@@ -587,6 +587,50 @@ function pendingWakeText(message: PendingMessage, english: boolean): string {
 }
 
 /** One message in full, for the board's message view; the room report shows only first lines. */
+/** A task whole for the board: its state, everything asked of it, and its newest progress. */
+export function renderTaskDetail(task: TaskDetail, options: StatusRenderOptions = {}): string {
+    const english = options.language == "en";
+    const nowMs = options.nowMs ?? Date.now();
+    const width = detailWidth(options);
+    const unicode = options.unicode ?? true;
+    const paint = (text: string, code: number): string => options.color ? `\u001b[${code}m${text}\u001b[0m` : text;
+    const lines = wrap(`#${task.id} ${task.title}`, width).map((line) => paint(line, 1));
+    const field = (label: string, value: string, code = 0): void => {
+        const prefix = `${label}  `;
+        wrap(value, Math.max(1, width - displayWidth(prefix))).forEach((line, index) => {
+            const indent = index == 0 ? paint(prefix, 2) : " ".repeat(displayWidth(prefix));
+            lines.push(indent + (code == 0 ? line : paint(line, code)));
+        });
+    };
+    field(english ? "Status" : "상태", taskStatusLabel(task.status, english), task.status == "waiting" ? 33 : 0);
+    if(task.waiting_on != null) field(english ? "Waiting on" : "기다림", task.waiting_on, 33);
+    field(english ? "On it" : "하는 중", task.on?.join(", ") ?? (english ? "nobody" : "없음"));
+    field(english ? "Opened" : "열림", age(task.created_at, nowMs, english));
+    field(english ? "Updated" : "갱신", `${age(task.updated_at, nowMs, english)}${task.updated_by == null ? "" : ` · ${task.updated_by}`}`);
+    for(const reference of task.references ?? []) field(english ? "Reference" : "참조", reference);
+    const section = (title: string, entries: TaskDetail["instructions"]): void => {
+        if(entries.length == 0) return;
+        lines.push("", paint(title, 2), paint((unicode ? "─" : "-").repeat(width), 2));
+        for(const entry of entries) {
+            lines.push(paint(`${entry.by} · ${age(entry.at, nowMs, english)}`, 2));
+            lines.push(...wrapMessageBody(entry.text, width - 2).map((line) => line == "" ? "" : `  ${line}`));
+        }
+    };
+    section(english ? "Asked" : "지시", task.instructions);
+    let progressTitle = english ? "Progress" : "진행";
+    if(task.earlier_progress != null) {
+        progressTitle += english ? ` (newest ${task.progress.length}, ${task.earlier_progress} earlier)` : ` (최근 ${task.progress.length}개, 이전 ${task.earlier_progress}개)`;
+    }
+    section(progressTitle, task.progress);
+    return lines.join("\n");
+}
+
+export function taskStatusLabel(status: TaskDetail["status"], english: boolean): string {
+    if(status == "waiting") return english ? "waiting" : "대기";
+    if(status == "done") return english ? "done" : "끝";
+    return english ? "open" : "진행";
+}
+
 export function renderMessageDetail(message: RoomOverviewMessage, options: StatusRenderOptions = {}): string {
     const english = options.language == "en";
     const nowMs = options.nowMs ?? Date.now();

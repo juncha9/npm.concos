@@ -4,6 +4,9 @@ export type AgentStatus = typeof AGENT_STATUSES[number];
 export const MESSAGE_KINDS = ["note", "question", "reply", "notice"] as const;
 export type MessageKind = typeof MESSAGE_KINDS[number];
 
+export const TASK_STATUSES = ["open", "waiting", "done"] as const;
+export type TaskStatus = typeof TASK_STATUSES[number];
+
 /** send_message `to` value addressing every active participant of the room. */
 export const RECIPIENT_ALL = "all";
 

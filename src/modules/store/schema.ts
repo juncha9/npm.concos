@@ -359,4 +359,50 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- null value, on a host concos cannot wake from outside, cannot be woken until its next turn.
     ALTER TABLE agent ADD COLUMN watch_seen_at TEXT;
     `,
+    `
+    -- Work a project still owes, kept until it is done: it outlives the cards and messages that
+    -- carried it. It belongs to the project of the agent that opened it; any agent may add to it.
+    CREATE TABLE task (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        room            TEXT    NOT NULL,
+        workspace_id    TEXT,
+        title           TEXT    NOT NULL,
+        status          TEXT    NOT NULL DEFAULT 'open',
+        -- what a waiting task waits on, in the writer's words; empty otherwise
+        waiting_on      TEXT    NOT NULL DEFAULT '',
+        reference_list  TEXT    NOT NULL DEFAULT '[]',
+        created_at      TEXT    NOT NULL,
+        updated_at      TEXT    NOT NULL,
+        closed_at       TEXT,
+
+        CONSTRAINT fk_task_workspace_id
+            FOREIGN KEY (workspace_id) REFERENCES workspace (id) ON DELETE RESTRICT,
+        CONSTRAINT ck_task_status CHECK (status IN ('open', 'waiting', 'done'))
+    );
+
+    CREATE INDEX idx_task_workspace_id ON task (workspace_id);
+
+    -- A task's record, only ever added to: what was asked ('instruction') and what was done
+    -- ('progress'). agent_name is the writer's name then; its card may be gone when it is read.
+    CREATE TABLE task_entry (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id     INTEGER NOT NULL,
+        kind        TEXT    NOT NULL,
+        body        TEXT    NOT NULL,
+        agent_name  TEXT    NOT NULL,
+        created_at  TEXT    NOT NULL,
+
+        CONSTRAINT fk_task_entry_task_id
+            FOREIGN KEY (task_id) REFERENCES task (id) ON DELETE CASCADE,
+        CONSTRAINT ck_task_entry_kind CHECK (kind IN ('instruction', 'progress'))
+    );
+
+    CREATE INDEX idx_task_entry_task_id ON task_entry (task_id);
+
+    -- The task the agent is on now, shown on its card as '#id title' in task; null while task holds
+    -- words of its own or nothing. No foreign key: a task that goes clears it (RoomStore).
+    ALTER TABLE agent ADD COLUMN task_id INTEGER;
+    -- The newest task id a prompt hook counted for the agent; later ones in its project are new to it.
+    ALTER TABLE agent ADD COLUMN task_notified_id INTEGER NOT NULL DEFAULT 0;
+    `,
 ];

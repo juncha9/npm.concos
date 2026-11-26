@@ -1301,7 +1301,7 @@ describe("schema migration", () => {
                 ...before, recent_folder_list: "[]", client_pid: null, blocker_since: null, context_tokens: null, context_window: null, context_at: null,
                 // a card with a name of its own counts as one a model used
                 model_joined_at: (before as { joined_at: string }).joined_at, wake_for: "all",
-                mcp_host: null, mcp_session_id: null, watch_seen_at: null,
+                mcp_host: null, mcp_session_id: null, watch_seen_at: null, task_id: null, task_notified_id: 0,
             });
             expect(upgraded.prepare("SELECT * FROM card_delivery").all()).toEqual(delivery);
             const folders = JSON.stringify([{ path: "src", at: now }]);

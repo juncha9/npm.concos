@@ -490,13 +490,52 @@ describe("concos mcp over stdio", () => {
         ]);
     }, E2E_TIMEOUT_MS);
 
+    it("keeps a project's tasks across bridge processes: opened by one, worked on and closed by another, counted by the prompt hook", async () => {
+        const master = await connectBridge();
+        const worker = await connectBridge();
+        await callTool(master, "join", { display_name: "Master", client: "Claude Code", working_directory: workDirectory });
+        const joined = await callTool(worker, "join", { display_name: "Worker", client: "Codex", working_directory: workDirectory });
+        expect(master.getInstructions()).toContain("A project's tasks are the work it still owes");
+        const taskTool = (await master.listTools()).tools.find((tool) => tool.name == "task")!;
+        expect(taskTool.inputSchema.required).toEqual(["action"]);
+        expect(((await master.listTools()).tools.find((tool) => tool.name == "check_in")!.inputSchema.properties as any).task.anyOf.map((option: any) => option.type)).toEqual(["integer", "string"]);
+
+        await expect(callTool(master, "task", { action: "open", title: "Download manager" })).rejects.toThrow(/open needs title and instruction/);
+        await expect(callTool(master, "task", { action: "read" })).rejects.toThrow(/read needs id/);
+        const opened = await callTool(master, "task", { action: "open", title: "Download manager", instruction: "Launcher downloads content", references: ["docs/launcher.md#6"] });
+        expect(opened).toMatchObject({ id: 1, status: "open", title: "Download manager", updated_by: "Master" });
+
+        const on = await callTool(worker, "check_in", { task: 1, checkpoint: "Built 0.20.29" });
+        expect(on.you.task).toBe(1);
+        expect((await callTool(master, "inspect_agent", { agent_id: joined.agent_id })).card.task).toBe("#1 Download manager");
+        expect((await callTool(master, "task", { action: "list" })).tasks).toEqual([expect.objectContaining({ id: 1, on: ["Worker"], updated_by: "Worker" })]);
+        expect((await callTool(worker, "check_in", { task: "something else" })).you.task_hint).toContain("1 task not done in this project");
+
+        await callTool(worker, "task", { action: "update", id: 1, waiting_on: "the user pins it", instruction: "Ship it once out" });
+        const read = await callTool(master, "task", { action: "read", id: 1 });
+        expect(read).toMatchObject({ status: "waiting", waiting_on: "the user pins it", references: ["docs/launcher.md#6"] });
+        expect(read.instructions.map((entry: any) => entry.text)).toEqual(["Launcher downloads content", "Ship it once out"]);
+        expect(read.progress.map((entry: any) => entry.text)).toEqual(["Built 0.20.29", "open → waiting, waiting on: the user pins it"]);
+
+        // a third session of the project learns of it from its first prompt
+        const prompted = JSON.parse(execFileSync(process.execPath, [CLI_PATH, "hook", "prompt", "--host", "claude"], {
+            env: childEnvironment(), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], input: JSON.stringify({ session_id: "third", cwd: workDirectory }),
+        }));
+        expect(prompted.hookSpecificOutput.additionalContext).toContain("concos: 1 task not done in this project; you are on none. List them with the task tool.");
+
+        expect(await callTool(master, "task", { action: "update", id: 1, status: "done" })).toMatchObject({ status: "done" });
+        expect((await callTool(worker, "task", { action: "list" })).tasks).toEqual([]);
+        expect((await callTool(worker, "task", { action: "list", include_done: true })).tasks).toHaveLength(1);
+        await expect(callTool(worker, "check_in", { task: 1 })).rejects.toThrow(/task #1 is done/);
+    }, E2E_TIMEOUT_MS);
+
     it("shares reported status and messages between separate bridge processes without hooks", async () => {
         const claude = await connectBridge();
         const codex = await connectBridge();
 
         const tools = await claude.listTools();
         expect(tools.tools.map((tool) => tool.name).sort()).toEqual(
-            ["check_in", "inspect_agent", "join", "leave", "read_messages", "remove_posts", "send_message"]
+            ["check_in", "inspect_agent", "join", "leave", "read_messages", "remove_posts", "send_message", "task"]
         );
         expect(claude.getInstructions()).toContain("check_in");
 
@@ -646,7 +685,7 @@ describe("concos mcp over stdio", () => {
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }));
         const tools = (await answerTo(2)).result.tools;
-        expect(tools.map((tool: any) => tool.name)).toEqual(["join", "check_in", "inspect_agent", "send_message", "read_messages", "remove_posts", "leave"]);
+        expect(tools.map((tool: any) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_posts", "leave"]);
         expect(tools.every((tool: any) => tool.inputSchema.type == "object" && tool.execution.taskSupport == "forbidden")).toBe(true);
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list", params: {} }));

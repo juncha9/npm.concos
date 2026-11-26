@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.0] - 2026-11-27
+
+### Added
+
+- **Tasks: work a project still owes, kept until it is done.** A card says one
+  thing it is doing and goes after a week, and messages go within two days, so
+  an instruction given while another was open got lost. The `task` tool opens a
+  task with what was asked, adds later instructions and progress to it, sets it
+  waiting or done, lists a project's tasks in one line each and reads one whole.
+  A task has no owner: any agent with its number may write on it. A hook-bound
+  session's turn starts with a count of its project's tasks. The board has a
+  **Tasks** tab where you can close a task or open it again. Schema 21 adds
+  `task`, `task_entry`, `agent.task_id` and `agent.task_notified_id`.
+
+### Changed
+
+- **`check_in` `task` takes the number of the task the agent is on.** The card
+  shows `#12 <title>`, the task lists the card under `on`, and the agent's
+  checkpoints also go on the task's record. Words are still accepted and shown
+  as written. As free text the field repeated what `summary` and `next_step`
+  already said.
+
 ## [0.1.29] - 2026-11-14
 
 ### Added

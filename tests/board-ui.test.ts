@@ -1264,3 +1264,36 @@ describe("board views and navigation", () => {
         finally { await tty.close(); }
     });
 });
+
+describe("board tasks", () => {
+    it("lists every task under its project and lets the person close one and open it again", async () => {
+        const master = agent("Master");
+        const worker = agent("Worker");
+        const first = store.openTask(master, { title: "Download manager", instruction: "Launcher downloads content" }).id;
+        const second = store.openTask(master, { title: "USB installer", instruction: "Make a USB build", waitingOn: "the user pins 0.20.29" }).id;
+        store.openTask(agent("Elsewhere", "other"), { title: "Unattended work", instruction: "Somewhere else" });
+        update(worker, { task: first });
+
+        const listed = await board("tasks\nback\n");
+        expect(listed).toContain("Tasks 3");
+        expect(listed).toMatch(/#1 open\s+Download manager · just now · Master\n\s+on it: Worker/);
+        expect(listed).toMatch(/#2\s+waiting\s+USB installer/);
+        expect(listed).toContain("waiting on: the user pins 0.20.29");
+        expect(listed).toContain("nobody on it");
+
+        // Enter at the question keeps the task
+        const kept = await board(`tasks\ntask${first}\ndone\n\nback\n`);
+        expect(kept).toContain("Launcher downloads content");
+        expect(kept).toContain("Mark task #1 done? Worker will be taken off it.");
+        expect(store.listTasks(master).tasks.map((task) => task.id).sort()).toEqual([first, second]);
+
+        await board(`tasks\ntask${first}\ndone\ny\nback\n`);
+        expect(store.listTasks(master).tasks.map((task) => task.id)).toEqual([second]);
+        expect(store.readTask(null, { taskId: first }).progress.at(-1)).toMatchObject({ by: "Board reviewer", text: "open → done" });
+        expect(database.prepare("SELECT task, task_id FROM agent WHERE id = ?").get(worker)).toEqual({ task: "", task_id: null });
+
+        const reopened = await board(`tasks\ntask${first}\nopen\ntask${second}\nopen\nback\n`);
+        expect(reopened).toMatch(/#1\s+done\s+Download manager/);
+        expect(store.listTasks(master).tasks.map((task) => [task.id, task.status]).sort()).toEqual([[first, "open"], [second, "open"]]);
+    });
+});

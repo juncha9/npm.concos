@@ -25,21 +25,24 @@ export class RoomActivity {
 
     tick(now: number): void { this.now = now; }
 
-    private mark(key: string, kind: Change, tab: ActivityTab, activeTab: ActivityTab, visible = true): void {
+    private mark(key: string, kind: Change, tab: ActivityTab, activeTab: string, visible = true): void {
         this.pulses.set(key, { kind, at: this.now });
         this.changedAt[tab] = this.now;
         if(tab != activeTab && visible) this.unseen[tab].add(key);
     }
 
-    update(agents: RoomOverviewAgent[], messages: RoomOverviewMessage[], tab: ActivityTab, now: number): void {
+    /** `tab`: the open one; a tab this class does not track leaves both of its own unseen. */
+    update(agents: RoomOverviewAgent[], messages: RoomOverviewMessage[], tab: string, now: number): void {
         this.tick(now);
         if(!this.enabled) return;
         // Visiting an inactive tab replays the highlights that arrived while it was away.
-        for(const key of this.unseen[tab]) {
-            const pulse = this.pulses.get(key);
-            if(pulse != null) pulse.at = now;
+        if(tab == "tab:agents" || tab == "tab:messages") {
+            for(const key of this.unseen[tab]) {
+                const pulse = this.pulses.get(key);
+                if(pulse != null) pulse.at = now;
+            }
+            this.unseen[tab].clear();
         }
-        this.unseen[tab].clear();
         let joined = 0;
         let updated = 0;
         let received = 0;

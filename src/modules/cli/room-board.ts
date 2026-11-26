@@ -4,14 +4,15 @@ import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH, SHARED_ROOM } from "../../_de
 import { CONCOS_VERSION } from "../../_libs/version";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { openDatabase } from "../store/database";
+import { RoomError } from "../store/room-error";
 import { RoomStore } from "../store/room-store";
-import type { RoomOverviewAgent, RoomOverviewMessage } from "../store/room-store";
+import type { BoardTask, RoomOverviewAgent, RoomOverviewMessage } from "../store/room-store";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
 import { displayWidth, padToWidth, PromptBackError } from "./prompter";
 import type { LinePart, Prompter, SelectChoice, SelectInput, SelectItem, SelectOptions, SelectTabs, Style } from "./prompter";
-import { age, blockerAge, issueText, plain, renderAgentDetailHeader, renderAgentDetailBody, recentFolderLines, renderMessageDetail, pendingMessageLines, stateLabel, stateOf, agentLocation, shortenPath, wrap, wrapMessageText, participantName, messageRecipientNames, previewText } from "./status-renderer";
+import { age, blockerAge, issueText, plain, renderAgentDetailHeader, renderAgentDetailBody, recentFolderLines, renderMessageDetail, renderTaskDetail, taskStatusLabel, pendingMessageLines, stateLabel, stateOf, agentLocation, shortenPath, wrap, wrapMessageText, participantName, messageRecipientNames, previewText } from "./status-renderer";
 import type { State, StatusRenderOptions } from "./status-renderer";
 import { showMessageSearch } from "./message-search";
 import { RoomActivity } from "./room-activity";
@@ -46,10 +47,12 @@ export interface RoomBoardOptions extends StatusRenderOptions {
     send: (agentId: string, reply?: { messageId: number; topics: string[] }) => Promise<void>;
 }
 
-type BoardTab = ActivityTab;
+type BoardTab = ActivityTab | "tab:tasks";
+/** Progress entries the board shows of a task. */
+const TASK_DETAIL_PROGRESS = 10;
 
 /** Object rows carry a prefix so an agent id or a message id can never collide with an action value. */
-type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "search:messages" | "retire:flagged" | "wake:all" | "back";
+type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | `task:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "search:messages" | "retire:flagged" | "wake:all" | "back";
 
 type Poster = ReturnType<RoomStore["livePosters"]>[number];
 
@@ -73,6 +76,7 @@ interface BoardView {
     tabs: SelectTabs<BoardValue>;
     agents: RoomOverviewAgent[];
     messages: RoomOverviewMessage[];
+    tasks: BoardTask[];
     /** Live agents with posts, whom "Ask senders to tidy notices" asks; read for the Messages tab only. */
     posters: Poster[];
 }
@@ -334,6 +338,65 @@ function buildAgentItems(allAgents: RoomOverviewAgent[], style: Style, english: 
     return { items: items, inactiveCount: inactive.length };
 }
 
+/**
+ * The Tasks tab: every task under its project, the ones not done first. A row is the number, the
+ * state and the title, then who is on it or what it waits on, and when it last changed.
+ */
+function buildTaskItems(tasks: BoardTask[], style: Style, english: boolean, nowMs: number, unicode: boolean): SelectItem<BoardValue>[] {
+    if(tasks.length == 0) {
+        return [{ separator: true, label: "", hint: english ? "No tasks. Agents open them with the task tool." : "task가 없습니다. 에이전트가 task 도구로 엽니다." }];
+    }
+    const stateWidth = Math.max(...(["open", "waiting", "done"] as const).map((status) => displayWidth(taskStatusLabel(status, english)))) + 2;
+    const numberWidth = Math.max(...tasks.map((task) => displayWidth(`#${task.id}`))) + 1;
+    const items: SelectItem<BoardValue>[] = [];
+    let group: string | null | undefined;
+    for(const task of tasks) {
+        if(task.workspace_path !== group) {
+            group = task.workspace_path;
+            items.push({ separator: true, rule: true, label: group == null ? (english ? "No project" : "프로젝트 없음") : projectName(group, english) });
+        }
+        const done = task.status == "done";
+        let detail = task.on == null ? (english ? "nobody on it" : "하는 세션 없음") : `${english ? "on it" : "하는 중"}: ${task.on.join(", ")}`;
+        if(task.status == "waiting") {
+            detail = `${english ? "waiting on" : "기다림"}: ${oneLine(task.waiting_on ?? "")}`;
+        }
+        else if(done) {
+            detail = "";
+        }
+        const changed = `${age(task.updated_at, nowMs, english)}${task.updated_by == null ? "" : ` · ${task.updated_by}`}`;
+        items.push({
+            value: `task:${task.id}`,
+            key: `task${task.id}`,
+            label: `#${task.id} ${oneLine(task.title)}`,
+            lines: (active, width) => {
+                let paintTitle: (text: string) => string = style.bold;
+                if(active == true) paintTitle = (text) => style.bold(style.accent(text));
+                else if(done) paintTitle = style.dim;
+                let paintState: ((text: string) => string) | undefined;
+                if(done) paintState = style.dim;
+                else if(task.status == "waiting") paintState = style.warning;
+                const head: LinePart[] = [
+                    { text: padToWidth(`#${task.id}`, numberWidth), paint: style.dim },
+                    { text: padToWidth(taskStatusLabel(task.status, english), stateWidth), paint: paintState },
+                ];
+                const used = numberWidth + stateWidth;
+                const tail = ` · ${changed}`;
+                const titleWidth = Math.max(8, width - used - displayWidth(tail));
+                head.push({ text: compactText(oneLine(task.title), titleWidth, unicode), paint: paintTitle }, { text: tail, paint: style.dim });
+                if(detail == "") {
+                    return [head];
+                }
+                const unattended = task.status == "open" && task.on == null;
+                return [head, [
+                    { text: " ".repeat(used) },
+                    { text: compactText(detail, Math.max(8, width - used), unicode), paint: unattended || task.status == "waiting" ? style.warning : style.dim },
+                ]];
+            },
+        });
+    }
+    return items;
+}
+
 /** One metadata line when it fits; otherwise wrap the complete header, retaining its styles. */
 function messageColumns(left: LinePart[], right: LinePart[], width: number): LinePart[][] {
     const text = left.map((part) => part.text).join("");
@@ -538,7 +601,13 @@ function buildView(
     let items: SelectItem<BoardValue>[];
     let defaultValue: BoardValue | undefined;
     let posters: Poster[] = [];
-    if(tab == "tab:messages") {
+    const tasks = store.boardTasks(nowMs);
+    if(tab == "tab:tasks") {
+        const taskItems = buildTaskItems(tasks, style, english, nowMs, options.unicode ?? true);
+        defaultValue = taskItems.find((item): item is SelectChoice<BoardValue> => "value" in item)?.value;
+        items = [{ value: "back", label: english ? "Back" : "뒤로" }, { separator: true }, ...taskItems];
+    }
+    else if(tab == "tab:messages") {
         posters = store.livePosters(nowMs);
         // the actions sit above the list, which can run long (2026-10-26 user decision); the list opens with its own heading
         items = [
@@ -604,6 +673,7 @@ function buildView(
         items: [
             { value: "tab:agents", key: "agents", label: english ? `Agents ${agents.length}` : `에이전트 ${agents.length}` },
             { value: "tab:messages", key: "messages", label: messageLabel },
+            { value: "tab:tasks", key: "tasks", label: `${english ? "Tasks" : "Task"} ${tasks.filter((task) => task.status != "done").length}` },
         ],
     };
     const unicode = options.unicode ?? true;
@@ -670,7 +740,7 @@ function buildView(
             banner.push([{ text: line, paint: style.warning }]);
         }
     }
-    return { question: question, banner: banner, items: items, defaultValue: defaultValue, tabs: tabs, agents: overview.agents, messages: overview.messages, posters: posters };
+    return { question: question, banner: banner, items: items, defaultValue: defaultValue, tabs: tabs, agents: overview.agents, messages: overview.messages, tasks: tasks, posters: posters };
 }
 
 /** A list the board shows in place: no `✔ question · answer` line is left behind when it closes. */
@@ -1331,6 +1401,47 @@ async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOv
 }
 
 /**
+ * One task with its record. The person at the board can close it or put it back in work, which
+ * goes on its record under their name; opening a task is for the session given the work.
+ */
+async function showTask(prompter: Prompter, store: RoomStore, taskId: number, options: RoomBoardOptions): Promise<void> {
+    const english = options.language == "en";
+    let task;
+    try {
+        task = store.readTask(null, { taskId: taskId, progressLimit: TASK_DETAIL_PROGRESS });
+    }
+    catch(error) {
+        // done long enough to have gone between the list and this read
+        if(error instanceof RoomError) return;
+        throw error;
+    }
+    const items: SelectItem<"back" | "done" | "open">[] = [{ value: "back", label: english ? "Back" : "뒤로" }];
+    if(task.status == "done") {
+        items.push({ value: "open", key: "open", label: english ? "Open again" : "다시 열기", hint: english ? "back in work" : "다시 진행" });
+    }
+    else {
+        if(task.status == "waiting") {
+            items.push({ value: "open", key: "open", label: english ? "No longer waiting" : "기다림 풀기", hint: english ? "back in work" : "다시 진행" });
+        }
+        items.push({ value: "done", key: "done", label: english ? "Mark done" : "끝으로 표시", hint: english ? "kept a week, then removed" : "일주일 뒤 삭제" });
+    }
+    const action = await selectInPlace(prompter, `#${task.id}`, items, {
+        cancelValue: "back", preface: renderTaskDetail(task, options).split("\n"),
+    });
+    if(action == "back") {
+        return;
+    }
+    if(action == "done") {
+        const on = task.on == null ? "" : (english ? ` ${task.on.join(", ")} will be taken off it.` : ` ${task.on.join(", ")}의 카드에서 내려갑니다.`);
+        const question = english ? `Mark task #${task.id} done?${on}` : `task #${task.id}를 끝으로 표시할까요?${on}`;
+        if(await confirmInPlace(prompter, question) == false) {
+            return;
+        }
+    }
+    store.updateTask({ name: os.userInfo().username }, { taskId: task.id, status: action });
+}
+
+/**
  * The waiting room board: Agents and Messages tabs switched with Tab or ←/→, both updating
  * live. An agent opens its detail card with send actions, a message its whole text, each shown
  * in place of the list. Holds one database connection while open, because opening the database
@@ -1394,7 +1505,7 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             if(picked == "back") {
                 return;
             }
-            if(picked == "tab:agents" || picked == "tab:messages") {
+            if(picked == "tab:agents" || picked == "tab:messages" || picked == "tab:tasks") {
                 tab = picked;
                 delete selected[tab];
                 view = loadView();
@@ -1451,7 +1562,10 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
                 initialAction = "role";
             }
             selected[tab] = cardValue;
-            if(picked.startsWith("message:") == true) {
+            if(picked.startsWith("task:") == true) {
+                await showTask(prompter, store, Number(picked.slice("task:".length)), options);
+            }
+            else if(picked.startsWith("message:") == true) {
                 const message = view.messages.find((candidate) => `message:${candidate.id}` == picked);
                 if(message != null) {
                     await showMessage(prompter, store, message, options);

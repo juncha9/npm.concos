@@ -1,5 +1,5 @@
-import { HOOK_NOTICES_SHOWN, HOOK_TEXT_LIMIT } from "../../_defs";
-import type { HookNotice } from "../store/room-store";
+import { HOOK_NEW_TASKS_SHOWN, HOOK_NOTICES_SHOWN, HOOK_TEXT_LIMIT } from "../../_defs";
+import type { HookNotice, TaskCounts } from "../store/room-store";
 
 /**
  * One line naming unread messages by number, sender and first topic; never their text. `unread`
@@ -26,6 +26,27 @@ export function describeNotices(notices: HookNotice[], unread: number = notices.
         named.push(`${others} message${others == 1 ? "" : "s"}`);
     }
     return `concos: unread for you — ${named.join("; ")}.`;
+}
+
+/**
+ * One line counting the tasks the agent's project has not done yet: a count, never the titles,
+ * which the agent lists when it means to look (2026-11-26 user decision). It is there so that a
+ * turn taking new work still shows that earlier work is open.
+ */
+export function describeTasks(tasks: TaskCounts): string {
+    const parts = [`${tasks.open} task${tasks.open == 1 ? "" : "s"} not done in this project`];
+    parts.push(tasks.on == null ? "you are on none" : `you are on #${tasks.on}`);
+    if(tasks.unattended > 0) {
+        parts.push(`${tasks.unattended} with nobody on ${tasks.unattended == 1 ? "it" : "them"}`);
+    }
+    if(tasks.fresh.length > 0) {
+        const named = tasks.fresh.slice(0, HOOK_NEW_TASKS_SHOWN).map((id) => `#${id}`);
+        if(tasks.fresh.length > named.length) {
+            named.push(`${tasks.fresh.length - named.length} more`);
+        }
+        parts.push(`new: ${named.join(", ")}`);
+    }
+    return `concos: ${parts.join("; ")}. List them with the task tool.`;
 }
 
 /** Text that starts or continues a turn, and the messages it carries in full. */

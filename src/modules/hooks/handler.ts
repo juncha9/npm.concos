@@ -7,7 +7,7 @@ import { openDatabase } from "../store/database";
 import { RoomError } from "../store/room-error";
 import { RoomStore } from "../store/room-store";
 import { clientPidFromEnvironment, getHostAdapter } from "./adapters";
-import { describeContinue, describeNotices } from "./notices";
+import { describeContinue, describeNotices, describeTasks } from "./notices";
 import { HOOK_EVENTS } from "./types";
 import type { HookEvent, HookEventKind, HookResult, HostAdapter } from "./types";
 import { WAKE_TIMINGS, watchForWake } from "./watch";
@@ -33,6 +33,9 @@ export function processHook(store: RoomStore, event: HookEvent, room = SHARED_RO
     }
     if(unread > 0) {
         lines.push(`${describeNotices(notices, unread)} Read them with read_messages.`);
+    }
+    if(outcome.tasks != null) {
+        lines.push(describeTasks(outcome.tasks));
     }
     // a turn starts where a blocker may have cleared: agents left resolved ones on the card (2026-10-28 report)
     if(outcome.blocker != null) {

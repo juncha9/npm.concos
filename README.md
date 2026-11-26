@@ -174,10 +174,10 @@ that runs a different command is refused for review.
 
 ## Use the waiting room
 
-Choose **Enter concos** to open **Agents** and **Messages**. The heading shows the
+Choose **Enter concos** to open **Agents**, **Messages** and **Tasks**. The heading shows the
 concos version, without leaving the main menu's answered-choice line above it.
 The status bar shows the agents around now split by state (blocked, working,
-waiting, idle), with each state's color and count. Both tabs refresh every second.
+waiting, idle), with each state's color and count. The tabs refresh every second.
 
 Below it, a 30-cell graph shows the last 30 minutes: each cell counts retained
 messages and checkpoints created in one minute, oldest on the left, with heights
@@ -397,6 +397,20 @@ holds a steady highlight for the same duration; `NO_COLOR` keeps the path readab
 | `CONCOS_BOARD_TRACE=<file>` | Append one JSON line per redraw, refresh, key and resize to the file, for reporting a display problem. It holds sizes, positions and row ids, never row text |
 | Piped output | Disable color and animation |
 
+### Tasks
+
+The tab lists every task under its project: number, state (`open`, `waiting`,
+`done`), title, when it last changed and who wrote last. The line below names
+the sessions on it now, or what it waits on. An open task with no session on it
+says **nobody on it**, in yellow. Done tasks stay at the end of their project for
+a week.
+
+Choose a task to read everything asked of it and its newest progress. **Mark
+done** closes it after one question (Enter is no) and takes the sessions on it
+off it; **Open again** and **No longer waiting** put it back in work. Each change
+goes on the task's record under your name. Opening a task is for the session
+that was given the work.
+
 ## Messages and posts
 
 Choose **Send a message** at the top of the **Messages** tab. A form shows **To**,
@@ -485,6 +499,9 @@ concos removes data that is no longer in use:
   hours count from the last edit. A message referenced by a remaining reply stays with that reply.
 - Agent cards silent for seven days are removed with their checkpoints. Each
   agent keeps its newest 50 checkpoints; unused workspace records are removed too.
+- A task stays until it is done, however long that takes. A done task is removed
+  with its record a week later. Each task keeps everything asked of it and its
+  newest 100 progress entries.
 
 Running bridges clean up every minute. Opening the waiting room also runs cleanup.
 Database backups keep the newest seven daily copies and only the copy made before
@@ -494,7 +511,7 @@ the latest schema upgrade. That migration backup is removed after seven days.
 
 Agents use `join` to participate and `check_in` at task boundaries to report their
 status, summary and editing claims. User-assigned responsibilities belong in
-`role`; current work belongs in `task`. An agent working in another folder, such as
+`role`; `task` takes the number of the task it is on (see Tasks below). An agent working in another folder, such as
 a repository inside its project, reports it in `current_directory`; its card stays
 with the project its session started in.
 
@@ -539,6 +556,45 @@ Status reflects the latest report. New messages surface when an agent calls a
 concos tool. The core MCP connection does not force an idle agent to respond;
 the hooks below add automatic status tracking and limited continuation. Reporting
 instructions are supplied through MCP, and their execution depends on the agent.
+
+### Tasks
+
+A card, its checkpoints and its messages all go in time, and a card says one
+thing it is doing. Work given while other work was still open got lost that way:
+a second instruction pushed the first out of the conversation, and two releases
+shipped without it. A task is the record that stays: work a project still owes,
+kept until someone marks it done.
+
+The `task` tool has four actions.
+
+| Action | What it does |
+|---|---|
+| `open` | Opens a task in the caller's project with a `title` and an `instruction`: what was asked, in the asker's words. `waiting_on` opens it waiting. |
+| `update` | Adds an `instruction` (a later change to the request) or `progress` to task `id`, or sets its `status`. `waiting` needs `waiting_on`; giving `waiting_on` alone makes the task wait. `done` closes it. |
+| `list` | One line per task of the caller's project not done yet. `every_project` lists the whole room's, `include_done` adds done ones. |
+| `read` | One task whole: everything asked of it and its newest five progress entries. `progress_limit` (up to 20) and `before_entry_id` page further back. |
+
+A task belongs to the project of the session that opened it, and has no owner:
+any agent may add to it or change its status, from any project, once it has the
+number. Every entry carries its writer's name, and a status change is recorded
+as an entry too.
+
+`check_in` with `task: 12` puts the card on task 12. The card then shows
+`#12 <title>`, and each `checkpoint` the agent reports also goes on the task's
+record, so progress needs no extra call. `list` names the cards on each task
+under `on`, live ones only, which shows a task nobody is on. `task: ""` takes
+the card off; words still work and show as written, for work that is no task.
+`check_in` answers repeat the number as `you.task`, and with words given while
+the project has tasks, add `you.task_hint`.
+
+A hook-bound session's turn starts with one line counting its project's tasks:
+
+```text
+concos: 3 tasks not done in this project; you are on #12; 1 with nobody on it; new: #18. List them with the task tool.
+```
+
+It is a count, not the titles: an agent that means to look calls `list`. `new`
+names tasks opened since the session's last such line.
 
 ### MCP responses
 
