@@ -60,6 +60,21 @@ describe("tasks", () => {
         expect(checkIn(worker, { task: id }).task).toBe(id);
         expect(card(worker)).toEqual({ task: "#1 Download manager", task_id: id });
         expect(store.listTasks(master).tasks[0].on).toEqual(["Worker"]);
+        // in a turn now: the card says working, and not since longer than a stuck card
+        expect(store.listTasks(master).tasks[0].working).toEqual(["Worker"]);
+        checkIn(worker, { status: "waiting" });
+        expect(store.listTasks(master).tasks[0].working).toBeUndefined();
+        checkIn(worker, { status: "working" });
+        // a turn that never ended: the card still says working two hours after its last call
+        const longAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+        database.prepare("UPDATE agent SET last_call_at = ?, updated_at = ? WHERE id = ?").run(longAgo, longAgo, worker);
+        const stuck = store.listTasks(master).tasks[0];
+        expect(stuck.on).toEqual(["Worker"]);
+        expect(stuck.working).toBeUndefined();
+        checkIn(worker, { status: "working", summary: "Back at it" });
+        expect(store.listTasks(master).tasks[0].working).toEqual(["Worker"]);
+        checkIn(worker, { status: "waiting" });
+        expect(store.listTasks(master).tasks[0].working).toBeUndefined();
         // other agents get the card with the title
         expect(checkIn(master, {}).agents?.find((agent) => agent.agent_id == worker)).toMatchObject({ task: "#1 Download manager" });
         const worded = checkIn(worker, { task: "waiting for a new assignment" });

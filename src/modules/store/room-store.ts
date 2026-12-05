@@ -277,6 +277,8 @@ export interface TaskSummary {
     waiting_on?: string;
     /** Names of the live cards on the task now. */
     on?: string[];
+    /** Those of `on` in a turn now: a card that says working and acted within STALE_CARD_MS. */
+    working?: string[];
     updated_at: string;
     /** Who last wrote on its record. */
     updated_by?: string;
@@ -3524,12 +3526,17 @@ export class RoomStore {
             summary.waiting_on = row.waiting_on;
         }
         const on = this.prepare(`
-            SELECT A.display_name FROM agent AS A
+            SELECT A.display_name, A.status, COALESCE(A.last_call_at, A.updated_at) AS acted_at FROM agent AS A
             WHERE A.task_id = :task_id AND A.is_human = 0 AND ${ACTIVE_AGENT_CONDITION}
             ORDER BY A.display_name
-        `).all({ task_id: row.id, active_since: activeSince(nowMs) }) as { display_name: string }[];
+        `).all({ task_id: row.id, active_since: activeSince(nowMs) }) as { display_name: string; status: string; acted_at: string }[];
         if(on.length > 0) {
             summary.on = on.map((card) => card.display_name);
+        }
+        // a card left on working by a turn that never ended is not at work: the board calls it stuck
+        const working = on.filter((card) => card.status == "working" && nowMs - Date.parse(card.acted_at) <= STALE_CARD_MS);
+        if(working.length > 0) {
+            summary.working = working.map((card) => card.display_name);
         }
         if(row.updated_by != null) {
             summary.updated_by = row.updated_by;

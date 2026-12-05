@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.1] - 2026-12-05
+
+### Added
+
+- A task shows who is working on it at this moment. The board's Tasks tab gives an open task with a session in a turn on it the state **running**, and lists tasks as a table whose Sessions column names the sessions working apart from the ones that have it on their card but are not; the task tool's `list` and `read` return those names as `working`. A card left on working for over an hour does not count.
+
+---
+
 ## [0.2.0] - 2026-11-27
 
 ### Added

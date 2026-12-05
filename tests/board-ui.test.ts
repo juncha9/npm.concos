@@ -1276,15 +1276,27 @@ describe("board tasks", () => {
 
         const listed = await board("tasks\nback\n");
         expect(listed).toContain("Tasks 3");
-        expect(listed).toMatch(/#1 open\s+Download manager · just now · Master\n\s+on it: Worker/);
+        expect(listed).toMatch(/#1\s+running\s+Download manager\s+● Worker\s+just now/);
+        update(agent("Reviewer"), { task: first, status: "waiting" });
+        const running = await board(`tasks\ntask${first}\nback\nback\n`);
+        expect(running).toMatch(/● #1\s+running\s+Download manager\s+● Worker {2}○ Reviewer\s+just now/);
+        expect(running).toMatch(/Working now\s+Worker\nOn it, not working\s+Reviewer/);
+        // a mark per state at the start of the row, and their counts above the list
+        expect(running).toMatch(/● running 1 {3}○ open 1 {3}◐ waiting 1/);
+        expect(running).toMatch(/#\s+State\s+Task\s+Sessions\s+Updated/);
+        expect(running).toMatch(/○ #3\s+open\s+Unattended work\s+nobody\s+just now/);
+        expect(running).toMatch(/◐ #2\s+waiting/);
+        expect(running).toMatch(/Status\s+running\nWorking now/);
+        update(worker, { status: "waiting" });
+        expect(await board("tasks\nback\n")).toMatch(/○ #1\s+open\s+Download manager\s+○ Reviewer, Worker\s+just now/);
         expect(listed).toMatch(/#2\s+waiting\s+USB installer/);
-        expect(listed).toContain("waiting on: the user pins 0.20.29");
-        expect(listed).toContain("nobody on it");
+        expect(listed).toContain("waits on: the use");
+        expect(listed).toMatch(/Unattended work\s+nobody/);
 
         // Enter at the question keeps the task
         const kept = await board(`tasks\ntask${first}\ndone\n\nback\n`);
         expect(kept).toContain("Launcher downloads content");
-        expect(kept).toContain("Mark task #1 done? Worker will be taken off it.");
+        expect(kept).toContain("Mark task #1 done? Reviewer, Worker will be taken off it.");
         expect(store.listTasks(master).tasks.map((task) => task.id).sort()).toEqual([first, second]);
 
         await board(`tasks\ntask${first}\ndone\ny\nback\n`);

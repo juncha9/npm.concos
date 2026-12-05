@@ -399,11 +399,33 @@ holds a steady highlight for the same duration; `NO_COLOR` keeps the path readab
 
 ### Tasks
 
-The tab lists every task under its project: number, state (`open`, `waiting`,
-`done`), title, when it last changed and who wrote last. The line below names
-the sessions on it now, or what it waits on. An open task with no session on it
-says **nobody on it**, in yellow. Done tasks stay at the end of their project for
-a week.
+The tab opens with a count of each state, then a table of every task under its
+project, one row each:
+
+```
+    ● running 1   ○ open 1   ◐ waiting 1
+
+      #   State    Task              Sessions                 Updated
+  ── project ───────────────────────────────────────────────────────
+    ◐ #2  waiting  USB installer     waits on: the user pins  3m
+    ● #1  running  Download manager  ● Worker  ○ Reviewer     just now
+    ○ #3  open     Unattended work   nobody                   2h
+```
+
+The mark and the **State** column say where a task stands: `●` running, `○`
+open, `◐` waiting, `✓` done. An open task is **running** while a session on it
+is in a turn, and goes back to `open` when that turn ends; the table follows the
+cards as the board refreshes. A running task's title is bold and green, the
+only one in the list. Rows keep their place when a task starts or stops
+running.
+
+**Sessions** names the sessions on the task now: under `●` the ones working, in
+a turn at this moment, then under `○` the ones that have it on their card but
+are not. A card left on working for over an hour does not count: the Agents tab
+flags it as stuck. A waiting task shows what it waits on instead, and an open
+task with no session on it says **nobody**, in yellow. A terminal narrower than
+70 columns leaves **Updated** out. Done tasks stay at the end of their project
+for a week.
 
 Choose a task to read everything asked of it and its newest progress. **Mark
 done** closes it after one question (Enter is no) and takes the sessions on it
@@ -582,7 +604,8 @@ as an entry too.
 `check_in` with `task: 12` puts the card on task 12. The card then shows
 `#12 <title>`, and each `checkpoint` the agent reports also goes on the task's
 record, so progress needs no extra call. `list` names the cards on each task
-under `on`, live ones only, which shows a task nobody is on. `task: ""` takes
+under `on`, live ones only, which shows a task nobody is on; `working` names
+those of them in a turn now. `task: ""` takes
 the card off; words still work and show as written, for work that is no task.
 `check_in` answers repeat the number as `you.task`, and with words given while
 the project has tasks, add `you.task_hint`.

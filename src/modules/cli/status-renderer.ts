@@ -602,9 +602,17 @@ export function renderTaskDetail(task: TaskDetail, options: StatusRenderOptions 
             lines.push(indent + (code == 0 ? line : paint(line, code)));
         });
     };
-    field(english ? "Status" : "상태", taskStatusLabel(task.status, english), task.status == "waiting" ? 33 : 0);
+    const running = task.status == "open" && task.working != null;
+    let statusColor = 0;
+    if(task.status == "waiting") statusColor = 33;
+    else if(running) statusColor = 32;
+    field(english ? "Status" : "상태", taskStateLabel(task, english), statusColor);
     if(task.waiting_on != null) field(english ? "Waiting on" : "기다림", task.waiting_on, 33);
-    field(english ? "On it" : "하는 중", task.on?.join(", ") ?? (english ? "nobody" : "없음"));
+    // who is in a turn on it now, then who has it on the card but is not
+    const resting = (task.on ?? []).filter((name) => task.working?.includes(name) != true);
+    if(task.on == null) field(english ? "On it" : "하는 세션", english ? "nobody" : "없음");
+    if(task.working != null) field(english ? "Working now" : "실행 중", task.working.join(", "), 32);
+    if(resting.length > 0) field(english ? "On it, not working" : "맡았지만 쉬는 중", resting.join(", "));
     field(english ? "Opened" : "열림", age(task.created_at, nowMs, english));
     field(english ? "Updated" : "갱신", `${age(task.updated_at, nowMs, english)}${task.updated_by == null ? "" : ` · ${task.updated_by}`}`);
     for(const reference of task.references ?? []) field(english ? "Reference" : "참조", reference);
@@ -629,6 +637,12 @@ export function taskStatusLabel(status: TaskDetail["status"], english: boolean):
     if(status == "waiting") return english ? "waiting" : "대기";
     if(status == "done") return english ? "done" : "끝";
     return english ? "open" : "진행";
+}
+
+/** The state a task row shows: an open task with a session in a turn on it is running. */
+export function taskStateLabel(task: Pick<TaskDetail, "status" | "working">, english: boolean): string {
+    if(task.status == "open" && task.working != null) return english ? "running" : "실행 중";
+    return taskStatusLabel(task.status, english);
 }
 
 export function renderMessageDetail(message: RoomOverviewMessage, options: StatusRenderOptions = {}): string {
