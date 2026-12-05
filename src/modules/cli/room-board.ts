@@ -353,15 +353,15 @@ function taskMark(state: TaskState, unicode: boolean): string {
 }
 
 /** How many earlier writers a row names before it counts the rest. */
-const TASK_EARLIER_SHOWN = 2;
+const TASK_EARLIER_SHOWN = 3;
 
 /**
- * The Tasks tab: a count of each state, then a table of every task under its project, in three
- * parts: in work, waiting, done. A row is a mark of its state, the number, the title, its
- * sessions, what it waits on, and when it last changed. The sessions are those in a turn on it now
- * under the running mark, those that have it on their card but are not, and those that wrote
- * progress on it before. In a part the tasks a session is on come first, then the newest number:
- * a task that starts or stops running keeps its place, and only its mark and colors change.
+ * The Tasks tab: a count of each state, then every task under its project, in three parts: in
+ * work, waiting, done. A task takes up to three lines: its mark, number, title and when it last
+ * changed; its sessions in three columns that line up down the list (in a turn on it now, on it
+ * but not in a turn, wrote progress on it before); and what a waiting task waits on. In a part the
+ * tasks a session is on come first, then the newest number: a task that starts or stops running
+ * keeps its place, and only its mark and colors change.
  */
 function buildTaskItems(tasks: BoardTask[], style: Style, english: boolean, nowMs: number, unicode: boolean): SelectItem<BoardValue>[] {
     if(tasks.length == 0) {
@@ -377,74 +377,56 @@ function buildTaskItems(tasks: BoardTask[], style: Style, english: boolean, nowM
     const earlierMark = unicode ? "·" : "-";
 
     const rows = tasks.map((task) => {
-        const state = taskStateOf(task);
         const resting = (task.on ?? []).filter((name) => task.working?.includes(name) != true);
         const earlier = (task.worked ?? []).filter((name) => task.on?.includes(name) != true);
-        const who: LinePart[] = [];
-        const add = (text: string, paint: (text: string) => string) => who.push({ text: `${who.length > 0 ? "  " : ""}${text}`, paint: paint });
-        if(task.working != null) add(`${workingMark} ${task.working.join(", ")}`, (text) => style.bold(style.success(text)));
-        if(resting.length > 0) add(`${restingMark} ${resting.join(", ")}`, (text) => text);
+        const more = earlier.length > TASK_EARLIER_SHOWN ? ` +${earlier.length - TASK_EARLIER_SHOWN}` : "";
+        let onIt = resting.length == 0 ? "" : `${restingMark} ${resting.join(", ")}`;
         // an open task nobody has on the card is the one that may be forgotten
-        if(task.on == null && task.status == "open") add(english ? "nobody" : "없음", style.warning);
-        if(earlier.length > 0) {
-            const more = earlier.length > TASK_EARLIER_SHOWN ? ` +${earlier.length - TASK_EARLIER_SHOWN}` : "";
-            add(`${earlierMark} ${earlier.slice(0, TASK_EARLIER_SHOWN).join(", ")}${more}`, style.dim);
-        }
+        const unattended = task.on == null && task.status == "open";
+        if(unattended) onIt = english ? "nobody on it" : "하는 세션 없음";
         return {
             task: task,
-            state: state,
+            state: taskStateOf(task),
             title: oneLine(task.title),
-            who: who,
-            note: task.status == "waiting" ? oneLine(task.waiting_on ?? "") : "",
-            // who wrote last is in the task's own view: here its width belongs to the sessions
+            working: task.working == null ? "" : `${workingMark} ${task.working.join(", ")}`,
+            onIt: onIt,
+            unattended: unattended,
+            earlier: earlier.length == 0 ? "" : `${earlierMark} ${earlier.slice(0, TASK_EARLIER_SHOWN).join(", ")}${more}`,
+            waitsOn: task.status == "waiting" ? oneLine(task.waiting_on ?? "") : "",
             changed: age(task.updated_at, nowMs, english),
         };
     });
 
-    const heads = english ? { number: "#", title: "Task", who: "Sessions", note: "Waits on", changed: "Updated" } : { number: "#", title: "task", who: "세션", note: "기다림", changed: "갱신" };
     const gap = 2;
+    const columnGap = 3;
     const markWidth = 2;
     const numberWidth = Math.max(...tasks.map((task) => displayWidth(`#${task.id}`))) + gap;
-    const widest = (texts: string[]) => Math.max(...texts.map((text) => displayWidth(text)));
-    const titleMax = widest([heads.title, ...rows.map((row) => row.title)]);
-    const whoMax = widest([heads.who, ...rows.map((row) => row.who.map((part) => part.text).join(""))]);
-    const noteMax = rows.some((row) => row.note != "") ? widest([heads.note, ...rows.map((row) => row.note)]) : 0;
-    const changedMax = widest([heads.changed, ...rows.map((row) => row.changed)]);
-    /** The widths of the columns that give way: the title, the sessions and the note share what the fixed ones leave. */
+    const indent = markWidth + numberWidth;
+    const widest = (texts: string[]) => Math.max(0, ...texts.map((text) => displayWidth(text)));
+    const workingMax = widest(rows.map((row) => row.working));
+    const onItMax = widest(rows.map((row) => row.onIt));
+    const changedMax = widest(rows.map((row) => row.changed));
+    /** The widths of the three session columns: the first two as wide as their longest cell, up to a third of the row each. */
     const layout = (width: number) => {
-        // a narrow terminal drops the last column before it squeezes the ones that matter
-        const changedWidth = width >= 70 ? changedMax : 0;
-        const rest = Math.max(30, width - markWidth - numberWidth - (changedWidth == 0 ? 0 : changedWidth + gap));
-        const whoWidth = Math.min(whoMax, Math.max(14, Math.floor(rest * 0.4)));
-        if(noteMax == 0) {
-            return { titleWidth: Math.max(10, Math.min(titleMax, rest - whoWidth - gap)), whoWidth: whoWidth, noteWidth: 0, changedWidth: changedWidth };
-        }
-        const shared = rest - whoWidth - gap * 2;
-        const titleWidth = Math.max(10, Math.min(titleMax, shared - Math.min(noteMax, Math.floor(shared * 0.45))));
-        return { titleWidth: titleWidth, whoWidth: whoWidth, noteWidth: Math.max(8, Math.min(noteMax, shared - titleWidth)), changedWidth: changedWidth };
+        const rest = Math.max(30, width - indent);
+        const share = Math.floor(rest / 3);
+        const workingWidth = Math.min(workingMax, share);
+        const onItWidth = Math.min(onItMax, share);
+        const used = (workingWidth == 0 ? 0 : workingWidth + columnGap) + (onItWidth == 0 ? 0 : onItWidth + columnGap);
+        return { workingWidth: workingWidth, onItWidth: onItWidth, earlierWidth: Math.max(8, rest - used) };
     };
+    const waitsLabel = english ? "waits on  " : "기다림  ";
 
     const legend = english
-        ? `${heads.who}: ${workingMark} working now   ${restingMark} on it, not working   ${earlierMark} worked on it before`
-        : `${heads.who}: ${workingMark} 지금 실행 중   ${restingMark} 맡았지만 쉬는 중   ${earlierMark} 전에 한 세션`;
+        ? `${workingMark} working now   ${restingMark} on it, not working   ${earlierMark} worked on it before`
+        : `${workingMark} 지금 실행 중   ${restingMark} 맡았지만 쉬는 중   ${earlierMark} 전에 한 세션`;
     const items: SelectItem<BoardValue>[] = [
         {
             separator: true,
             label: "",
             hint: counted.map((entry) => `${taskMark(entry.state, unicode)} ${stateNames[entry.state][english ? 0 : 1]} ${entry.count}`).join("   "),
         },
-        {
-            separator: true,
-            // under the rows' pointer column, so the headings sit over their columns
-            lines: (width: number) => {
-                const columns = layout(width - 2);
-                let line = " ".repeat(2 + markWidth) + padToWidth(heads.number, numberWidth)
-                    + padToWidth(heads.title, columns.titleWidth + gap) + padToWidth(heads.who, columns.whoWidth + gap);
-                if(columns.noteWidth > 0) line += padToWidth(heads.note, columns.noteWidth + gap);
-                if(columns.changedWidth > 0) line += heads.changed;
-                return [style.dim(`    ${legend}`), "", style.dim(line.trimEnd())];
-            },
-        },
+        { separator: true, lines: () => [style.dim(`    ${english ? "Sessions" : "세션"}: ${legend}`)] },
     ];
 
     // (parts) a project's tasks by what they need: work, an answer, nothing
@@ -469,38 +451,55 @@ function buildTaskItems(tasks: BoardTask[], style: Style, english: boolean, nowM
             for(const row of held) {
                 const task = row.task;
                 const running = row.state == "running";
+                const done = task.status == "done";
                 items.push({
                     value: `task:${task.id}`,
                     key: `task${task.id}`,
                     label: `#${task.id} ${row.title}`,
                     lines: (active, width) => {
-                        const columns = layout(width);
-                        // only a running task's title is bold and in its color, so it stands out of the list
-                        let paintTitle: (text: string) => string = (text) => text;
+                        // only a running task's title is in its color, so it stands out of the list
+                        let paintTitle: (text: string) => string = style.bold;
                         if(active == true) paintTitle = (text) => style.bold(style.accent(text));
                         else if(running) paintTitle = (text) => style.bold(style.success(text));
-                        else if(task.status == "done") paintTitle = style.dim;
-                        const line: LinePart[] = [
+                        else if(done) paintTitle = style.dim;
+                        // (title line) the title has the row to itself; when it last changed sits at the right edge
+                        const showChanged = width >= 70;
+                        const titleWidth = Math.max(10, width - indent - (showChanged ? changedMax + gap : 0));
+                        const head: LinePart[] = [
                             { text: padToWidth(taskMark(row.state, unicode), markWidth), paint: paintOf[row.state] },
                             { text: padToWidth(`#${task.id}`, numberWidth), paint: style.dim },
-                            { text: padToWidth(compactText(row.title, columns.titleWidth, unicode), columns.titleWidth + gap), paint: paintTitle },
+                            { text: padToWidth(compactText(row.title, titleWidth, unicode), titleWidth), paint: paintTitle },
                         ];
-                        // cut the parts of the sessions cell to its width, keeping each one's color
-                        let room = columns.whoWidth;
-                        for(const part of row.who) {
-                            if(room <= 0) break;
-                            const text = compactText(part.text, room, unicode);
-                            line.push({ text: text, paint: part.paint });
-                            room -= displayWidth(text);
+                        if(showChanged) {
+                            head.push({ text: " ".repeat(gap + changedMax - displayWidth(row.changed)) }, { text: row.changed, paint: style.dim });
                         }
-                        line.push({ text: " ".repeat(Math.max(0, room) + gap) });
-                        if(columns.noteWidth > 0) {
-                            line.push({ text: padToWidth(compactText(row.note, columns.noteWidth, unicode), columns.noteWidth + gap) });
+                        const lines: LinePart[][] = [head];
+                        // a done task is one line: who worked on it is in its own view
+                        if(done) {
+                            return lines;
                         }
-                        if(columns.changedWidth > 0) {
-                            line.push({ text: row.changed, paint: style.dim });
+                        // (sessions line) three columns at the same place in every row
+                        if(row.working != "" || row.onIt != "" || row.earlier != "") {
+                            const columns = layout(width);
+                            const who: LinePart[] = [{ text: " ".repeat(indent) }];
+                            const cell = (text: string, cellWidth: number, paint: (text: string) => string, last = false) => {
+                                if(cellWidth == 0) return;
+                                who.push({ text: last ? compactText(text, cellWidth, unicode) : padToWidth(compactText(text, cellWidth, unicode), cellWidth + columnGap), paint: paint });
+                            };
+                            cell(row.working, columns.workingWidth, (text) => style.bold(style.success(text)));
+                            cell(row.onIt, columns.onItWidth, row.unattended ? style.warning : (text) => text);
+                            cell(row.earlier, columns.earlierWidth, style.dim, true);
+                            lines.push(who);
                         }
-                        return [line];
+                        // (waits line) what a waiting task waits on, the whole width
+                        if(row.waitsOn != "") {
+                            lines.push([
+                                { text: " ".repeat(indent) },
+                                { text: waitsLabel, paint: style.warning },
+                                { text: compactText(row.waitsOn, Math.max(8, width - indent - displayWidth(waitsLabel)), unicode) },
+                            ]);
+                        }
+                        return lines;
                     },
                 });
             }

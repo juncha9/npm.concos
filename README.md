@@ -399,40 +399,50 @@ holds a steady highlight for the same duration; `NO_COLOR` keeps the path readab
 
 ### Tasks
 
-The tab opens with a count of each state, then a table of every task under its
-project, in three parts: in work, waiting, done.
+The tab opens with a count of each state, then lists every task under its
+project, in three parts: in work, waiting, done. A task takes up to three
+lines.
 
 ```
     ● running 1   ○ open 2   ◐ waiting 1
     Sessions: ● working now   ○ on it, not working   · worked on it before
 
-      #   Task              Sessions                        Waits on        Updated
-  ── project ──────────────────────────────────────────────────────────────────────
+  ── project ──────────────────────────────────────────────────────────
   In work 3
-    ● #1  Download manager  ● Worker  ○ Reviewer  · Earlier                 just now
-    ○ #5  Token rotation    ○ Worker                                        1h
-    ○ #3  Unattended work   nobody  · Earlier                               2h
+    ● #1  Download manager                                     just now
+          ● Worker   ○ Reviewer     · Earlier
+    ○ #5  Token rotation                                             1h
+                     ○ Worker
+    ○ #3  Unattended work                                            2h
+                     nobody on it   · Earlier
+
   Waiting 1
-    ◐ #2  USB installer     ○ Reviewer                      the user pins   3m
+    ◐ #2  USB installer                                              3m
+                     ○ Reviewer
+          waits on  the user pins 0.20.29
 ```
 
-The mark says where a task stands: `●` running, `○` open, `◐` waiting, `✓`
-done. An open task is running while a session on it is in a turn, and goes back
-to open when that turn ends; the table follows the cards as the board
-refreshes. A running task's title is bold and green, the only one in the list.
+The first line is the task: a mark of where it stands (`●` running, `○` open,
+`◐` waiting, `✓` done), its number, its title with the row to itself, and when
+it last changed. An open task is running while a session on it is in a turn,
+and goes back to open when that turn ends; the list follows the cards as the
+board refreshes. A running task's title is green, the only one in the list.
 
-**Sessions** is who, apart from the state: under `●` the sessions working on
-the task at this moment, under `○` the ones that have it on their card but are
-not in a turn, and after `·` the ones that wrote progress on it before and are
-on other work now, the latest two by name. Nobody is appointed to a task: the
-names come from the cards and from the task's record. A card left on working
-for over an hour does not count as working: the Agents tab flags it as stuck.
-An open task with no session on it says **nobody**, in yellow. **Waits on** is
-a column of its own, filled for waiting tasks.
+The second line is who, in three columns that sit at the same place in every
+row: under `●` the sessions working on the task at this moment, under `○` the
+ones that have it on their card but are not in a turn, and after `·` the ones
+that wrote progress on it before and are on other work now, the latest three
+by name. Nobody is appointed to a task: the names come from the cards and from
+the task's record. A card left on working for over an hour does not count as
+working: the Agents tab flags it as stuck. An open task with no session on it
+says **nobody on it**, in yellow, in the middle column.
+
+The third line, on a waiting task only, is what it waits on, the whole width.
+A done task is its first line alone.
 
 In a part the tasks a session is on come first, then the newest number. A task
 that starts or stops running keeps its place. A terminal narrower than 70
-columns leaves **Updated** out. Done tasks stay for a week.
+columns leaves the time out. Done tasks stay for a week.
 
 A task's own view adds who opened it and who wrote last.
 

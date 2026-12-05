@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.3] - 2026-12-06
+
+### Changed
+
+- A task on the board's Tasks tab takes up to three lines instead of one table row: its title with the row to itself, its sessions in three columns that sit at the same place in every row (working now, on it, worked on it before), and what a waiting task waits on. One row held all three kinds of session in one cell, so nothing lined up and titles were cut short.
+
+---
+
 ## [0.2.2] - 2026-12-06
 
 ### Added

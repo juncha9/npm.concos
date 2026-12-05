@@ -1278,24 +1278,25 @@ describe("board tasks", () => {
 
         const listed = await board("tasks\nback\n");
         expect(listed).toContain("Tasks 3");
-        expect(listed).toMatch(/● #1\s+Download manager\s+● Worker\s+just now/);
+        expect(listed).toMatch(/● #1\s+Download manager\s+just now\n\s+● Worker\n/);
         // a session that wrote progress on it and went on to other work stays named, after the ones on it now
         const earlier = agent("Earlier");
         store.updateTask({ agentId: earlier }, { taskId: first, progress: "Sketched the queue" });
         update(agent("Reviewer"), { task: first, status: "waiting" });
         const running = await board(`tasks\ntask${first}\nback\nback\n`, undefined, { columns: 120 });
-        expect(running).toMatch(/● #1\s+Download manager\s+● Worker {2}○ Reviewer {2}· Earlier\s+just now/);
+        // a task's lines: the title, then its sessions in three columns
+        expect(running).toMatch(/● #1\s+Download manager\s+just now\n\s+● Worker {3}○ Reviewer {5}· Earlier\n/);
         expect(running).toMatch(/Working now\s+Worker\nOn it, not working\s+Reviewer\nWorked on it before\s+Earlier\nOpened\s+just now · Master/);
         // counts of each state and what the marks of a session mean, above the list
         expect(running).toMatch(/● running 1 {3}○ open 1 {3}◐ waiting 1/);
         expect(running).toContain("Sessions: ● working now   ○ on it, not working   · worked on it before");
-        expect(running).toMatch(/#\s+Task\s+Sessions\s+Waits on\s+Updated/);
-        // a project's tasks in parts: in work, then waiting
-        expect(running).toMatch(/In work 1\n.*● #1[^\n]*\n\n\s*Waiting 1\n.*◐ #2\s+USB installer\s+the user pins/);
-        expect(running).toMatch(/○ #3\s+Unattended work\s+nobody\s+just now/);
+        // a project's tasks in parts: in work, then waiting with what it waits on in a line of its own
+        expect(running).toMatch(/In work 1\n.*● #1[^\n]*\n[^\n]*\n\n\s*Waiting 1\n.*◐ #2\s+USB installer\s+just now\n\s+waits on {2}the user pins 0\.20\.29\n/);
+        // the cell of an open task nobody is on sits in the on-it column, under the other rows' cells
+        expect(running).toMatch(/○ #3\s+Unattended work\s+just now\n {19,}nobody on it\n/);
         expect(running).toMatch(/Status\s+running\nWorking now/);
         update(worker, { status: "waiting" });
-        expect(await board("tasks\nback\n", undefined, { columns: 120 })).toMatch(/○ #1\s+Download manager\s+○ Reviewer, Worker {2}· Earlier\s+just now/);
+        expect(await board("tasks\nback\n", undefined, { columns: 120 })).toMatch(/○ #1\s+Download manager\s+just now\n\s+○ Reviewer, Worker {3}· Earlier\n/);
 
         // Enter at the question keeps the task
         const kept = await board(`tasks\ntask${first}\ndone\n\nback\n`);
