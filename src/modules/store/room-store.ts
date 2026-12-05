@@ -286,13 +286,21 @@ export interface TaskSummary {
     project?: string;
 }
 
+/** Who a task's record names: read from its entries, so nobody is appointed to a task. */
+export interface TaskPeople {
+    /** Who opened it: the writer of its first instruction. */
+    opened_by?: string;
+    /** The sessions that wrote progress on it, the latest writer first; people at the board are left out. */
+    worked?: string[];
+}
+
 /** A task on the board, under the project it belongs to. */
-export interface BoardTask extends TaskSummary {
+export interface BoardTask extends TaskSummary, TaskPeople {
     workspace_path: string | null;
 }
 
 /** A task with its record: everything asked of it, and its newest progress. */
-export interface TaskDetail extends TaskSummary {
+export interface TaskDetail extends TaskSummary, TaskPeople {
     created_at: string;
     references?: string[];
     instructions: TaskEntry[];
@@ -3750,7 +3758,30 @@ export class RoomStore {
             WHERE T.room = :room
             ORDER BY W.display_path, T.status = 'done', T.updated_at DESC, T.id DESC
         `).all({ room: SHARED_ROOM }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
-        return rows.map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), workspace_path: row.display_path }));
+        return rows.map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path }));
+    }
+
+    /** Who opened a task and which sessions wrote progress on it, from its record. */
+    private taskPeople(taskId: number): TaskPeople {
+        const people: TaskPeople = {};
+        const opener = this.prepare(`
+            SELECT agent_name FROM task_entry WHERE task_id = :task_id AND kind = 'instruction' ORDER BY id LIMIT 1
+        `).get({ task_id: taskId }) as { agent_name: string } | undefined;
+        if(opener != null) {
+            people.opened_by = opener.agent_name;
+        }
+        // a person's status change at the board is an entry too, but not work on the task
+        const writers = this.prepare(`
+            SELECT E.agent_name FROM task_entry AS E
+            WHERE E.task_id = :task_id AND E.kind = 'progress'
+                AND NOT EXISTS (SELECT 1 FROM agent AS A WHERE A.is_human = 1 AND A.display_name = E.agent_name)
+            GROUP BY E.agent_name
+            ORDER BY MAX(E.id) DESC
+        `).all({ task_id: taskId }) as { agent_name: string }[];
+        if(writers.length > 0) {
+            people.worked = writers.map((writer) => writer.agent_name);
+        }
+        return people;
     }
 
     /**
@@ -3773,6 +3804,7 @@ export class RoomStore {
         const newest = [...instructions, ...progress].sort((left, right) => right.id - left.id)[0];
         const detail: TaskDetail = {
             ...this.toTaskSummary({ ...task, updated_by: newest?.by ?? null, display_path: display?.display_path ?? null }, agent.workspace_id, nowMs),
+            ...this.taskPeople(task.id),
             created_at: task.created_at,
             instructions: instructions,
             progress: progress,

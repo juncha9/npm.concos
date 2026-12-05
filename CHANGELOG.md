@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.2] - 2026-12-06
+
+### Added
+
+- The board's Tasks tab names the sessions that wrote progress on a task before and are on other work now, after the ones on it, and a task's own view says who opened it. The names come from the task's record: nobody is appointed to a task.
+
+### Changed
+
+- The board's Tasks tab lists a project's tasks in three parts, in work, waiting and done, with the tasks a session is on first. What a task waits on has a column of its own, apart from its sessions, and the State column gave way to the mark at the start of the row. Only the mark of a waiting task is yellow now, not its whole line.
+
+---
+
 ## [0.2.1] - 2026-12-05
 
 ### Added

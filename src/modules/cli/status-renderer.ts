@@ -613,7 +613,9 @@ export function renderTaskDetail(task: TaskDetail, options: StatusRenderOptions 
     if(task.on == null) field(english ? "On it" : "하는 세션", english ? "nobody" : "없음");
     if(task.working != null) field(english ? "Working now" : "실행 중", task.working.join(", "), 32);
     if(resting.length > 0) field(english ? "On it, not working" : "맡았지만 쉬는 중", resting.join(", "));
-    field(english ? "Opened" : "열림", age(task.created_at, nowMs, english));
+    const earlier = (task.worked ?? []).filter((name) => task.on?.includes(name) != true);
+    if(earlier.length > 0) field(english ? "Worked on it before" : "전에 한 세션", earlier.join(", "));
+    field(english ? "Opened" : "열림", `${age(task.created_at, nowMs, english)}${task.opened_by == null ? "" : ` · ${task.opened_by}`}`);
     field(english ? "Updated" : "갱신", `${age(task.updated_at, nowMs, english)}${task.updated_by == null ? "" : ` · ${task.updated_by}`}`);
     for(const reference of task.references ?? []) field(english ? "Reference" : "참조", reference);
     const section = (title: string, entries: TaskDetail["instructions"]): void => {

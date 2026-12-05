@@ -56,6 +56,8 @@ async function board(answers: string, sendMessage: RoomBoardOptions["send"] = as
     const output = new PassThrough();
     let text = "";
     output.on("data", (chunk) => { text += chunk.toString(); });
+    // line mode asks the output for its width: a wider board needs a wider terminal
+    if(options.columns != null) (output as unknown as { columns: number }).columns = options.columns;
     const prompter = new Prompter(input, output);
     try {
         await showRoomBoard(prompter, { language: "en", columns: 80, ...options, send: sendMessage });
@@ -1276,22 +1278,24 @@ describe("board tasks", () => {
 
         const listed = await board("tasks\nback\n");
         expect(listed).toContain("Tasks 3");
-        expect(listed).toMatch(/#1\s+running\s+Download manager\s+● Worker\s+just now/);
+        expect(listed).toMatch(/● #1\s+Download manager\s+● Worker\s+just now/);
+        // a session that wrote progress on it and went on to other work stays named, after the ones on it now
+        const earlier = agent("Earlier");
+        store.updateTask({ agentId: earlier }, { taskId: first, progress: "Sketched the queue" });
         update(agent("Reviewer"), { task: first, status: "waiting" });
-        const running = await board(`tasks\ntask${first}\nback\nback\n`);
-        expect(running).toMatch(/● #1\s+running\s+Download manager\s+● Worker {2}○ Reviewer\s+just now/);
-        expect(running).toMatch(/Working now\s+Worker\nOn it, not working\s+Reviewer/);
-        // a mark per state at the start of the row, and their counts above the list
+        const running = await board(`tasks\ntask${first}\nback\nback\n`, undefined, { columns: 120 });
+        expect(running).toMatch(/● #1\s+Download manager\s+● Worker {2}○ Reviewer {2}· Earlier\s+just now/);
+        expect(running).toMatch(/Working now\s+Worker\nOn it, not working\s+Reviewer\nWorked on it before\s+Earlier\nOpened\s+just now · Master/);
+        // counts of each state and what the marks of a session mean, above the list
         expect(running).toMatch(/● running 1 {3}○ open 1 {3}◐ waiting 1/);
-        expect(running).toMatch(/#\s+State\s+Task\s+Sessions\s+Updated/);
-        expect(running).toMatch(/○ #3\s+open\s+Unattended work\s+nobody\s+just now/);
-        expect(running).toMatch(/◐ #2\s+waiting/);
+        expect(running).toContain("Sessions: ● working now   ○ on it, not working   · worked on it before");
+        expect(running).toMatch(/#\s+Task\s+Sessions\s+Waits on\s+Updated/);
+        // a project's tasks in parts: in work, then waiting
+        expect(running).toMatch(/In work 1\n.*● #1[^\n]*\n\n\s*Waiting 1\n.*◐ #2\s+USB installer\s+the user pins/);
+        expect(running).toMatch(/○ #3\s+Unattended work\s+nobody\s+just now/);
         expect(running).toMatch(/Status\s+running\nWorking now/);
         update(worker, { status: "waiting" });
-        expect(await board("tasks\nback\n")).toMatch(/○ #1\s+open\s+Download manager\s+○ Reviewer, Worker\s+just now/);
-        expect(listed).toMatch(/#2\s+waiting\s+USB installer/);
-        expect(listed).toContain("waits on: the use");
-        expect(listed).toMatch(/Unattended work\s+nobody/);
+        expect(await board("tasks\nback\n", undefined, { columns: 120 })).toMatch(/○ #1\s+Download manager\s+○ Reviewer, Worker {2}· Earlier\s+just now/);
 
         // Enter at the question keeps the task
         const kept = await board(`tasks\ntask${first}\ndone\n\nback\n`);
@@ -1305,7 +1309,9 @@ describe("board tasks", () => {
         expect(database.prepare("SELECT task, task_id FROM agent WHERE id = ?").get(worker)).toEqual({ task: "", task_id: null });
 
         const reopened = await board(`tasks\ntask${first}\nopen\ntask${second}\nopen\nback\n`);
-        expect(reopened).toMatch(/#1\s+done\s+Download manager/);
+        expect(reopened).toMatch(/Done 1\n.*✓ #1\s+Download manager/);
+        // the person's change at the board is on the record, but is not work on the task
+        expect(store.boardTasks().find((task) => task.id == first)).toMatchObject({ opened_by: "Master", worked: ["Earlier"] });
         expect(store.listTasks(master).tasks.map((task) => [task.id, task.status]).sort()).toEqual([[first, "open"], [second, "open"]]);
     });
 });
