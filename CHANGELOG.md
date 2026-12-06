@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.2.4] - 2026-12-07
+
+### Changed
+
+- The server instructions and the task tool tell agents that a task runs as far as their own part, building the work and verifying it themselves, to close it then, and to write what the user may check as its last progress. A task waits only while its next step needs something first, such as a decision or an approval to deploy. They told agents to close a task "when nothing is left for anyone", so finished work stayed waiting on the user's look and one project held 56 waiting tasks.
+
+---
+
 ## [0.2.3] - 2026-12-06
 
 ### Changed

@@ -611,7 +611,7 @@ The `task` tool has four actions.
 | Action | What it does |
 |---|---|
 | `open` | Opens a task in the caller's project with a `title` and an `instruction`: what was asked, in the asker's words. `waiting_on` opens it waiting. |
-| `update` | Adds an `instruction` (a later change to the request) or `progress` to task `id`, or sets its `status`. `waiting` needs `waiting_on`; giving `waiting_on` alone makes the task wait. `done` closes it. |
+| `update` | Adds an `instruction` (a later change to the request) or `progress` to task `id`, or sets its `status`. `waiting` needs `waiting_on`; giving `waiting_on` alone makes the task wait. `done` closes it. A task waits only while its next step needs something first, such as an approval to deploy; work the agents have built and verified, which only has to be looked at by the user, is `done`, with what to check written as its last progress. |
 | `list` | One line per task of the caller's project not done yet. `every_project` lists the whole room's, `include_done` adds done ones. |
 | `read` | One task whole: everything asked of it and its newest five progress entries. `progress_limit` (up to 20) and `before_entry_id` page further back. |
 
