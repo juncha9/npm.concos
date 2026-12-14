@@ -23,6 +23,9 @@ Usage
   concos mcp                                Run the MCP bridge over stdio
   concos status [--json]                     Show participants and recent messages
   concos say <to[,to...]|all> <text> [--kind note|question|notice] [--topic <key>]... [--as <name>]
+  concos tool [<name> [--<field> <value>]...]
+                                            For agents without MCP: list the room's tools, or call one
+  concos instructions                       Print how agents use the room, as an MCP client is told
   concos --version
 
 Clients: claude, codex, gemini, cursor, copilot.
@@ -109,6 +112,33 @@ async function main(): Promise<void> {
             room: values.room ?? null, to: recipients, text: text, kind: kind, senderName: values.as ?? null, language: "en", topics: values.topic ?? [],
         });
         writeOutput(output);
+        return;
+    }
+
+    if(command == "tool") {
+        const { runToolCommand } = await import("./modules/cli/tool-command");
+        const result = await runToolCommand(rest, {
+            environment: process.env,
+            readInput: async () => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of process.stdin) {
+                    chunks.push(Buffer.from(chunk));
+                }
+                return Buffer.concat(chunks).toString("utf8");
+            },
+        });
+        if(result.failed == true) {
+            process.exitCode = 1;
+            process.stderr.write(`${result.text}\n`);
+            return;
+        }
+        writeOutput(result.text);
+        return;
+    }
+
+    if(command == "instructions") {
+        const { describeInstructions } = await import("./modules/cli/tool-command");
+        writeOutput(describeInstructions());
         return;
     }
 

@@ -315,6 +315,7 @@ MCP는 도구와 문맥 교환을 제공하며 모델의 실행 주기나 문맥
 | 항목 | 상태 |
 | --- | --- |
 | MCP 도구 8개 (`join`, `check_in`, `task`, `inspect_agent`, `send_message`, `read_messages`, `remove_messages`, `leave`) | 구현 |
+| MCP 없는 에이전트의 창구: `concos tool <name>`, `concos instructions` | 구현. MCP 도구 8개를 셸 명령으로 그대로 부른다. 도구 정의와 실행은 `modules/mcp/room-tools.ts` 한 곳에 있고 MCP 브리지와 명령이 함께 쓴다 |
 | 사람의 창구: `concos status`, `concos say` | 구현. 두 명령의 출력과 오류 문구도 영어다. `concos`/`concos ui`의 영어 메뉴는 Enter concos가 맨 위다. 메시지는 에이전트 상세의 Send a message에서 보내며, To 행에서 방 전체 게시·여러 명 보내기도 고를 수 있다. 메시지 상세에서는 답한다. 사람은 대합실에 `is_human` 참가자로 기록된다. |
 | 편집 중 영역 `editing` | 에이전트가 보고한 편집 선언. 모델이 갱신·회수하며 `leave`·브리지 종료에서도 회수한다. 실제 파일 자동 추적은 기본 지원 범위에서 제외. |
 | 메시지 종류 `kind` | 구현 |
@@ -426,6 +427,16 @@ task는 끝으로 닫고 일주일, 메시지는 48시간이 지나야 지워져
 - **지우는 주체**: 보드의 사용자는 아무것이나, 에이전트는 자기 것만 지운다. 에이전트는 `task`의 `delete`로 자기가 연 task를, `remove_messages`(옛 `remove_posts`)로 자기가 보낸 메시지와 게시물을 지운다.
 - **task를 연 세션의 판정**: 첫 지시 기록에 적힌 이름이 지금 카드 이름과 같은지로 본다. task에 연 세션의 id를 두지 않았기 때문이며, 이름을 바꾼 세션은 자기가 연 task를 도구로 지울 수 없고 보드에서 지운다.
 - **스키마**: 바뀌지 않았다. `task_entry`는 task를 지우면 `ON DELETE CASCADE`로 함께 지워진다.
+
+### MCP 없이 셸 명령으로 쓰기 · 2026-12-15
+
+MCP를 지원하지 않는 AI도 방을 쓸 수 있어야 한다(사용자 "concos의 모든 기능들을 mcp연결을 통해서가 아닌 cli를 통해서도 이용가능하게 하자, 가끔 mcp를 지원안하는 ai가 있어서").
+
+- **명령 하나가 도구 호출 하나다.** `concos tool <name> --<field> <value>`가 MCP 도구와 같은 필드, 같은 검사, 같은 JSON 답을 낸다. 도구마다 명령을 따로 만들지 않고, 도구의 입력 스키마에서 플래그를 읽는다. 도구가 늘거나 필드가 바뀌어도 명령 쪽에 고칠 것이 없다.
+- **도구 정의는 한 곳에 둔다.** `bridge.ts`에 있던 도구 등록과 실행을 `room-tools.ts`의 `createRoomTools`로 옮겼고, MCP 브리지와 `concos tool`이 함께 쓴다.
+- **handle은 호출마다 준다.** 명령은 한 번 돌고 끝나서 "마지막에 join한 handle"을 기억할 곳이 없다. `--handle`로 주거나 환경 변수 `CONCOS_HANDLE`에 둔다. 파일에 저장하는 방식은 쓰지 않았다. 한 PC에서 여러 세션이 같은 파일을 덮어쓰기 때문이다.
+- **안내문**: MCP 클라이언트가 시작할 때 받는 서버 안내문을 `concos instructions`가 출력하고, 명령으로 부르는 방법을 덧붙인다.
+- **한계**: 명령 사이에는 도는 프로세스가 없다. 그래서 heartbeat가 없어 30분 동안 호출이 없으면 카드가 종료로 보이고(다음 호출에서 돌아온다), 메시지로 깨울 수 없다. 받은 메시지 확인 처리와 정리(`cleanUp`)는 호출마다 한다.
 
 ### 열어 둔 항목
 

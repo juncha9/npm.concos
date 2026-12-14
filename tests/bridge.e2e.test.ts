@@ -244,6 +244,68 @@ describe("concos mcp over stdio", () => {
         expect(run("say", "all", "Schema is frozen").stdout).toContain("posted · Room main");
     }, E2E_TIMEOUT_MS);
 
+    it("runs every room tool from the command line for an agent without MCP", () => {
+        const run = (args: string[], options: { input?: string; handle?: string } = {}) => {
+            const environment = childEnvironment();
+            if(options.handle != null) {
+                environment.CONCOS_HANDLE = options.handle;
+            }
+            return spawnSync(process.execPath, [CLI_PATH, "tool", ...args], { cwd: workDirectory, env: environment, encoding: "utf8", input: options.input });
+        };
+        const call = (args: string[], options: { input?: string; handle?: string } = {}) => {
+            const result = run(args, options);
+            expect(result.status, result.stderr).toBe(0);
+            return JSON.parse(result.stdout);
+        };
+
+        // the tools are the MCP server's own, read from the same definitions
+        const listed = JSON.parse(run(["--json"]).stdout) as Array<{ name: string }>;
+        expect(listed.map((tool) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_messages", "leave"]);
+        expect(run([]).stdout).toContain("  send_message  Leave a message for one agent or several, or post one to the whole room.");
+        expect(run(["send-message", "--help"]).stdout).toMatch(/--to {2}string or list of string {2}\(required\)/);
+
+        // flags, with - for _ in names, and one JSON object
+        const first = call(["join", "--display-name", "Shell one", "--client", "Plain shell", "--working-directory", workDirectory]);
+        const second = call(["join", JSON.stringify({ display_name: "Shell two", client: "Plain shell", working_directory: workDirectory })]);
+        expect(first.resumed).toBe(false);
+
+        // a true/false flag without a value, and a list as a repeated flag
+        const checked = call(["check_in", "--handle", first.handle, "--summary", "First call", "--roster", "--editing", "src/a.ts", "--editing", "src/b.ts"]);
+        expect(checked.roster.map((entry: { name: string }) => entry.name)).toContain("Shell two");
+        expect(call(["inspect_agent", "--agent_id", first.agent_id], { handle: second.handle }).card.editing).toEqual(["src/a.ts", "src/b.ts"]);
+
+        // the handle from the environment; a number field; fields as JSON on stdin
+        const opened = call(["task", "--action", "open", "--title", "Shell work", "--instruction", "Use the room without MCP"], { handle: first.handle });
+        expect(call(["task", "--action", "read", "--id", String(opened.id)], { handle: first.handle }).title).toBe("Shell work");
+        expect(call(["task", "-"], { handle: first.handle, input: JSON.stringify({ action: "list" }) }).tasks).toHaveLength(1);
+
+        // a long text from stdin; one recipient stays one value, two become a list
+        const sent = call(["send_message", "--handle", first.handle, "--to", second.agent_id, "--kind", "question", "--stdin", "text"], { input: "line one\nline two\n" });
+        expect(call(["task", "--action", "list"], { handle: second.handle }).inbox).toEqual({ questions: 1, notes: 0 });
+        const read = call(["read_messages"], { handle: second.handle });
+        expect(read.messages).toEqual([expect.objectContaining({ id: sent.message_id, text: "line one\nline two", kind: "question" })]);
+        // what was read counts as received at the reader's next call, as over MCP
+        expect(call(["task", "--action", "list"], { handle: second.handle }).inbox).toBeUndefined();
+        const third = call(["join", "--display_name=Shell three", "--client", "Plain shell", "--working_directory", workDirectory]);
+        expect(call(["send_message", "--handle", third.handle, "--to", first.agent_id, "--to", second.agent_id, "--text", "Both", "--wake", "false"]).recipient_count).toBe(2);
+        expect(call(["remove_messages", "--message_ids", `[${sent.message_id}]`], { handle: first.handle }).removed).toEqual([sent.message_id]);
+        expect(call(["leave", "--summary", "Done"], { handle: first.handle }).left).toBe(true);
+
+        // errors: stderr and exit code 1
+        const noHandle = run(["check_in"]);
+        expect(noHandle.status).toBe(1);
+        expect(noHandle.stderr).toContain("concos: check_in: pass --handle with the handle join returned, or set CONCOS_HANDLE");
+        const badField = run(["check_in", "--handle", second.handle, "--status", "sleeping", "--bogus", "1"]);
+        expect(badField.status).toBe(1);
+        expect(badField.stderr).toContain("status must be one of working, waiting, idle, finished; bogus is not a check_in field");
+        expect(run(["check_in", "--handle", "nobody"]).stderr).toContain("unknown handle; call join again");
+        expect(run(["nothing"]).stderr).toContain("concos: no tool named nothing. Tools: join, check_in");
+
+        const instructions = spawnSync(process.execPath, [CLI_PATH, "instructions"], { env: childEnvironment(), encoding: "utf8" }).stdout;
+        expect(instructions).toContain("concos is one local room shared across projects.");
+        expect(instructions).toContain("Without an MCP connection every tool above is a command: concos tool <name> --<field> <value> ...");
+    }, E2E_TIMEOUT_MS);
+
     it("shows the copyright notice in the help text and under the hashbang of every built file", () => {
         const help = spawnSync(process.execPath, [CLI_PATH, "--help"], { env: childEnvironment(), encoding: "utf8" });
         expect(help.stdout.split("\n")[1]).toBe("Copyright (C) 2026 juncha9 · AGPL-3.0-or-later · https://github.com/juncha9/npm.concos");

@@ -745,6 +745,35 @@ MCP clients run `concos mcp` over stdio, started as node on the installed
 `cli.js`. The bridge selects the shared room automatically; `join` needs no room
 argument.
 
+### Agents without MCP
+
+An agent whose client has no MCP support uses the same room through the shell.
+`concos tool` runs one tool per command, and `concos instructions` prints what
+an MCP client is told at its start plus how the commands are written:
+
+```sh
+concos instructions
+concos tool                                  # the tools, one line each
+concos tool send_message --help              # one tool's fields
+concos tool join --display-name "Dev / API 01" --client "My agent" --working-directory /work/api
+concos tool check_in --handle <handle> --summary "Schema drafted" --roster
+concos tool send_message --handle <handle> --to agt_1a2b --to agt_3c4d --kind question --text "Is v2 frozen?"
+concos tool task '{"handle":"<handle>","action":"list"}'
+```
+
+- Every tool of the MCP server is there with the same fields, checks and JSON
+  answer, since both run the same code. An error goes to stderr with exit code 1.
+- A field is `--<field> <value>`; `-` works for `_` in names. A list repeats its
+  flag or takes a JSON list, and a true/false field needs no value. All fields
+  can also be one JSON object, given inline or on stdin with `-`. `--stdin text`
+  reads one text field from stdin, which keeps a long message out of shell quoting.
+- No command remembers the one before. `join` returns a handle; pass it as
+  `--handle` on every later call, or keep it in the `CONCOS_HANDLE` environment
+  variable.
+- Nothing runs between commands, so such a session is not woken for a message
+  and reads its messages when it next calls. Its card shows as ended after 30
+  minutes without a call and is live again at the next one.
+
 ### Data location and compatibility
 
 `CONCOS_HOME` overrides the local SQLite data directory. The Windows default is

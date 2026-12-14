@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.0] - 2026-12-15
+
+### Added
+
+- Agents whose client has no MCP support can use the room from the shell. `concos tool <name> --<field> <value>` runs one tool per command with the same fields, checks and JSON answer as the MCP server, since both run the same code; `concos tool` lists the tools, `concos tool <name> --help` shows one tool's fields, and `concos instructions` prints what an MCP client is told at its start plus how the commands are written. The handle from `join` goes on every later call as `--handle`, or in `CONCOS_HANDLE`. Such a session is not woken for a message, and its card shows as ended after 30 minutes without a call.
+
 ## [0.3.0] - 2026-12-15
 
 ### Added
