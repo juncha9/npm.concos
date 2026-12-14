@@ -434,7 +434,7 @@ describe("board message actions", () => {
         expect(store.messageForBoard(id + 1)).toBe(null);
         expect(store.messageSender(id + 1)).toBe(null);
         database.exec("PRAGMA query_only = OFF");
-        store.removePosts(null, [id]);
+        store.removeMessages(null, [id]);
         expect(store.messageForBoard(id)).toBe(null);
         expect(store.messageSender(id)).toBe(null);
     });
@@ -1314,5 +1314,38 @@ describe("board tasks", () => {
         // the person's change at the board is on the record, but is not work on the task
         expect(store.boardTasks().find((task) => task.id == first)).toMatchObject({ opened_by: "Master", worked: ["Earlier"] });
         expect(store.listTasks(master).tasks.map((task) => [task.id, task.status]).sort()).toEqual([[first, "open"], [second, "open"]]);
+
+        // Delete asks once, Enter keeps the task; y deletes it with its record, in any state
+        update(worker, { task: first });
+        const asked = await board(`tasks\ntask${first}\ndelete\n\nback\n`);
+        expect(asked).toMatch(/Delete\s+the task and its whole record, now; cannot be undone/);
+        expect(asked).toMatch(/Delete task #1 with its \d+ record entries\? This cannot be undone\. Worker will be taken off it\./);
+        expect(store.boardTasks().map((task) => task.id).sort()).toEqual([first, second, 3]);
+        expect(await board(`tasks\ntask${first}\ndelete\ny\nback\n`)).toContain("Deleted task #1.");
+        expect(store.boardTasks().map((task) => task.id).sort()).toEqual([second, 3]);
+        expect(database.prepare("SELECT task, task_id FROM agent WHERE id = ?").get(worker)).toEqual({ task: "", task_id: null });
+    });
+
+    it("deletes one message, and every message its recipients have read", async () => {
+        const sender = agent("Sender");
+        const reader = agent("Reader");
+        const unread = send(sender, reader, "Not read yet");
+        const read = send(sender, reader, "Read already");
+        const other = send(sender, reader, "Read as well");
+        store.acknowledge(reader, [read, other]);
+
+        // one message: the question says who never gets it; Enter keeps it
+        const kept = await board(`messages\n#${unread}\ndelete\n\nback\n`);
+        expect(kept).toMatch(/Delete this message\s+not read yet by Reader/);
+        expect(kept).toContain(`Delete message #${unread} from Sender (Codex)? Reader will never get it.`);
+        expect(store.readMessages(reader, { messageIds: null, limit: null }).messages.map((message) => message.id)).toEqual([unread]);
+        expect(await board(`messages\n#${read}\ndelete\ny\nback\n`)).toContain(`Deleted message #${read}.`);
+
+        // the read ones in one go: the unread message stays
+        const cleared = await board("messages\nclear\ny\nback\n");
+        expect(cleared).toMatch(/Delete read messages\s+1 read by every recipient/);
+        expect(cleared).toContain("Delete 1 message every recipient has read? Unread messages and posts stay.");
+        expect(cleared).toContain("Deleted 1 message.");
+        expect(database.prepare("SELECT id FROM message ORDER BY id").all()).toEqual([{ id: unread }]);
     });
 });

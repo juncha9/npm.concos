@@ -2727,18 +2727,19 @@ export class RoomStore {
     }
 
     /**
-     * Takes posts to the room off the board, all or none: a sender's own, or with `senderId` null
-     * any post, for the person at the board. Answers to a removed post stay, without the link, as
-     * when cleanup removed what they answer.
+     * Deletes messages, posts to the room and messages to agents alike, all or none: a sender's
+     * own, or with `senderId` null any message, for the person at the board. A recipient that has
+     * not read a deleted message never gets it. Answers to a deleted message stay, without the
+     * link, as when cleanup removed what they answer.
      *
      * Flow:
-     *  1) Every id must be a post the caller may remove
-     *  2) Unlink answers, then delete receipts, topics and the posts in one transaction
+     *  1) Every id must be a message the caller may delete
+     *  2) Unlink answers, then delete receipts, topics and the messages in one transaction
      */
-    removePosts(senderId: string | null, messageIds: number[]): { removed: number[] } {
+    removeMessages(senderId: string | null, messageIds: number[]): { removed: number[] } {
         const ids = [...new Set(messageIds)];
         if(ids.length == 0) {
-            throw new RoomError("name at least one post to remove");
+            throw new RoomError("name at least one message to remove");
         }
 
         return runInTransaction(this.database, () => {
@@ -2751,12 +2752,11 @@ export class RoomStore {
                 SELECT id FROM message
                 WHERE id IN (SELECT value FROM json_each(:ids))
                     AND room = :room
-                    AND recipient_scope = 'all'
                     AND (:sender_agent_id IS NULL OR sender_agent_id = :sender_agent_id)
             `).all({ ids: JSON.stringify(ids), room: room, sender_agent_id: senderId }) as { id: number }[]).map((row) => row.id);
             const missing = ids.filter((id) => found.includes(id) == false);
             if(missing.length > 0) {
-                const what = senderId == null ? "not posts to all" : "not your posts to all";
+                const what = senderId == null ? "no such messages" : "not messages you sent";
                 throw new RoomError(`${what}: ${missing.join(", ")}; nothing was removed`);
             }
 
@@ -2769,6 +2769,37 @@ export class RoomStore {
             this.prepare(`DELETE FROM message_topic WHERE message_id IN (SELECT value FROM json_each(:ids))`).run({ ids: json });
             this.prepare(`DELETE FROM message WHERE id IN (SELECT value FROM json_each(:ids))`).run({ ids: json });
             return { removed: ids.sort((left, right) => left - right) };
+        });
+    }
+
+    /** Ids of the messages to agents that every recipient has read: what the board deletes in one go. Posts are not among them. */
+    readMessageIds(): number[] {
+        return (this.prepare(`
+            SELECT M.id FROM message AS M
+            WHERE M.room = :room AND M.recipient_scope <> 'all'
+                AND EXISTS (SELECT 1 FROM message_receipt AS R WHERE R.message_id = M.id)
+                AND NOT EXISTS (SELECT 1 FROM message_receipt AS R WHERE R.message_id = M.id AND R.received_at IS NULL)
+            ORDER BY M.id
+        `).all({ room: SHARED_ROOM }) as { id: number }[]).map((row) => row.id);
+    }
+
+    /**
+     * Deletes a task with everything asked of it and its progress, in any state, and takes the
+     * cards on it off it. An agent deletes only a task it opened, known by the name on the first
+     * instruction; `agentId` null is the person at the board, who deletes any.
+     */
+    deleteTask(agentId: string | null, taskId: number): { deleted: number; title: string } {
+        return runInTransaction(this.database, () => {
+            const task = this.requireTask(taskId);
+            if(agentId != null) {
+                const agent = this.requireAgent(agentId);
+                if(this.taskPeople(taskId).opened_by != agent.display_name) {
+                    throw new RoomError(`task #${taskId} was not opened by you: close it with status done, or ask the user to delete it at the board`);
+                }
+            }
+            this.relabelTaskCards(taskId, null, new Date().toISOString());
+            this.prepare(`DELETE FROM task WHERE id = :id`).run({ id: taskId });
+            return { deleted: taskId, title: task.title };
         });
     }
 

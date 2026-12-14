@@ -121,7 +121,7 @@ describe("message search", () => {
     it("does not return removed posts", () => {
         const removed = send(alice, "all", "Obsolete needle", ["webapp_login"]);
         const kept = send(bob, "all", "Current needle", ["webapp_login"]);
-        store.removePosts(alice, [removed]);
+        store.removeMessages(alice, [removed]);
         expect(store.searchMessages({ text: "needle" }).messages.map((message) => message.id)).toEqual([kept]);
         expect(store.searchMessages({ topic: "webapp_login" }).messages.map((message) => message.id)).toEqual([kept]);
     });

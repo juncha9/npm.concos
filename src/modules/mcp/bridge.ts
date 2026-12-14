@@ -294,11 +294,11 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
 
     registerTool({
         name: "task",
-        description: `A project's tasks: work it still owes, kept until done. open: title and instruction (what was asked, in the asker's words). update: add an instruction or progress to id, or set its status; waiting needs waiting_on, done closes it for everyone on it once the agents have built and verified the work, also when the user has yet to look at the result. list: one line each, your project's not done yet. read: one task whole, everything asked and its newest progress. Any agent may write on a task it has the number of.`,
+        description: `A project's tasks: work it still owes, kept until done. open: title and instruction (what was asked, in the asker's words). update: add an instruction or progress to id, or set its status; waiting needs waiting_on, done closes it for everyone on it once the agents have built and verified the work, also when the user has yet to look at the result. list: one line each, your project's not done yet. read: one task whole, everything asked and its newest progress. delete: remove a task you opened with its whole record, for one opened by mistake or twice; finished work is closed with done, not deleted. Any agent may write on a task it has the number of.`,
         inputSchema: inputSchema({
             handle: HANDLE_PROPERTY,
-            action: { type: "string", enum: ["open", "update", "list", "read"] },
-            id: { ...POSITIVE_INTEGER, description: "The task, for update and read." },
+            action: { type: "string", enum: ["open", "update", "list", "read", "delete"] },
+            id: { ...POSITIVE_INTEGER, description: "The task, for update, read and delete." },
             title: { type: "string", maxLength: MAX_TASK_TITLE_LENGTH, description: "A few words naming the work; cards on the task show it." },
             instruction: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "What was asked, in the asker's words. Required to open; with update, a later change to the request, added, never replacing." },
             progress: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "With update: what was done or where it stands. For the task your card is on, check_in checkpoint records this already." },
@@ -312,7 +312,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
         }, ["action"]),
     }, (values) => runTool("task", () => {
         const args = values as {
-            handle?: string; action: "open" | "update" | "list" | "read"; id?: number; title?: string; instruction?: string; progress?: string;
+            handle?: string; action: "open" | "update" | "list" | "read" | "delete"; id?: number; title?: string; instruction?: string; progress?: string;
             status?: TaskStatus; waiting_on?: string; references?: string[]; every_project?: boolean; include_done?: boolean;
             progress_limit?: number; before_entry_id?: number;
         };
@@ -328,6 +328,9 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
         }
         if(args.id == null) {
             throw new RoomError(`${args.action} needs id: the task's number (action list shows them)`);
+        }
+        if(args.action == "delete") {
+            return store.deleteTask(agentId, args.id);
         }
         if(args.action == "read") {
             return store.readTask(agentId, {
@@ -367,7 +370,7 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
 
     registerTool({
         name: "send_message",
-        description: `Leave a message for one agent or several, or post one to the whole room. Success means stored, not read. A post to all is there for reference: nobody receives it or is waited on, the room keeps your newest ${POSTS_PER_AGENT}, edit rewrites one when it changes, and remove_posts takes it down. Send to the agents concerned unless everyone needs it. Messages are deleted within 48 hours: write what an exchange settles into the project's docs and cite the path in references.`,
+        description: `Leave a message for one agent or several, or post one to the whole room. Success means stored, not read. A post to all is there for reference: nobody receives it or is waited on, the room keeps your newest ${POSTS_PER_AGENT}, edit rewrites one when it changes, and remove_messages takes it down. Send to the agents concerned unless everyone needs it. Messages are deleted within 48 hours: write what an exchange settles into the project's docs and cite the path in references.`,
         inputSchema: inputSchema({
             handle: HANDLE_PROPERTY,
             to: {
@@ -446,16 +449,16 @@ export async function runBridge(options: { takeover?: TakeoverInput } = {}): Pro
     }));
 
     registerTool({
-        name: "remove_posts",
-        description: "Take your own posts to all off the room once they no longer apply. To tell agents that something changed, edit the post instead.",
+        name: "remove_messages",
+        description: "Delete messages you sent: a post to all once it no longer applies, or a message to agents sent by mistake. A recipient that has not read it yet never gets it; one that has read it keeps what it read. To tell agents that a post changed, edit it instead.",
         inputSchema: inputSchema({
             handle: HANDLE_PROPERTY,
-            message_ids: { type: "array", items: ANY_INTEGER, minItems: 1, maxItems: MAX_RECEIVED_IDS, description: "Ids of your posts to all; all are removed, or none when one is not yours." },
+            message_ids: { type: "array", items: ANY_INTEGER, minItems: 1, maxItems: MAX_RECEIVED_IDS, description: "Ids of messages you sent; all are removed, or none when one is not yours." },
         }, ["message_ids"]),
-    }, (values) => runTool("remove_posts", () => {
+    }, (values) => runTool("remove_messages", () => {
         const args = values as { handle?: string; message_ids: number[] };
         const agentId = resolveAgentId(args.handle);
-        return store.removePosts(agentId, args.message_ids);
+        return store.removeMessages(agentId, args.message_ids);
     }));
 
     registerTool({

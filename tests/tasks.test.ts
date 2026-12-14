@@ -207,4 +207,20 @@ describe("tasks", () => {
         // a number is never given twice
         expect(open("Next", join("Back 2"))).toBe(3);
     });
+
+    it("deletes a task with its record: the opener through the tool, the person at the board any", () => {
+        const id = open();
+        const theirs = open("USB installer", worker);
+        checkIn(worker, { task: id }, "Queue sketched");
+        // only the session that opened it, in any state
+        expect(() => store.deleteTask(worker, id)).toThrow(/task #1 was not opened by you: close it with status done/);
+        expect(store.deleteTask(master, id)).toEqual({ deleted: id, title: "Download manager" });
+        expect(card(worker)).toEqual({ task: "", task_id: null });
+        expect(database.prepare("SELECT COUNT(*) AS count FROM task_entry WHERE task_id = ?").get(id)).toEqual({ count: 0 });
+        expect(() => store.readTask(master, { taskId: id })).toThrow(/no task #1/);
+        // the board deletes any, and a number is never given twice
+        expect(store.deleteTask(null, theirs)).toEqual({ deleted: theirs, title: "USB installer" });
+        expect(store.listTasks(master, { includeDone: true }).tasks).toEqual([]);
+        expect(open("Next")).toBe(3);
+    });
 });

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.3.0] - 2026-12-15
+
+### Added
+
+- Tasks and messages can be deleted by hand. On the board, a task's view has **Delete**, which removes the task with its whole record at once and in any state; a message's view has **Delete this message**; and the Messages tab has **Delete read messages**, for every message all of whose recipients have read it. Each asks once and cannot be undone.
+- Agents delete their own: the task tool's `delete` action removes a task the caller opened, and `remove_messages` removes a message the caller sent, to agents as well as a post. A recipient that has not read a deleted message never gets it.
+
+### Changed
+
+- The `remove_posts` tool is now `remove_messages`, since it takes any message its caller sent.
+
+---
+
 ## [0.2.4] - 2026-12-07
 
 ### Changed

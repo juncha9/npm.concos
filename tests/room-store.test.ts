@@ -617,19 +617,44 @@ describe("messages", () => {
         const theirs = post(server.agent_id, "server news").message_id;
         const answer = store.sendMessage(server.agent_id, { to: ui.agent_id, kind: "reply", text: "noted", replyTo: first, requestId: null }).message_id;
 
-        expect(() => store.removePosts(ui.agent_id, [first, theirs])).toThrow(/not your posts to all: 3; nothing was removed/);
+        expect(() => store.removeMessages(ui.agent_id, [first, theirs])).toThrow(/not messages you sent: 3; nothing was removed/);
         expect(keptIds()).toEqual([first, second, theirs, answer]);
-        expect(store.removePosts(ui.agent_id, [second, first])).toEqual({ removed: [first, second] });
+        expect(store.removeMessages(ui.agent_id, [second, first])).toEqual({ removed: [first, second] });
         expect(keptIds()).toEqual([theirs, answer]);
         expect(store.readMessages(ui.agent_id, { messageIds: [answer], limit: null }).messages[0].reply_to).toBeUndefined();
         expect(database.prepare("SELECT COUNT(*) AS n FROM message_topic").get()).toMatchObject({ n: 0 });
+    });
+
+    it("lets the sender delete a message to an agent, read or not, and lists the ones every recipient has read", () => {
+        const ui = joinAgent("ui");
+        const server = joinAgent("server");
+        const worker = joinAgent("worker");
+        const send = (text: string, to: string | string[] = server.agent_id) => store.sendMessage(ui.agent_id, { to, kind: "note", text, replyTo: null, requestId: null }).message_id;
+        const mistaken = send("wrong branch name");
+        const read = send("deploy at 15:00");
+        const half = send("review the plan", [server.agent_id, worker.agent_id]);
+        const posted = post(ui.agent_id, "room news").message_id;
+        store.acknowledge(server.agent_id, [read, half]);
+
+        // every recipient has read it: not the unread one, the half-read one or the post
+        expect(store.readMessageIds()).toEqual([read]);
+        store.acknowledge(worker.agent_id, [half]);
+        expect(store.readMessageIds()).toEqual([read, half]);
+
+        // an unread message that is deleted is never delivered
+        expect(() => store.removeMessages(server.agent_id, [mistaken])).toThrow(/not messages you sent: 1; nothing was removed/);
+        expect(store.removeMessages(ui.agent_id, [mistaken])).toEqual({ removed: [mistaken] });
+        expect(store.readMessages(server.agent_id, { messageIds: null, limit: null }).messages).toEqual([]);
+        // the board deletes the read ones in one go
+        expect(store.removeMessages(null, store.readMessageIds())).toEqual({ removed: [read, half] });
+        expect(keptIds()).toEqual([posted]);
     });
 
     it("never hands out a deleted message number again, even past one an older bridge inserted", () => {
         const ui = joinAgent("ui");
         const first = post(ui.agent_id, "first").message_id;
         const second = post(ui.agent_id, "second").message_id;
-        store.removePosts(ui.agent_id, [second]);
+        store.removeMessages(ui.agent_id, [second]);
         expect(post(ui.agent_id, "third").message_id).toBe(second + 1);
         // a bridge older than schema 9 lets SQLite pick the number
         database.prepare(`

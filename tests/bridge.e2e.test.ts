@@ -226,8 +226,8 @@ describe("concos mcp over stdio", () => {
         expect(seen.room.messages).toEqual([expect.objectContaining({ id: posted.message_id, to: "all", kind: "notice", text: "Server is back", edited_at: expect.any(String) })]);
         expect(seen.inbox).toBeUndefined();
 
-        await expect(callTool(second, "remove_posts", { message_ids: [posted.message_id] })).rejects.toThrow(/not your posts to all/);
-        expect(await callTool(first, "remove_posts", { message_ids: [posted.message_id] })).toEqual({ removed: [posted.message_id] });
+        await expect(callTool(second, "remove_messages", { message_ids: [posted.message_id] })).rejects.toThrow(/not messages you sent/);
+        expect(await callTool(first, "remove_messages", { message_ids: [posted.message_id] })).toEqual({ removed: [posted.message_id] });
         await expect(callTool(second, "read_messages", { message_ids: [posted.message_id] })).resolves.toEqual({
             messages: [], unavailable: [{ id: posted.message_id, reason: expect.stringMatching(/^not found: deleted/) }],
         });
@@ -535,7 +535,7 @@ describe("concos mcp over stdio", () => {
 
         const tools = await claude.listTools();
         expect(tools.tools.map((tool) => tool.name).sort()).toEqual(
-            ["check_in", "inspect_agent", "join", "leave", "read_messages", "remove_posts", "send_message", "task"]
+            ["check_in", "inspect_agent", "join", "leave", "read_messages", "remove_messages", "send_message", "task"]
         );
         expect(claude.getInstructions()).toContain("check_in");
 
@@ -685,7 +685,7 @@ describe("concos mcp over stdio", () => {
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }));
         const tools = (await answerTo(2)).result.tools;
-        expect(tools.map((tool: any) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_posts", "leave"]);
+        expect(tools.map((tool: any) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_messages", "leave"]);
         expect(tools.every((tool: any) => tool.inputSchema.type == "object" && tool.execution.taskSupport == "forbidden")).toBe(true);
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list", params: {} }));

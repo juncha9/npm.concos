@@ -52,7 +52,7 @@ type BoardTab = ActivityTab | "tab:tasks";
 const TASK_DETAIL_PROGRESS = 10;
 
 /** Object rows carry a prefix so an agent id or a message id can never collide with an action value. */
-type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | `task:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "search:messages" | "retire:flagged" | "wake:all" | "back";
+type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | `task:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "clear:read" | "search:messages" | "retire:flagged" | "wake:all" | "back";
 
 type Poster = ReturnType<RoomStore["livePosters"]>[number];
 
@@ -731,6 +731,15 @@ function buildView(
                 key: "tidy",
                 label: english ? "Ask senders to tidy notices" : "공지 정리 요청",
                 hint: english ? `${posters.length} agent${posters.length == 1 ? "" : "s"}` : `에이전트 ${posters.length}명`,
+            });
+        }
+        const readCount = store.readMessageIds().length;
+        if(readCount > 0) {
+            items.push({
+                value: "clear:read",
+                key: "clear",
+                label: english ? "Delete read messages" : "읽힌 메시지 삭제",
+                hint: english ? `${readCount} read by every recipient` : `받는 쪽이 모두 읽은 ${readCount}개`,
             });
         }
         items.push({ value: "back", label: english ? "Back" : "뒤로" }, { separator: true });
@@ -1486,6 +1495,14 @@ async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOv
     if(message.posted) {
         items.push({ value: "remove", label: english ? "Remove this post" : "이 공지 내리기", hint: english ? "for everyone" : "모두에게서" });
     }
+    else {
+        // a recipient that has not read it yet never gets it
+        const unread = message.waiting_on.length > 0;
+        items.push({
+            value: "remove", key: "delete", label: english ? "Delete this message" : "이 메시지 삭제",
+            hint: unread ? (english ? `not read yet by ${message.waiting_on.join(", ")}` : `${message.waiting_on.join(", ")}이(가) 아직 안 읽음`) : (english ? "cannot be undone" : "되돌릴 수 없음"),
+        });
+    }
     const action = await selectInPlace(prompter, `#${message.id}`, items, {
         cancelValue: "back", preface: renderMessageDetail(message, options).split("\n"),
     });
@@ -1503,10 +1520,16 @@ async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOv
     }
     if(action == "remove") {
         const sender = participantName(message.from_name, message.from_client, message.from_human);
-        const question = english ? `Remove post #${message.id} by ${sender}?` : `${sender}의 공지 #${message.id}를 내릴까요?`;
+        let question = english ? `Remove post #${message.id} by ${sender}?` : `${sender}의 공지 #${message.id}를 내릴까요?`;
+        let done = english ? `Removed post #${message.id}.` : `공지 #${message.id}를 내렸습니다.`;
+        if(message.posted == false) {
+            const unread = message.waiting_on.length == 0 ? "" : (english ? ` ${message.waiting_on.join(", ")} will never get it.` : ` ${message.waiting_on.join(", ")}은(는) 이 메시지를 받지 못합니다.`);
+            question = english ? `Delete message #${message.id} from ${sender}?${unread}` : `${sender}의 메시지 #${message.id}를 삭제할까요?${unread}`;
+            done = english ? `Deleted message #${message.id}.` : `메시지 #${message.id}를 삭제했습니다.`;
+        }
         if(await confirmInPlace(prompter, question) == true) {
-            store.removePosts(null, [message.id]);
-            await reportInPlace(prompter, english ? `Removed post #${message.id}.` : `공지 #${message.id}를 내렸습니다.`);
+            store.removeMessages(null, [message.id]);
+            await reportInPlace(prompter, done);
         }
     }
 }
@@ -1526,7 +1549,7 @@ async function showTask(prompter: Prompter, store: RoomStore, taskId: number, op
         if(error instanceof RoomError) return;
         throw error;
     }
-    const items: SelectItem<"back" | "done" | "open">[] = [{ value: "back", label: english ? "Back" : "뒤로" }];
+    const items: SelectItem<"back" | "done" | "open" | "delete">[] = [{ value: "back", label: english ? "Back" : "뒤로" }];
     if(task.status == "done") {
         items.push({ value: "open", key: "open", label: english ? "Open again" : "다시 열기", hint: english ? "back in work" : "다시 진행" });
     }
@@ -1536,10 +1559,23 @@ async function showTask(prompter: Prompter, store: RoomStore, taskId: number, op
         }
         items.push({ value: "done", key: "done", label: english ? "Mark done" : "끝으로 표시", hint: english ? "kept a week, then removed" : "일주일 뒤 삭제" });
     }
+    items.push({ value: "delete", key: "delete", label: english ? "Delete" : "삭제", hint: english ? "the task and its whole record, now; cannot be undone" : "task와 기록 전부를 지금 삭제, 되돌릴 수 없음" });
     const action = await selectInPlace(prompter, `#${task.id}`, items, {
         cancelValue: "back", preface: renderTaskDetail(task, options).split("\n"),
     });
     if(action == "back") {
+        return;
+    }
+    if(action == "delete") {
+        const on = task.on == null ? "" : (english ? ` ${task.on.join(", ")} will be taken off it.` : ` ${task.on.join(", ")}의 카드에서 내려갑니다.`);
+        const entries = task.instructions.length + task.progress.length + (task.earlier_progress ?? 0);
+        const question = english
+            ? `Delete task #${task.id} with its ${entries} record entr${entries == 1 ? "y" : "ies"}? This cannot be undone.${on}`
+            : `task #${task.id}와 기록 ${entries}개를 삭제할까요? 되돌릴 수 없습니다.${on}`;
+        if(await confirmInPlace(prompter, question) == true) {
+            store.deleteTask(null, task.id);
+            await reportInPlace(prompter, english ? `Deleted task #${task.id}.` : `task #${task.id}를 삭제했습니다.`);
+        }
         return;
     }
     if(action == "done") {
@@ -1643,6 +1679,20 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             if(picked == "tidy:posts") {
                 selected[tab] = picked;
                 await askToTidyPosts(prompter, store, view.posters, english);
+                view = loadView();
+                continue;
+            }
+            if(picked == "clear:read") {
+                selected[tab] = picked;
+                // counted again at the question: messages are read and expire while the board is open
+                const ids = store.readMessageIds();
+                const question = english
+                    ? `Delete ${ids.length} message${ids.length == 1 ? "" : "s"} every recipient has read? Unread messages and posts stay.`
+                    : `받는 쪽이 모두 읽은 메시지 ${ids.length}개를 삭제할까요? 안 읽힌 메시지와 공지는 남습니다.`;
+                if(ids.length > 0 && await confirmInPlace(prompter, question) == true) {
+                    store.removeMessages(null, ids);
+                    await reportInPlace(prompter, english ? `Deleted ${ids.length} message${ids.length == 1 ? "" : "s"}.` : `메시지 ${ids.length}개를 삭제했습니다.`);
+                }
                 view = loadView();
                 continue;
             }
