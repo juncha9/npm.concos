@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.4.1] - 2026-12-15
+
+### Changed
+
+- The README leads to the commands for agents without MCP from its introduction, its contents list and the supported clients table, and says to give such an agent the output of `concos instructions`.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added
