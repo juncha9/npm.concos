@@ -22,8 +22,8 @@ function invoke(kind: string, host: string, payload: unknown) {
 }
 
 describe("hook CLI", () => {
-    it.each(["claude", "codex", "gemini", "cursor", "copilot"])("runs %s lifecycle payloads in separate processes", (host) => {
-        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", cwd: directory };
+    it.each(["claude", "codex", "antigravity", "cursor", "copilot"])("runs %s lifecycle payloads in separate processes", (host) => {
+        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", conversationId: "s", cwd: directory };
         const started = invoke("session-start", host, payload);
         const prompted = invoke("prompt", host, payload);
         // Claude Code starts sessions no prompt ever reaches: its card waits for the first prompt
@@ -119,24 +119,30 @@ describe("hook CLI", () => {
         expect(parseToml(before).mcp_servers).toEqual({ concos: { command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"], env: { CONCOS_HOME: environment.CONCOS_HOME } } });
     });
 
-    it.each(["claude", "codex"])("continues a %s turn once with the questions sent to it, and points at the one it could not carry on the next prompt", (host) => {
-        const payload = { session_id: "s", cwd: directory };
+    it.each(["claude", "codex", "antigravity"])("continues a %s turn once with the questions sent to it, and points at the one it could not carry on the next prompt", (host) => {
+        const payload = { session_id: "s", conversationId: "s", cwd: directory };
         const agentId = /agent_id=(agt_\w+);/.exec(JSON.stringify(invoke(host == "claude" ? "prompt" : "session-start", host, payload)))?.[1] ?? "";
         execFileSync(process.execPath, [CLI, "say", agentId, "Which port?", "--kind", "question", "--as", "Reviewer"], { env: environment, stdio: "pipe" });
         // three of the longest messages: the third would take the text past what a hook may hand over
         for(const letter of ["x", "y", "z"]) {
             execFileSync(process.execPath, [CLI, "say", agentId, letter.repeat(4000), "--kind", "question", "--as", "Reviewer"], { env: environment, stdio: "pipe" });
         }
-        const first = invoke("turn-end", host, { ...payload, stop_hook_active: false });
-        expect(first.decision).toBe("block");
+        const first = invoke("turn-end", host, host == "antigravity"
+            ? { ...payload, continuationActive: false, terminationReason: "NO_TOOL_CALL" }
+            : { ...payload, stop_hook_active: false });
+        expect(first.decision).toBe(host == "antigravity" ? "continue" : "block");
         expect(first.reason).toMatch(/^concos: unread for you — question #(\d+) from Reviewer; question #\d+ from Reviewer; question #\d+ from Reviewer; 1 more\.\n\n#\1 question from Reviewer:\nWhich port\?\n\n/);
         expect(first.reason.match(/ question from Reviewer:\n/g)).toHaveLength(3);
         expect(first.reason).not.toContain("zzz");
         expect(first.reason).toMatch(/The texts above count as read\. Read the rest with read_messages\. Answer questions with kind reply if they need one, then finish\.$/);
-        expect(invoke("turn-end", host, { ...payload, stop_hook_active: true })).toEqual({});
-        expect(invoke("turn-end", host, { ...payload, stop_hook_active: false })).toEqual({});
+        expect(invoke("turn-end", host, host == "antigravity"
+            ? { ...payload, continuationActive: true, terminationReason: "NO_TOOL_CALL" }
+            : { ...payload, stop_hook_active: true })).toEqual({});
+        expect(invoke("turn-end", host, host == "antigravity"
+            ? { ...payload, continuationActive: false, terminationReason: "NO_TOOL_CALL" }
+            : { ...payload, stop_hook_active: false })).toEqual({});
         // the carried one was received when the continued turn ended; the long one is still pointed at
-        const prompt = JSON.stringify(invoke("prompt", host, payload));
+        const prompt = JSON.stringify(invoke("prompt", host, host == "antigravity" ? { ...payload, invocationNum: 0 } : payload));
         expect(prompt).toMatch(/unread for you — question #\d+ from Reviewer\. Read them with read_messages/);
     });
 
@@ -266,6 +272,28 @@ describe("hook CLI", () => {
         // the detached watch reads the same database and stops the same way
         await new Promise((resolve) => setTimeout(resolve, 3500));
     }, 30000);
+
+    it("registers Antigravity CLI MCP and named hooks, then turns hooks off and unregisters cleanly", () => {
+        const home = path.join(directory, "user");
+        const agyEnvironment = { ...environment, HOME: home, USERPROFILE: home };
+        const mcpFile = path.join(home, ".gemini", "config", "mcp_config.json");
+        const hooksFile = path.join(home, ".gemini", "config", "hooks.json");
+        // Antigravity creates a 0-byte mcp_config.json on first migration
+        fs.mkdirSync(path.dirname(mcpFile), { recursive: true });
+        fs.writeFileSync(mcpFile, "");
+        const setup = (...args: string[]) => spawnSync(process.execPath, [CLI, "setup", "--host", "antigravity", ...args], { cwd: directory, env: agyEnvironment, encoding: "utf8" });
+        expect(setup("--hooks", "on", "--apply").stdout).toContain("Registered MCP and turned hooks on.");
+        expect(JSON.parse(fs.readFileSync(mcpFile, "utf8")).mcpServers.concos).toEqual({ command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"] });
+        const hooks = JSON.parse(fs.readFileSync(hooksFile, "utf8"));
+        expect(hooks.concos.SessionStart).toEqual([{ type: "command", command: "concos hook session-start --host antigravity", timeout: 10 }]);
+        expect(hooks.concos.PreInvocation).toEqual([{ type: "command", command: "concos hook prompt --host antigravity", timeout: 10 }]);
+        expect(hooks.concos.PostToolUse[0].hooks).toEqual([{ type: "command", command: "concos hook file-edited --host antigravity", timeout: 10 }]);
+        expect(hooks.concos.Stop).toEqual([{ type: "command", command: "concos hook turn-end --host antigravity", timeout: 10 }]);
+        expect(setup("--hooks", "off", "--apply").stdout).toContain("Turned hooks off.");
+        expect(JSON.parse(fs.readFileSync(hooksFile, "utf8"))).toEqual({});
+        expect(setup("--remove", "--apply").stdout).toContain("Removed concos from this client.");
+        expect(JSON.parse(fs.readFileSync(mcpFile, "utf8")).mcpServers).toEqual({});
+    });
 
     it("rejects project-scoped registration before creating settings", () => {
         const result = spawnSync(process.execPath, [CLI, "setup", "--host", "codex", "--scope", "project", "--apply"], {

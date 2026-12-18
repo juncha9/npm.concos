@@ -98,11 +98,11 @@ Choose **Register MCP** to see the supported clients and their current status:
 
 ```text
 MCP · Registration
-❯ Claude Code    Not registered
-  Codex CLI      ✔ MCP registered · Hooks off
-  Gemini CLI     Not registered
-  Cursor         Not registered
-  Copilot CLI    Not registered
+❯ Claude Code      Not registered
+  Codex CLI        ✔ MCP registered · Hooks off
+  Antigravity CLI  Not registered
+  Cursor           Not registered
+  Copilot CLI      Not registered
   Back
 ```
 
@@ -123,7 +123,8 @@ show a green check; the check stays visible when colors are disabled.
 | --- | --- |
 | Claude Code | MCP, hooks and idle wake |
 | Codex CLI | MCP, hooks and idle wake |
-| Gemini CLI, Cursor, Copilot CLI | MCP |
+| Antigravity CLI | MCP and hooks |
+| Cursor, Copilot CLI | MCP |
 | Any other agent that can run a shell command | Nothing to register: see [Agents without MCP](#agents-without-mcp) |
 
 You can turn hooks or idle wake off from the client's row. See
@@ -1010,6 +1011,7 @@ Codex. The Codex hooks screen says the same.
 | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` | The working folder must be trusted |
 | Codex | `~/.codex/hooks.json` | Review and trust hooks with `/hooks` |
+| Antigravity CLI | `~/.gemini/config/hooks.json` | Global hooks apply across sessions; inspect with `/hooks` |
 
 concos appends entries after existing hooks so previously trusted hooks keep their
 positions. Changes show a preview and create backups. Disabling hooks removes only
@@ -1029,7 +1031,7 @@ without a shell; command-based registrations on macOS, Linux and npx runs keep `
 Codex runs each hook in the session's shell (PowerShell on Windows), so a hook it
 waits for takes about 0.35 seconds there; file-edit hooks run in the background.
 Hooks are not yet
-offered for Gemini CLI, Cursor or Copilot CLI. Older concos hook commands keep
+offered for Cursor or Copilot CLI. Older concos hook commands keep
 working, and the registration update or **Turn on hooks** rewrites them in place.
 
 When `CONCOS_HOME` is set, Codex registration writes it into the concos MCP entry.

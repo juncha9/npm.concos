@@ -4,16 +4,16 @@ import { RoomError } from "../store/room-error";
 export const MCP_CLIENTS = [
     { id: "claude", label: "Claude Code", userMcp: ".claude.json", mcpFormat: "json" },
     { id: "codex", label: "Codex CLI", userMcp: ".codex/config.toml", mcpFormat: "toml" },
-    { id: "gemini", label: "Gemini CLI", userMcp: ".gemini/settings.json", mcpFormat: "json" },
+    { id: "antigravity", label: "Antigravity CLI", userMcp: ".gemini/config/mcp_config.json", mcpFormat: "json" },
     { id: "cursor", label: "Cursor", userMcp: ".cursor/mcp.json", mcpFormat: "json" },
     { id: "copilot", label: "Copilot CLI", userMcp: ".copilot/mcp-config.json", mcpFormat: "json" },
 ] as const;
 
 /**
- * Clients whose hooks were checked in real sessions (docs/hooks-design.md, phase 0). The other
- * clients keep their hook adapters for earlier registrations and open after their own check.
+ * Clients whose hooks are exposed in registration and setup (Claude Code, Codex CLI,
+ * Antigravity CLI). The other clients keep their hook adapters for earlier registrations.
  */
-export const HOOK_CLIENTS = ["claude", "codex"] as const;
+export const HOOK_CLIENTS = ["claude", "codex", "antigravity"] as const;
 
 export function getMcpClient(id: string) {
     const client = MCP_CLIENTS.find((entry) => entry.id == id);

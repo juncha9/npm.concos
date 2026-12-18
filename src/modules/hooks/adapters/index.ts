@@ -2,11 +2,11 @@ import { RoomError } from "../../store/room-error";
 import type { HostAdapter } from "../types";
 import { claude } from "./claude";
 import { codex } from "./codex";
-import { gemini } from "./gemini";
+import { antigravity } from "./antigravity";
 import { cursor } from "./cursor";
 import { copilot } from "./copilot";
 
-export const HOST_ADAPTERS = [claude, codex, gemini, cursor, copilot];
+export const HOST_ADAPTERS = [claude, codex, antigravity, cursor, copilot];
 
 export function getHostAdapter(host: string | undefined) {
     const adapter = HOST_ADAPTERS.find((item) => item.id == host);

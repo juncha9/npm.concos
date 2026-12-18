@@ -19,16 +19,26 @@ export function normalizeEvent(host: string, kind: HookEventKind, raw: unknown, 
     const payload = object(raw);
     // Parent-scoped session ids cannot safely identify a subagent as the parent.
     if(payload.agent_id || payload.agentId || payload.subagent_id) return null;
-    const sessionId = requiredText(host == "copilot" ? payload.sessionId : host == "cursor"
-        ? payload.conversation_id ?? payload.session_id : payload.session_id, "session id", 500);
-    const roots = payload.workspace_roots;
-    const directory = payload.cwd ?? (host == "cursor" && Array.isArray(roots) && roots.length == 1 ? roots[0] : undefined);
+    let rawSessionId: unknown = payload.session_id;
+    if(host == "copilot") {
+        rawSessionId = payload.sessionId;
+    }
+    else if(host == "cursor") {
+        rawSessionId = payload.conversation_id ?? payload.session_id;
+    }
+    else if(host == "antigravity") {
+        rawSessionId = payload.conversationId;
+    }
+    const sessionId = requiredText(rawSessionId, "session id", 500);
+    const roots = host == "antigravity" ? payload.workspacePaths : payload.workspace_roots;
+    const directory = payload.cwd ?? ((host == "cursor" || host == "antigravity") && Array.isArray(roots) && roots.length == 1 ? roots[0] : undefined);
     const cwd = requiredText(directory, "cwd (a single explicit workspace is required)", MAX_PATH_LENGTH);
     if(!path.isAbsolute(cwd)) throw new RoomError("hook cwd must be absolute");
     const event: HookEvent = { host, kind, sessionId, cwd, files: files.map((file) => requiredText(file, "file path", MAX_PATH_LENGTH)) };
     // only read, and only where the client says its record is
-    if(typeof payload.transcript_path == "string" && path.isAbsolute(payload.transcript_path)) {
-        event.transcriptPath = payload.transcript_path;
+    const transcriptPath = host == "antigravity" ? payload.transcriptPath : payload.transcript_path;
+    if(typeof transcriptPath == "string" && path.isAbsolute(transcriptPath)) {
+        event.transcriptPath = transcriptPath;
     }
     return event;
 }

@@ -70,10 +70,10 @@ describe("registration menu", () => {
     });
 
     it("registers on Enter at the question, since yes is its default", async () => {
-        const output = await menu("setup\ngemini\n\nback\nquit\n");
+        const output = await menu("setup\ncursor\n\nback\nquit\n");
         expect(output).toContain("Register these settings? (Y/n)");
-        expect(output).toContain("MCP registered for Gemini CLI.");
-        expect(inspectSetup({ host: "gemini", home: path.join(directory, "user") }).registered).toBe(true);
+        expect(output).toContain("MCP registered for Cursor.");
+        expect(inspectSetup({ host: "cursor", home: path.join(directory, "user") }).registered).toBe(true);
     });
 
     it.each([
@@ -153,7 +153,7 @@ describe("registration menu", () => {
         const output = await menu("back\nquit\n", { startWithSetup: true });
         expect(output).toContain("User-wide registration");
         expect(output).toContain("One shared waiting room");
-        for(const label of ["Claude Code", "Codex CLI", "Gemini CLI", "Cursor", "Copilot CLI"]) expect(output).toContain(label);
+        for(const label of ["Claude Code", "Codex CLI", "Antigravity CLI", "Cursor", "Copilot CLI"]) expect(output).toContain(label);
         expect(output).toContain("Not registered");
         expect(output).not.toContain("Preview & register");
         expect(output).not.toContain("hooks");
@@ -164,9 +164,10 @@ describe("registration menu", () => {
 
     it("writes user settings to the chosen home and leaves project settings alone", async () => {
         const home = path.join(directory, "home");
-        const output = await menu("gemini\ny\nback\nquit\n", { home, host: "gemini", startWithSetup: true });
-        expect(output).toContain("MCP registered for Gemini CLI.");
-        expect(inspectSetup({ host: "gemini", scope: "user", directory, home }).room).toBe("main");
+        const output = await menu("antigravity\ny\nback\nquit\n", { home, host: "antigravity", startWithSetup: true });
+        expect(output).toContain("MCP and hooks registered for Antigravity CLI.");
+        expect(inspectSetup({ host: "antigravity", scope: "user", directory, home }).room).toBe("main");
+        expect(inspectHooks({ host: "antigravity", home }).state).toBe("on");
         expect(fs.existsSync(path.join(directory, ".gemini"))).toBe(false);
     });
 
@@ -991,26 +992,31 @@ describe("hooks on the registration screen", () => {
 
     it("writes nothing when the hook preview is declined, and offers no hooks for other clients", async () => {
         applySetup(planSetup({ host: "codex", home: home() }));
-        applySetup(planSetup({ host: "gemini", home: home() }));
+        applySetup(planSetup({ host: "cursor", home: home() }));
         const declined = await menu("codex\non\n\nback\nquit\n", { host: "codex", startWithSetup: true });
         expect(declined).toContain("open /hooks in Codex");
         expect(fs.existsSync(path.join(home(), ".codex", "hooks.json"))).toBe(false);
-        const gemini = await menu("gemini\nback\nquit\n", { host: "gemini", startWithSetup: true });
-        expect(gemini).toContain("already has the same registration");
-        expect(gemini).not.toContain("Gemini CLI · Hooks");
+        const cursor = await menu("cursor\nback\nquit\n", { host: "cursor", startWithSetup: true });
+        expect(cursor).toContain("already has the same registration");
+        expect(cursor).not.toContain("Cursor · Hooks");
     });
 
     it("unregisters a client from its row, taking out only the concos entry and hooks", async () => {
         const claude = { host: "claude", home: home() };
+        const antigravity = { host: "antigravity", home: home() };
         applySetup(planRegistration(claude, { wake: true }));
-        applySetup(planSetup({ host: "gemini", home: home() }));
-        const output = await menu("claude\nremove\ny\ngemini\nremove\ny\nback\nquit\n", { host: "claude", startWithSetup: true });
+        applySetup(planRegistration(antigravity, { wake: false }));
+        applySetup(planSetup({ host: "cursor", home: home() }));
+        const output = await menu("claude\nremove\ny\nantigravity\nremove\ny\ncursor\nremove\ny\nback\nquit\n", { host: "claude", startWithSetup: true });
         expect(output.indexOf("Changes to ")).toBeLessThan(output.indexOf("Remove concos from this client?"));
         expect(output).toContain("concos removed from Claude Code.");
-        expect(output).toContain("concos removed from Gemini CLI.");
+        expect(output).toContain("concos removed from Antigravity CLI.");
+        expect(output).toContain("concos removed from Cursor.");
         expect(inspectSetup(claude).registered).toBe(false);
         expect(inspectHooks(claude).state).toBe("off");
-        expect(inspectSetup({ host: "gemini", home: home() }).registered).toBe(false);
+        expect(inspectSetup(antigravity).registered).toBe(false);
+        expect(inspectHooks(antigravity).state).toBe("off");
+        expect(inspectSetup({ host: "cursor", home: home() }).registered).toBe(false);
     });
 
     it("offers to update a registration an earlier concos wrote, from the row that says so", async () => {

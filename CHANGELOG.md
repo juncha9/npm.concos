@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [0.5.0] - 2026-12-18
+
+### Added
+
+- Antigravity CLI (`antigravity`) MCP and lifecycle hook support: registers `mcpServers.concos` in `~/.gemini/config/mcp_config.json` (including empty 0-byte files created on migration) and the named `concos` hook group in `~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation` gated to invocation 0, `PostToolUse` with a token-based edit-tool matcher and pattern-based file path extraction, and `Stop` with `decision: "continue"` reminders and `transcript.jsonl` token-size tracking).
+
+### Changed
+
+- Replaced `Gemini CLI` (`gemini`) with `Antigravity CLI` (`antigravity`) in the supported clients list, hook adapters, setup CLI help, and README.
+
+---
+
 ## [0.4.1] - 2026-12-15
 
 ### Changed

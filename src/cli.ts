@@ -3,6 +3,7 @@ import { MESSAGE_KINDS } from "./_defs";
 import type { MessageKind } from "./_defs";
 import { $logger } from "./_libs/logger";
 import { CONCOS_VERSION } from "./_libs/version";
+import { HOOK_CLIENTS, MCP_CLIENTS } from "./modules/cli/clients";
 import { RoomError } from "./modules/store/room-error";
 
 const HELP_TEXT = `concos ${CONCOS_VERSION} — Agent waiting room
@@ -14,7 +15,7 @@ Usage
   concos config [--host <client>]            Open the supported MCP clients list
   concos setup                              Open the same registration form
   concos setup --host <client> [--apply]     Preview user settings; --apply writes them
-  concos setup --host claude|codex --hooks on|off [--apply]
+  concos setup --host ${HOOK_CLIENTS.join("|")} --hooks on|off [--apply]
                                             Hooks: status, edited files, message reminders
   concos setup --host claude|codex --wake on|off [--apply]
                                             Wake a waiting session for a message addressed to it
@@ -28,7 +29,7 @@ Usage
   concos instructions                       Print how agents use the room, as an MCP client is told
   concos --version
 
-Clients: claude, codex, gemini, cursor, copilot.
+Clients: ${MCP_CLIENTS.map((client) => client.id).join(", ")}.
 One shared waiting room for this user on this computer.
 Recipients: agent_id or display name. CONCOS_HOME overrides the local data directory.`;
 

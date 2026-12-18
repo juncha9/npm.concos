@@ -165,8 +165,8 @@ describe("user-wide setup", () => {
         expect(tomlText.replace(/\r\n/g, "")).not.toContain("\n");
         expect(parseToml(tomlText).mcp_servers).toMatchObject({ other: { command: "other" }, concos: { command: "concos" } });
 
-        for(const [host, file, indent] of [["gemini", ".gemini/settings.json", "\t"], ["cursor", ".cursor/mcp.json", "    "]] as const) {
-            fs.mkdirSync(path.join(directory, path.dirname(file)));
+        for(const [host, file, indent] of [["antigravity", ".gemini/config/mcp_config.json", "\t"], ["cursor", ".cursor/mcp.json", "    "]] as const) {
+            fs.mkdirSync(path.join(directory, path.dirname(file)), { recursive: true });
             fs.writeFileSync(path.join(directory, file), `{\n${indent}"mcpServers": {\n${indent}${indent}"other": { "command": "other" }\n${indent}}\n}\n`);
             applySetup(planSetup({ host, home: directory }));
             const text = fs.readFileSync(path.join(directory, file), "utf8");
@@ -195,8 +195,8 @@ describe("user-wide setup", () => {
         fs.writeFileSync(path.join(directory, ".claude.json"), '{"mcpServers":{"concos":{"command":"something-else"}}}');
         expect(() => planSetup({ host: "claude", home: directory })).toThrow(/already exists/);
         expect(fs.existsSync(path.join(directory, ".claude"))).toBe(false);
-        const changes = planSetup({ host: "gemini", home: directory });
-        fs.mkdirSync(path.dirname(changes[0].path));
+        const changes = planSetup({ host: "antigravity", home: directory });
+        fs.mkdirSync(path.dirname(changes[0].path), { recursive: true });
         fs.writeFileSync(changes[0].path, '{"newSetting":true}');
         expect(() => applySetup(changes)).toThrow(/changed since preview/);
         expect(fs.readFileSync(changes[0].path, "utf8")).toBe('{"newSetting":true}');
@@ -335,13 +335,14 @@ describe("user-wide setup", () => {
         expect(fs.readFileSync(hookFile, "utf8")).toBe("{broken hook configuration");
     });
 
-    it("preserves existing Gemini hooks when MCP uses the same settings file", () => {
-        const file = path.join(directory, ".gemini", "settings.json");
-        fs.mkdirSync(path.dirname(file));
-        const hooks = { AfterAgent: [{ hooks: [{ type: "command", command: "keep-existing-hook" }] }] };
-        fs.writeFileSync(file, JSON.stringify({ hooks, otherSetting: true }));
-        applySetup(planSetup({ host: "gemini", home: directory }));
-        expect(JSON.parse(fs.readFileSync(file, "utf8"))).toMatchObject({ hooks, otherSetting: true, mcpServers: { concos: { command: "concos", args: ["mcp"] } } });
+    it("handles a 0-byte empty Antigravity mcp_config.json created on migration", () => {
+        const file = path.join(directory, ".gemini", "config", "mcp_config.json");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "");
+        expect(inspectSettings({ host: "antigravity", home: directory })).toEqual([]);
+        expect(inspectSetup({ host: "antigravity", home: directory })).toEqual({ registered: false, room: null });
+        applySetup(planSetup({ host: "antigravity", home: directory }));
+        expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual({ mcpServers: { concos: { command: "concos", args: ["mcp"] } } });
     });
 
     it("names a moved data folder in the Codex MCP entry, since Codex does not pass CONCOS_HOME to MCP servers", () => {
@@ -358,11 +359,41 @@ describe("user-wide setup", () => {
 describe("hooks", () => {
     const commands = (groups: { hooks: { command: string }[] }[]) => groups.map((group) => group.hooks[0].command);
 
-    it("are offered for Claude Code and Codex once MCP is registered", () => {
-        expect(() => planHooks({ host: "gemini", home: directory }, "on")).toThrow(/available for claude, codex/);
+    it("are offered for Claude Code, Codex and Antigravity CLI once MCP is registered", () => {
+        expect(() => planHooks({ host: "cursor", home: directory }, "on")).toThrow(/available for claude, codex, antigravity/);
         expect(() => planHooks({ host: "claude", home: directory }, "on")).toThrow(/Register concos MCP/);
+        expect(() => planHooks({ host: "antigravity", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(inspectHooks({ host: "codex", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
+        expect(inspectHooks({ host: "antigravity", home: directory })).toEqual({ state: "off", present: 0, expected: 4 });
         expect(fs.readdirSync(directory)).toEqual([]);
+    });
+
+    it("adds Antigravity named hooks alongside other top-level hooks, re-enables disabled concos block, and removes only concos", () => {
+        const input = { host: "antigravity", home: directory };
+        applySetup(planSetup(input));
+        const file = path.join(directory, ".gemini", "config", "hooks.json");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '{\n  // keep other named hook\n  "lint-checker": {\n    "PostToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": "./lint.sh"}]}]\n  },\n  "concos": {"enabled": false, "SessionStart": [{"type": "command", "command": "concos hook session-start --host antigravity --room old"}]}\n}\n');
+        applySetup(planHooks(input, "on"));
+        const raw = fs.readFileSync(file, "utf8");
+        expect(raw).toContain("// keep other named hook");
+        const data = parseJson(raw);
+        expect(data["lint-checker"]).toEqual({ PostToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: "./lint.sh" }] }] });
+        expect(data.concos.enabled).toBeUndefined();
+        expect(data.concos.SessionStart).toEqual([{ type: "command", command: "concos hook session-start --host antigravity", timeout: 10 }]);
+        expect(data.concos.PreInvocation).toEqual([{ type: "command", command: "concos hook prompt --host antigravity", timeout: 10 }]);
+        expect(data.concos.PostToolUse).toEqual([{
+            matcher: "(?:^|_)(?:write|edit|replace|patch)(?:$|_)",
+            hooks: [{ type: "command", command: "concos hook file-edited --host antigravity", timeout: 10 }],
+        }]);
+        expect(data.concos.Stop).toEqual([{ type: "command", command: "concos hook turn-end --host antigravity", timeout: 10 }]);
+        expect(inspectHooks(input)).toEqual({ state: "on", present: 4, expected: 4 });
+        expect(planHooks(input, "on")).toEqual([]);
+
+        applySetup(planHooks(input, "off"));
+        const afterOff = parseJson(fs.readFileSync(file, "utf8"));
+        expect(afterOff).toEqual({ "lint-checker": { PostToolUse: [{ matcher: "run_command", hooks: [{ type: "command", command: "./lint.sh" }] }] } });
+        expect(inspectHooks(input)).toEqual({ state: "off", present: 0, expected: 4 });
     });
 
     it("add Claude hooks after the user's own and remove only concos ones, keeping comments", () => {
@@ -520,7 +551,7 @@ describe("unregistering", () => {
         applySetup(planUnregister(codex));
         expect(JSON.parse(read(".codex/hooks.json"))).toEqual(JSON.parse(inline));
 
-        for(const host of ["claude", "gemini", "cursor", "copilot"]) {
+        for(const host of ["claude", "antigravity", "cursor", "copilot"]) {
             const input = { host, home: directory };
             const file = path.relative(directory, resolveMcpPath(input));
             write(file, '{\n  // keep\n  "theme": "dark",\n  "mcpServers": {"other": {"command": "other"}}\n}\n');
@@ -531,6 +562,7 @@ describe("unregistering", () => {
             expect(inspectSetup(input).registered).toBe(false);
         }
         expect(inspectHooks({ host: "claude", home: directory }).state).toBe("off");
+        expect(inspectHooks({ host: "antigravity", home: directory }).state).toBe("off");
     });
 
     it("keeps the comments above the next TOML table, and refuses entries it did not write", () => {
@@ -553,17 +585,17 @@ describe("unregistering", () => {
         vi.setSystemTime(new Date("2026-10-25T06:30:00.123Z"));
         try {
             const original = '{"theme": "dark"}\n';
-            write(".gemini/settings.json", original);
-            const gemini = { host: "gemini", home: directory };
-            const backups = () => fs.readdirSync(path.join(directory, ".gemini")).filter((name) => name.includes(".concos-mcp-backup-"));
-            applySetup(planSetup(gemini));
-            expect(backups()).toEqual(["settings.json.concos-mcp-backup-2026-10-25T06-30-00-123Z"]);
-            expect(read(".gemini/settings.json.concos-mcp-backup-2026-10-25T06-30-00-123Z")).toBe(original);
-            const registered = read(".gemini/settings.json");
-            applySetup(planUnregister(gemini));
+            write(".cursor/mcp.json", original);
+            const cursor = { host: "cursor", home: directory };
+            const backups = () => fs.readdirSync(path.join(directory, ".cursor")).filter((name) => name.includes(".concos-mcp-backup-"));
+            applySetup(planSetup(cursor));
+            expect(backups()).toEqual(["mcp.json.concos-mcp-backup-2026-10-25T06-30-00-123Z"]);
+            expect(read(".cursor/mcp.json.concos-mcp-backup-2026-10-25T06-30-00-123Z")).toBe(original);
+            const registered = read(".cursor/mcp.json");
+            applySetup(planUnregister(cursor));
             // the second copy took the next name; the first went after it, no longer the newest
-            expect(backups()).toEqual(["settings.json.concos-mcp-backup-2026-10-25T06-30-00-123Z-2"]);
-            expect(read(".gemini/settings.json.concos-mcp-backup-2026-10-25T06-30-00-123Z-2")).toBe(registered);
+            expect(backups()).toEqual(["mcp.json.concos-mcp-backup-2026-10-25T06-30-00-123Z-2"]);
+            expect(read(".cursor/mcp.json.concos-mcp-backup-2026-10-25T06-30-00-123Z-2")).toBe(registered);
         }
         finally {
             vi.useRealTimers();
@@ -574,22 +606,22 @@ describe("unregistering", () => {
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(new Date("2026-10-26T03:00:00.000Z"));
         try {
-            write(".gemini/settings.json", '{"theme": "dark"}\n');
-            const folder = path.join(directory, ".gemini");
-            const lookAlikes = ["settings.json.bak", "settings.json.concos-mcp-backup-notes", "other.json.concos-mcp-backup-2026-10-20T01-00-00-000Z"];
-            const older = ["settings.json.concos-mcp-backup-2026-10-25T01-00-00-000Z", "settings.json.concos-backup-c12fb81e-eb07-42be-ae33-a73de00a30be"];
+            write(".cursor/mcp.json", '{"theme": "dark"}\n');
+            const folder = path.join(directory, ".cursor");
+            const lookAlikes = ["mcp.json.bak", "mcp.json.concos-mcp-backup-notes", "other.json.concos-mcp-backup-2026-10-20T01-00-00-000Z"];
+            const older = ["mcp.json.concos-mcp-backup-2026-10-25T01-00-00-000Z", "mcp.json.concos-backup-c12fb81e-eb07-42be-ae33-a73de00a30be"];
             for(const name of [...lookAlikes, ...older]) fs.writeFileSync(path.join(folder, name), "copy");
             // a name from before 0.1.7 carries no time; its file time counts
             fs.utimesSync(path.join(folder, older[1]), new Date("2026-10-25T00:00:00Z"), new Date("2026-10-25T00:00:00Z"));
-            applySetup(planSetup({ host: "gemini", home: directory }));
-            const newest = "settings.json.concos-mcp-backup-2026-10-26T03-00-00-000Z";
-            expect(fs.readdirSync(folder).sort()).toEqual([...lookAlikes, newest, "settings.json"].sort());
+            applySetup(planSetup({ host: "cursor", home: directory }));
+            const newest = "mcp.json.concos-mcp-backup-2026-10-26T03-00-00-000Z";
+            expect(fs.readdirSync(folder).sort()).toEqual([...lookAlikes, newest, "mcp.json"].sort());
 
-            const settings = path.join(folder, "settings.json");
+            const settings = path.join(folder, "mcp.json");
             pruneSettingsBackups([settings], Date.parse("2026-11-02T02:59:59.999Z"));
             expect(fs.existsSync(path.join(folder, newest))).toBe(true);
             pruneSettingsBackups([settings], Date.parse("2026-11-02T03:00:00.000Z"));
-            expect(fs.readdirSync(folder).sort()).toEqual([...lookAlikes, "settings.json"].sort());
+            expect(fs.readdirSync(folder).sort()).toEqual([...lookAlikes, "mcp.json"].sort());
         }
         finally {
             vi.useRealTimers();
@@ -657,9 +689,19 @@ describe("settings concos cannot use", () => {
         ]);
     });
 
-    it("checks hooks only where concos keeps them, so a Gemini hooks section is not judged", () => {
-        write(".gemini/settings.json", JSON.stringify({ hooks: { BeforeTool: { command: "theirs" } } }));
-        expect(problems("gemini")).toEqual([]);
+    it("checks only the concos section of Antigravity hooks.json and reports malformed flat or grouped entries", () => {
+        write(".gemini/config/hooks.json", JSON.stringify({
+            "other-plugin": { Stop: "not-a-list" },
+            concos: { enabled: "yes", SessionStart: [{ command: 42 }], PostToolUse: [{ matcher: 7, hooks: "bad" }], Stop: "bad" },
+        }));
+        const file = path.join(".gemini", "config", "hooks.json");
+        expect(problems("antigravity")).toEqual([
+            `${file}: concos.enabled must be a boolean`,
+            `${file}: concos.SessionStart[0].command must be a string`,
+            `${file}: concos.PostToolUse[0].matcher must be a string`,
+            `${file}: concos.PostToolUse[0].hooks must be a list`,
+            `${file}: concos.Stop must be a list`,
+        ]);
     });
 
     it("refuses the client with every problem, ten at most, and changes nothing", () => {
@@ -720,15 +762,31 @@ describe("registration in one preview", () => {
         expect(planRegistration(input, { wake: true })).toEqual([]);
     });
 
-    it.each(["gemini", "cursor", "copilot"])("refuses idle wake for %s without writing settings", (host) => {
+    it.each(["cursor", "copilot"])("refuses idle wake for %s without writing settings", (host) => {
         const input = { host, home: directory };
-        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex/);
-        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex/);
+        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex, antigravity/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex, antigravity/);
         expect(fs.readdirSync(directory)).toEqual([]);
     });
 
+    it("refuses idle wake for Antigravity CLI without writing settings, while registering MCP and hooks together", () => {
+        const input = { host: "antigravity", home: directory };
+        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(fs.readdirSync(directory)).toEqual([]);
+        const changes = planRegistration(input, { wake: false });
+        expect(changes.map((change) => change.path)).toEqual([
+            path.join(directory, ".gemini", "config", "mcp_config.json"),
+            path.join(directory, ".gemini", "config", "hooks.json"),
+        ]);
+        applySetup(changes);
+        expect(inspectSetup(input).registered).toBe(true);
+        expect(inspectHooks(input)).toEqual({ state: "on", present: 4, expected: 4 });
+        expect(planRegistration(input, { wake: false })).toEqual([]);
+    });
+
     it("writes nothing a change would leave unreadable", () => {
-        expect(planRegistration({ host: "gemini", home: directory }, { wake: false })).toHaveLength(1);
+        expect(planRegistration({ host: "cursor", home: directory }, { wake: false })).toHaveLength(1);
         const file = path.join(directory, "settings.json");
         fs.writeFileSync(file, '{"keep": true}');
         expect(() => applySetup([{ path: file, before: '{"keep": true}', after: '{"keep": true', additions: [], removals: [], notes: [] }])).toThrow(/invalid JSON/);

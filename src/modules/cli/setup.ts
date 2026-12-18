@@ -29,6 +29,7 @@ export interface HookStatus {
 }
 
 const HOOK_COMMAND_PREFIX = "concos hook ";
+const ANTIGRAVITY_HOOK_NAME = "concos";
 const SETTINGS_RENAME_RETRY_LIMIT_MS = 2000;
 const SETTINGS_RENAME_RETRY_DELAY_MS = 25;
 const CODEX_HOOK_TRUST_NOTE = "Codex runs new or changed hooks only after you trust them: open /hooks in Codex.";
@@ -128,7 +129,11 @@ export function resolveHooksPath(input: SetupTarget): string {
 
 function loadChange(file: string): SetupChange {
     const before = readFile(file);
-    return { path: file, before, after: before ?? (file.endsWith(".toml") ? "" : "{}\n"), additions: [], removals: [], notes: [] };
+    let after = before ?? (file.endsWith(".toml") ? "" : "{}\n");
+    if(file.endsWith(".toml") == false && before != null && before.replace(/^\uFEFF/, "").trim() == "") {
+        after = `${before.startsWith("\uFEFF") ? "\uFEFF" : ""}{}\n`;
+    }
+    return { path: file, before, after, additions: [], removals: [], notes: [] };
 }
 
 function record(value: unknown, label: string): Record<string, any> {
@@ -245,8 +250,30 @@ const isRecord = (value: unknown): value is Record<string, any> => value != null
 /** The fields concos reads or writes in a hook handler, and their types. */
 const HANDLER_FIELDS = [["type", "string"], ["command", "string"], ["timeout", "number"], ["async", "boolean"], ["asyncRewake", "boolean"]] as const;
 
+function hooksRootKey(format: HostAdapter["setup"]["hookFormat"]): string {
+    return format == "antigravity" ? ANTIGRAVITY_HOOK_NAME : "hooks";
+}
+
+function isGroupEntry(format: HostAdapter["setup"]["hookFormat"], entry: unknown): boolean {
+    if(format != "antigravity") {
+        return true;
+    }
+    return isRecord(entry) && ("hooks" in entry || "matcher" in entry);
+}
+
+function eventHandlers(entry: unknown, format: HostAdapter["setup"]["hookFormat"]): unknown[] {
+    return isGroupEntry(format, entry) ? handlersOf(entry) : [entry];
+}
+
+function matcherEventsOf(adapter?: HostAdapter): Set<string> {
+    if(adapter == null) {
+        return new Set();
+    }
+    return new Set(adapter.registrations.filter((item) => item.matcher != null).map((item) => item.event));
+}
+
 /** `inspectSettings` for one file: `servers` checks its MCP server list, `hooks` its hooks section. */
-function settingsProblems(file: string, parts: { servers: boolean; hooks: boolean }): string[] {
+function settingsProblems(file: string, parts: { servers: boolean; hooks: boolean; adapter?: HostAdapter }): string[] {
     const toml = file.endsWith(".toml");
     let data: Record<string, any>;
     try {
@@ -266,6 +293,17 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
         if(valid == false) problems.push(`${file}: ${key} must be ${shape}`);
         return valid;
     };
+    const checkHandler = (entry: unknown, location: string): void => {
+        if(check(isRecord(entry), location, "an object") == false) return;
+        const handler = entry as Record<string, any>;
+        for(const [field, type] of HANDLER_FIELDS) {
+            if(handler[field] !== undefined) check(typeof handler[field] == type, `${location}.${field}`, `a ${type}`);
+        }
+        // a Claude Code handler in exec form
+        if(handler.args !== undefined) {
+            check(Array.isArray(handler.args) && handler.args.every((arg: unknown) => typeof arg == "string"), `${location}.args`, "a list of strings");
+        }
+    };
     const objectShape = toml ? "a table" : "an object";
     if(parts.servers == true) {
         const key = toml ? "mcp_servers" : "mcpServers";
@@ -275,26 +313,28 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
         // Codex also reads hooks from config.toml
         if(toml == true && data.hooks !== undefined) check(isRecord(data.hooks), "hooks", objectShape);
     }
-    if(parts.hooks == true && data.hooks !== undefined && check(isRecord(data.hooks), "hooks", objectShape)) {
-        for(const [event, groups] of Object.entries(data.hooks)) {
-            if(check(Array.isArray(groups), `hooks.${event}`, "a list") == false) continue;
-            (groups as unknown[]).forEach((value, groupIndex) => {
-                const at = `hooks.${event}[${groupIndex}]`;
+    const hookFormat = parts.adapter?.setup.hookFormat ?? "grouped";
+    const matcherEvents = matcherEventsOf(parts.adapter);
+    const rootKey = hooksRootKey(hookFormat);
+    if(parts.hooks == true && data[rootKey] !== undefined && check(isRecord(data[rootKey]), rootKey, objectShape)) {
+        if(hookFormat == "antigravity" && data[rootKey].enabled !== undefined) {
+            check(typeof data[rootKey].enabled == "boolean", `${rootKey}.enabled`, "a boolean");
+        }
+        for(const [event, entries] of Object.entries(data[rootKey])) {
+            if(hookFormat == "antigravity" && event == "enabled") continue;
+            if(check(Array.isArray(entries), `${rootKey}.${event}`, "a list") == false) continue;
+            (entries as unknown[]).forEach((value, entryIndex) => {
+                const at = `${rootKey}.${event}[${entryIndex}]`;
+                const grouped = hookFormat != "antigravity" || matcherEvents.has(event) || isGroupEntry(hookFormat, value);
+                if(grouped == false) {
+                    checkHandler(value, at);
+                    return;
+                }
                 if(check(isRecord(value), at, "an object") == false) return;
                 const group = value as Record<string, any>;
                 if(group.matcher !== undefined) check(typeof group.matcher == "string", `${at}.matcher`, "a string");
                 if(check(Array.isArray(group.hooks), `${at}.hooks`, "a list") == false) return;
-                (group.hooks as unknown[]).forEach((entry, handlerIndex) => {
-                    if(check(isRecord(entry), `${at}.hooks[${handlerIndex}]`, "an object") == false) return;
-                    const handler = entry as Record<string, any>;
-                    for(const [field, type] of HANDLER_FIELDS) {
-                        if(handler[field] !== undefined) check(typeof handler[field] == type, `${at}.hooks[${handlerIndex}].${field}`, `a ${type}`);
-                    }
-                    // a Claude Code handler in exec form
-                    if(handler.args !== undefined) {
-                        check(Array.isArray(handler.args) && handler.args.every((arg: unknown) => typeof arg == "string"), `${at}.hooks[${handlerIndex}].args`, "a list of strings");
-                    }
-                });
+                (group.hooks as unknown[]).forEach((entry, handlerIndex) => checkHandler(entry, `${at}.hooks[${handlerIndex}]`));
             });
         }
     }
@@ -308,10 +348,12 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
  */
 export function inspectSettings(input: SetupTarget): string[] {
     const mcpPath = resolveMcpPath(input);
-    const hooksPath = (HOOK_CLIENTS as readonly string[]).includes(input.host) ? resolveHooksPath(input) : null;
-    const problems = settingsProblems(mcpPath, { servers: true, hooks: hooksPath == mcpPath });
+    const hasClientHooks = (HOOK_CLIENTS as readonly string[]).includes(input.host);
+    const hooksPath = hasClientHooks ? resolveHooksPath(input) : null;
+    const adapter = hasClientHooks ? hookAdapter(input.host) : undefined;
+    const problems = settingsProblems(mcpPath, { servers: true, hooks: hooksPath == mcpPath, adapter });
     if(hooksPath != null && hooksPath != mcpPath) {
-        problems.push(...settingsProblems(hooksPath, { servers: false, hooks: true }));
+        problems.push(...settingsProblems(hooksPath, { servers: false, hooks: true, adapter }));
     }
     return problems;
 }
@@ -487,12 +529,13 @@ function hookEntry(adapter: HostAdapter, registration: HookRegistration, launch 
     if(registration.asyncRewake == true) {
         handler.asyncRewake = true;
     }
+    const grouped = adapter.setup.hookFormat != "antigravity" || registration.matcher != null;
     const group: Record<string, unknown> = {};
     if(registration.matcher != null) {
         group.matcher = registration.matcher;
     }
     group.hooks = [handler];
-    return { event: registration.event, kind: registration.kind, handler: handler, group: group };
+    return { event: registration.event, kind: registration.kind, handler: handler, group: group, entry: grouped ? group : handler, grouped: grouped };
 }
 
 /** What concos registers for one client. */
@@ -538,12 +581,16 @@ function handlersOf(group: unknown): unknown[] {
     return Array.isArray(handlers) ? handlers : [];
 }
 
-function hookLists(data: Record<string, any>, file: string): Record<string, unknown[]> {
-    const hooks = data.hooks == null ? {} : record(data.hooks, `${file} hooks`);
-    for(const [event, groups] of Object.entries(hooks)) {
-        if(!Array.isArray(groups)) throw new RoomError(`${file}: hooks.${event} must be a list; settings were not changed`);
+function hookLists(data: Record<string, any>, file: string, format: HostAdapter["setup"]["hookFormat"] = "grouped"): Record<string, unknown[]> {
+    const rootKey = hooksRootKey(format);
+    const section = data[rootKey] == null ? {} : record(data[rootKey], `${file} ${rootKey}`);
+    const lists: Record<string, unknown[]> = {};
+    for(const [event, groups] of Object.entries(section)) {
+        if(format == "antigravity" && event == "enabled") continue;
+        if(!Array.isArray(groups)) throw new RoomError(`${file}: ${rootKey}.${event} must be a list; settings were not changed`);
+        lists[event] = groups;
     }
-    return hooks as Record<string, unknown[]>;
+    return lists;
 }
 
 /** Codex also reads hooks from config.toml; concos hooks there and in hooks.json would run twice. */
@@ -566,37 +613,54 @@ function concosHooksInCodexConfig(input: SetupTarget): boolean {
  * the end so earlier indexes stay valid. Returns whether a handler kept after a removed one
  * moved up, which makes Codex ask for its trust again.
  */
-function removeHandlers(change: SetupChange, hooks: Record<string, unknown[]>, matches: (handler: unknown) => boolean): boolean {
+function removeHandlers(
+    change: SetupChange,
+    hooks: Record<string, unknown[]>,
+    matches: (handler: unknown) => boolean,
+    format: HostAdapter["setup"]["hookFormat"] = "grouped",
+): boolean {
+    const rootKey = hooksRootKey(format);
     let shifted = false;
-    for(const [event, groups] of Object.entries(hooks)) {
-        // matching handlers per group; a group of only those goes as a whole
-        const ours = groups.map((group) => handlersOf(group).filter(matches).length);
-        const onlyOurs = (index: number) => ours[index] > 0 && ours[index] == handlersOf(groups[index]).length;
+    for(const [event, entries] of Object.entries(hooks)) {
+        // matching handlers per entry; an entry of only those goes as a whole
+        const ours = entries.map((entry) => eventHandlers(entry, format).filter(matches).length);
+        const onlyOurs = (index: number) => ours[index] > 0 && ours[index] == eventHandlers(entries[index], format).length;
         if(ours.every((count) => count == 0)) {
             continue;
         }
-        if(groups.every((_, index) => onlyOurs(index))) {
-            removeJson(change, ["hooks", event], groups);
+        if(entries.every((_, index) => onlyOurs(index))) {
+            removeJson(change, [rootKey, event], entries);
             continue;
         }
         let keptAfter = false;
-        for(let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
-            if(onlyOurs(groupIndex)) {
-                removeJson(change, ["hooks", event, groupIndex], groups[groupIndex]);
+        for(let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+            if(onlyOurs(entryIndex)) {
+                removeJson(change, [rootKey, event, entryIndex], entries[entryIndex]);
                 shifted ||= keptAfter;
                 continue;
             }
-            const handlers = handlersOf(groups[groupIndex]);
+            if(isGroupEntry(format, entries[entryIndex]) == false) {
+                keptAfter = true;
+                continue;
+            }
+            const handlers = handlersOf(entries[entryIndex]);
             let keptHandlerAfter = false;
             for(let handlerIndex = handlers.length - 1; handlerIndex >= 0; handlerIndex -= 1) {
                 if(matches(handlers[handlerIndex]) == false) {
                     keptHandlerAfter = true;
                     continue;
                 }
-                removeJson(change, ["hooks", event, groupIndex, "hooks", handlerIndex], handlers[handlerIndex]);
+                removeJson(change, [rootKey, event, entryIndex, "hooks", handlerIndex], handlers[handlerIndex]);
                 shifted ||= keptHandlerAfter;
             }
             keptAfter = true;
+        }
+    }
+    if(format == "antigravity" && change.removals.length > 0) {
+        const after = json(change);
+        const named = after[rootKey];
+        if(isRecord(named) && Object.keys(named).filter((key) => key != "enabled").length == 0) {
+            editJson(change, [rootKey], undefined);
         }
     }
     return shifted;
@@ -604,11 +668,13 @@ function removeHandlers(change: SetupChange, hooks: Record<string, unknown[]>, m
 
 /** Reads only concos entries; other hooks are neither shown nor changed. A handler in an older form counts; `planUpdate` rewrites it. */
 export function inspectHooks(input: SetupTarget): HookStatus {
+    const adapter = hookAdapter(input.host);
+    const format = adapter.setup.hookFormat;
     const expected = expectedHooks(input.host);
     const file = loadChange(resolveHooksPath(input));
-    const hooks = hookLists(json(file), file.path);
+    const hooks = hookLists(json(file), file.path, format);
     const present = expected.filter((item) => (hooks[item.event] ?? [])
-        .some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)))).length;
+        .some((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind)))).length;
     let state: HookStatus["state"] = "partial";
     if(present == expected.length) {
         state = "on";
@@ -637,9 +703,10 @@ export async function inspectHookTrust(input: SetupTarget): Promise<HookTrust | 
     if(adapter.listHooks == null) {
         return null;
     }
+    const format = adapter.setup.hookFormat;
     const file = loadChange(resolveHooksPath(input));
-    const registered = Object.values(hookLists(json(file), file.path))
-        .reduce((count, groups) => count + groups.reduce((inGroups: number, group) => inGroups + handlersOf(group).filter((handler) => isConcosHandler(handler)).length, 0), 0);
+    const registered = Object.values(hookLists(json(file), file.path, format))
+        .reduce((count, entries) => count + entries.reduce((inEntries: number, entry) => inEntries + eventHandlers(entry, format).filter((handler) => isConcosHandler(handler)).length, 0), 0);
     if(registered == 0) {
         return null;
     }
@@ -661,6 +728,7 @@ export async function inspectHookTrust(input: SetupTarget): Promise<HookTrust | 
  * removes concos handlers and the groups and event lists that become empty.
  */
 export function planHooks(input: SetupTarget, mode: "on" | "off"): SetupChange[] {
+    const format = hookAdapter(input.host).setup.hookFormat;
     const change = loadChange(resolveHooksPath(input));
     if(mode == "on") {
         if(inspectSetup(input).registered == false) {
@@ -670,7 +738,7 @@ export function planHooks(input: SetupTarget, mode: "on" | "off"): SetupChange[]
     }
     else {
         // every concos handler, the idle wake included
-        const shifted = removeHandlers(change, hookLists(json(change), change.path), (handler) => isConcosHandler(handler));
+        const shifted = removeHandlers(change, hookLists(json(change), change.path, format), (handler) => isConcosHandler(handler), format);
         if(shifted && input.host == "codex") {
             change.notes.push("Hooks listed after the removed ones move up; Codex will ask you to trust them again in /hooks.");
         }
@@ -685,11 +753,12 @@ export function hasWake(host: string): boolean {
 
 /** Whether idle wake is on: a watch on any of its events counts, and `planUpdate` adds the others. */
 export function inspectWake(input: SetupTarget): boolean {
+    const format = hookAdapter(input.host).setup.hookFormat;
     const items = expectedWake(input.host);
     const file = loadChange(resolveHooksPath(input));
-    const hooks = hookLists(json(file), file.path);
+    const hooks = hookLists(json(file), file.path, format);
     return items.some((item) => (hooks[item.event] ?? [])
-        .some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind))));
+        .some((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind))));
 }
 
 /**
@@ -697,6 +766,7 @@ export function inspectWake(input: SetupTarget): boolean {
  * on, and turning hooks off removes it too.
  */
 export function planWake(input: SetupTarget, mode: "on" | "off"): SetupChange[] {
+    const format = hookAdapter(input.host).setup.hookFormat;
     expectedWake(input.host);
     const change = loadChange(resolveHooksPath(input));
     if(mode == "on") {
@@ -706,7 +776,7 @@ export function planWake(input: SetupTarget, mode: "on" | "off"): SetupChange[] 
         addWake(change, input);
     }
     else {
-        const shifted = removeHandlers(change, hookLists(json(change), change.path), (handler) => isConcosHandler(handler, "watch"));
+        const shifted = removeHandlers(change, hookLists(json(change), change.path, format), (handler) => isConcosHandler(handler, "watch"), format);
         if(shifted && input.host == "codex") {
             change.notes.push("Hooks listed after the removed ones move up; Codex will ask you to trust them again in /hooks.");
         }
@@ -716,26 +786,36 @@ export function planWake(input: SetupTarget, mode: "on" | "off"): SetupChange[] 
 
 /** Adds each missing concos hook handler to `change`, the client's hooks file, as `planHooks` describes. */
 function addHooks(change: SetupChange, input: SetupTarget): void {
+    const format = hookAdapter(input.host).setup.hookFormat;
+    const rootKey = hooksRootKey(format);
     if(input.host == "codex" && concosHooksInCodexConfig(input)) {
         throw new RoomError(`${resolveMcpPath(input)} already has concos hooks; keep those, or remove them before turning hooks on here.`);
     }
+    if(format == "antigravity" && json(change)[rootKey]?.enabled === false) {
+        removeJson(change, [rootKey, "enabled"], false);
+    }
     const before = change.additions.length;
     for(const item of expectedHooks(input.host)) {
-        const groups = hookLists(json(change), change.path)[item.event];
-        if(groups == null) {
-            setJson(change, ["hooks", item.event], [item.group]);
+        const entries = hookLists(json(change), change.path, format)[item.event];
+        if(entries == null) {
+            setJson(change, [rootKey, item.event], [item.entry]);
             continue;
         }
-        if(groups.some((group) => handlersOf(group).some((handler) => sameStart(handler, item.handler)))) {
+        if(entries.some((entry) => eventHandlers(entry, format).some((handler) => sameStart(handler, item.handler)))) {
             continue;
         }
-        const groupIndex = groups.findIndex((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)));
-        if(groupIndex >= 0) {
-            const handlerIndex = handlersOf(groups[groupIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
-            setJson(change, ["hooks", item.event, groupIndex, "hooks", handlerIndex], item.handler);
+        const entryIndex = entries.findIndex((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind)));
+        if(entryIndex >= 0) {
+            if(isGroupEntry(format, entries[entryIndex]) == true) {
+                const handlerIndex = handlersOf(entries[entryIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
+                setJson(change, [rootKey, item.event, entryIndex, "hooks", handlerIndex], item.handler);
+            }
+            else {
+                setJson(change, [rootKey, item.event, entryIndex], item.handler);
+            }
             continue;
         }
-        setJson(change, ["hooks", item.event, groups.length], item.group, true);
+        setJson(change, [rootKey, item.event, entries.length], item.entry, true);
     }
     if(change.additions.length > before && input.host == "codex") {
         change.notes.push(CODEX_HOOK_TRUST_NOTE);
@@ -747,19 +827,26 @@ function addHooks(change: SetupChange, input: SetupTarget): void {
 
 /** Adds the idle wake handler to `change`, the client's hooks file, after the other hooks; an older form is rewritten where it stands. */
 function addWake(change: SetupChange, input: SetupTarget): void {
+    const format = hookAdapter(input.host).setup.hookFormat;
+    const rootKey = hooksRootKey(format);
     let added = false;
     for(const item of expectedWake(input.host)) {
-        const groups = hookLists(json(change), change.path)[item.event] ?? [];
-        if(groups.some((group) => handlersOf(group).some((handler) => sameStart(handler, item.handler)))) {
+        const entries = hookLists(json(change), change.path, format)[item.event] ?? [];
+        if(entries.some((entry) => eventHandlers(entry, format).some((handler) => sameStart(handler, item.handler)))) {
             continue;
         }
-        const groupIndex = groups.findIndex((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)));
-        if(groupIndex >= 0) {
-            const handlerIndex = handlersOf(groups[groupIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
-            setJson(change, ["hooks", item.event, groupIndex, "hooks", handlerIndex], item.handler);
+        const entryIndex = entries.findIndex((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind)));
+        if(entryIndex >= 0) {
+            if(isGroupEntry(format, entries[entryIndex]) == true) {
+                const handlerIndex = handlersOf(entries[entryIndex]).findIndex((handler) => isConcosHandler(handler, item.kind));
+                setJson(change, [rootKey, item.event, entryIndex, "hooks", handlerIndex], item.handler);
+            }
+            else {
+                setJson(change, [rootKey, item.event, entryIndex], item.handler);
+            }
             continue;
         }
-        setJson(change, ["hooks", item.event, groups.length], item.group, true);
+        setJson(change, [rootKey, item.event, entries.length], item.entry, true);
         added = true;
     }
     if(added == false) {
@@ -832,7 +919,10 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     if((HOOK_CLIENTS as readonly string[]).includes(input.host) == false) {
         return changes;
     }
-    const wake = hookAdapter(input.host).wake;
+    const currentAdapter = hookAdapter(input.host);
+    const format = currentAdapter.setup.hookFormat;
+    const rootKey = hooksRootKey(format);
+    const wake = currentAdapter.wake;
     const targets = new Map<string, Record<string, unknown>>(expectedHooks(input.host).map((item) => [item.kind, item.handler]));
     // every watch starts alike, whichever event runs it
     if(wake != null) {
@@ -843,12 +933,13 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     // could hold a session's start for the hook's whole day (2026-11-10 report)
     if(wake != null) {
         const watched = new Set(wake.map((item) => item.event));
-        const unwatched = Object.fromEntries(Object.entries(hookLists(json(hooksFile), hooksFile.path)).filter(([event]) => watched.has(event) == false));
-        removeHandlers(hooksFile, unwatched, (handler) => isConcosHandler(handler, "watch"));
+        const unwatched = Object.fromEntries(Object.entries(hookLists(json(hooksFile), hooksFile.path, format)).filter(([event]) => watched.has(event) == false));
+        removeHandlers(hooksFile, unwatched, (handler) => isConcosHandler(handler, "watch"), format);
     }
-    for(const [event, groups] of Object.entries(hookLists(json(hooksFile), hooksFile.path))) {
-        groups.forEach((group, groupIndex) => {
-            handlersOf(group).forEach((handler, handlerIndex) => {
+    for(const [event, entries] of Object.entries(hookLists(json(hooksFile), hooksFile.path, format))) {
+        entries.forEach((entry, entryIndex) => {
+            const grouped = isGroupEntry(format, entry);
+            eventHandlers(entry, format).forEach((handler, handlerIndex) => {
                 const target = targets.get(concosHookKind(handler) ?? "");
                 if(target == null) {
                     return;
@@ -861,25 +952,28 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
                 if(startChanged == false && timeoutShort == false) {
                     return;
                 }
-                hooksFile.removals.push({ key: `hooks.${event}.${groupIndex}.hooks.${handlerIndex}`, value: handler });
+                const keyPath: (string | number)[] = grouped
+                    ? [rootKey, event, entryIndex, "hooks", handlerIndex]
+                    : [rootKey, event, entryIndex];
+                hooksFile.removals.push({ key: keyPath.join("."), value: handler });
                 // only the timeout differs: the handler keeps how it starts, which this run may not offer
                 let updated = target;
                 if(startChanged == false) {
                     updated = { ...(handler as Record<string, unknown>), timeout: target.timeout };
                 }
-                setJson(hooksFile, ["hooks", event, groupIndex, "hooks", handlerIndex], updated);
+                setJson(hooksFile, keyPath, updated);
             });
         });
     }
     // idle wake that is on watches from every event it now has (Claude Code: prompts, 2026-10-31),
     // each new handler starting as the registered watch does
-    const registeredWatch = Object.values(hookLists(json(hooksFile), hooksFile.path))
-        .flatMap((groups) => groups.flatMap(handlersOf))
+    const registeredWatch = Object.values(hookLists(json(hooksFile), hooksFile.path, format))
+        .flatMap((entries) => entries.flatMap((entry) => eventHandlers(entry, format)))
         .find((handler) => isConcosHandler(handler, "watch")) as Record<string, unknown> | undefined;
     if(wake != null && registeredWatch != null) {
         for(const item of expectedWake(input.host)) {
-            const groups = hookLists(json(hooksFile), hooksFile.path)[item.event] ?? [];
-            if(groups.some((group) => handlersOf(group).some((handler) => isConcosHandler(handler, item.kind)))) {
+            const entries = hookLists(json(hooksFile), hooksFile.path, format)[item.event] ?? [];
+            if(entries.some((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind)))) {
                 continue;
             }
             const handler: Record<string, unknown> = { ...item.handler, command: registeredWatch.command };
@@ -889,7 +983,7 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
             else {
                 handler.args = registeredWatch.args;
             }
-            setJson(hooksFile, ["hooks", item.event, groups.length], { ...item.group, hooks: [handler] }, true);
+            setJson(hooksFile, [rootKey, item.event, entries.length], item.grouped ? { ...item.group, hooks: [handler] } : handler, true);
         }
     }
     if(hooksFile.additions.length + hooksFile.removals.length > 0) {

@@ -516,19 +516,25 @@ describe("turn end", () => {
     });
 
     it("never continues a turn on a host without a way to continue it", () => {
-        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", cwd: directory };
-        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex"]);
+        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", conversationId: "s", cwd: directory };
+        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex", "antigravity"]);
         for(const id of ["claude", "codex"]) {
             const adapter = getHostAdapter(id);
             expect(adapter.normalize("turn-end", { ...payload, stop_hook_active: false })?.canContinue).toBe(true);
             expect(adapter.normalize("turn-end", { ...payload, stop_hook_active: true })?.canContinue).toBe(false);
             expect(adapter.continueTurn?.("why")).toEqual({ decision: "block", reason: "why" });
         }
-        const gemini = getHostAdapter("gemini").normalize("turn-end", payload);
-        expect(gemini?.canContinue).toBeUndefined();
-        const joined = start({ host: "gemini" });
+        const antigravity = getHostAdapter("antigravity");
+        expect(antigravity.normalize("turn-end", { ...payload, continuationActive: false, terminationReason: "NO_TOOL_CALL" })?.canContinue).toBe(true);
+        expect(antigravity.normalize("turn-end", { ...payload, continuationActive: true, terminationReason: "NO_TOOL_CALL" })?.canContinue).toBe(false);
+        expect(antigravity.normalize("turn-end", { ...payload, continuationActive: false, terminationReason: "USER_CANCELED" })?.canContinue).toBe(false);
+        expect(antigravity.normalize("turn-end", { ...payload, continuationActive: false, terminationReason: "ERROR" })?.canContinue).toBe(false);
+        expect(antigravity.continueTurn?.("why")).toEqual({ decision: "continue", reason: "why" });
+        const copilot = getHostAdapter("copilot").normalize("turn-end", payload);
+        expect(copilot?.canContinue).toBeUndefined();
+        const joined = start({ host: "copilot" });
         send(joinOther("Asker").agent_id, joined.agent_id);
-        expect(store.applyHookEvent({ ...gemini!, host: "gemini", sessionId: "session-1" }, "dev")?.continueFor).toBeUndefined();
+        expect(store.applyHookEvent({ ...copilot!, host: "copilot", sessionId: "session-1" }, "dev")?.continueFor).toBeUndefined();
     });
 });
 
@@ -1595,10 +1601,10 @@ describe("renaming a card", () => {
 
 describe("host payload adapters", () => {
     it.each(HOST_ADAPTERS)("normalizes $id sessions and never blocks on an empty output", (adapter) => {
-        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", cwd: directory };
+        const payload = { session_id: "s", sessionId: "s", conversation_id: "s", conversationId: "s", cwd: directory };
         expect(adapter.normalize("session-start", payload)).toMatchObject({ host: adapter.id, sessionId: "s", cwd: directory });
         expect(adapter.output("turn-end")).toEqual({});
-        expect(adapter.normalize("file-edited", { ...payload, tool_name: "Read", toolName: "view" })).toBeNull();
+        expect(adapter.normalize("file-edited", { ...payload, tool_name: "Read", toolName: "view", toolCall: { name: "read_file", args: { Path: "a.ts" } } })).toBeNull();
         expect(adapter.normalize("session-start", { ...payload, agent_id: "subagent" })).toBeNull();
         expect(() => adapter.normalize("session-start", {})).toThrow();
     });
@@ -1616,10 +1622,35 @@ describe("host payload adapters", () => {
     });
 
     it("uses each host's edit payload and context output", () => {
-        const base = { session_id: "s", sessionId: "s", cwd: directory };
+        const base = { session_id: "s", sessionId: "s", conversationId: "s", cwd: directory };
         expect(getHostAdapter("claude").normalize("file-edited", { ...base, tool_name: "NotebookEdit", tool_input: { notebook_path: "notes.ipynb" } })?.files).toEqual(["notes.ipynb"]);
-        expect(getHostAdapter("gemini").normalize("file-edited", { ...base, tool_name: "write_file", tool_input: { file_path: "file.ts" }, tool_response: {} })?.files).toEqual(["file.ts"]);
-        expect(getHostAdapter("gemini").normalize("file-edited", { ...base, tool_name: "replace", tool_input: { file_path: "file.ts" }, tool_response: { error: "failed" } })).toBeNull();
+        const antigravity = getHostAdapter("antigravity");
+        expect(antigravity.normalize("prompt", { ...base, invocationNum: 0 })).toMatchObject({ host: "antigravity", kind: "prompt", sessionId: "s" });
+        expect(antigravity.normalize("prompt", { ...base, invocationNum: 1 })).toBeNull();
+        expect(antigravity.normalize("session-start", { conversationId: "s", workspacePaths: [directory] })?.cwd).toBe(directory);
+        expect(() => antigravity.normalize("session-start", { conversationId: "s", workspacePaths: [directory, path.dirname(directory)] })).toThrow();
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "write_file", args: { Path: "file.ts" } } })?.files).toEqual(["file.ts"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "edit_file", args: { Path: "edit.ts" } } })?.files).toEqual(["edit.ts"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "replace_file_content", args: { TargetFile: "ide.ts" } } })?.files).toEqual(["ide.ts"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "patch_file", args: { FilePath: "future.ts" } } })?.files).toEqual(["future.ts"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "notebook_edit", args: { notebook_path: "book.ipynb" } } })?.files).toEqual(["book.ipynb"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "apply_patch", args: { patch: "*** Begin Patch\n*** Update File: patched.ts\n*** End Patch" } } })?.files).toEqual(["patched.ts"]);
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "edit_custom_skill", args: { name: "my-skill" } } })).toBeNull();
+        expect(antigravity.normalize("file-edited", { ...base, toolCall: { name: "edit_file", args: { Path: "file.ts" } }, error: "exit status 1" })).toBeNull();
+        expect(antigravity.output("session-start", "hi")).toEqual({ injectSteps: [{ systemMessage: { systemMessage: "hi" } }] });
+        expect(antigravity.output("prompt", "hi")).toEqual({ injectSteps: [{ systemMessage: { systemMessage: "hi" } }] });
+        expect(antigravity.output("prompt")).toEqual({});
+        expect(antigravity.output("file-edited", "hi")).toEqual({});
+        const transcript = path.join(directory, "transcript.jsonl");
+        fs.writeFileSync(transcript, [
+            JSON.stringify({ type: "USER_INPUT", content: "hi" }),
+            JSON.stringify({ type: "PLANNER_RESPONSE", input_tokens: 1000, cache_read_tokens: 5000 }),
+            JSON.stringify({ type: "GENERIC", content: "tool output" }),
+            JSON.stringify({ type: "PLANNER_RESPONSE", input_tokens: 2500, cache_read_tokens: 12000 }),
+        ].join("\n") + "\n");
+        const turnEnd = antigravity.normalize("turn-end", { ...base, transcriptPath: transcript });
+        expect(turnEnd?.transcriptPath).toBe(transcript);
+        expect(antigravity.contextSize!(turnEnd!)).toEqual({ tokens: 14500, window: null });
         expect(getHostAdapter("copilot").normalize("file-edited", { ...base, toolName: "edit", toolArgs: JSON.stringify({ path: "file.ts" }), toolResult: { resultType: "success" } })?.files).toEqual(["file.ts"]);
         expect(getHostAdapter("cursor").normalize("file-edited", { conversation_id: "s", workspace_roots: [directory], file_path: "file.ts" })?.files).toEqual(["file.ts"]);
         expect(() => getHostAdapter("cursor").normalize("session-start", { conversation_id: "s", workspace_roots: [directory, path.dirname(directory)] })).toThrow();
