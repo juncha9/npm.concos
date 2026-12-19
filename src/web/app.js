@@ -4,6 +4,11 @@ const state = {
     serverInfo: null,
     clients: null,
     runtimeInfo: null,
+    pendingSecrets: [],
+    workspacesInfo: null,
+    secretModalOpen: false,
+    docsScope: "workspace",
+    docsCheckResult: null,
     selectedAgentId: null,
     agentDetail: null,
     selectedTaskId: null,
@@ -219,6 +224,36 @@ function renderTopbar() {
     document.getElementById("tab-count-agents").textContent = String(liveAgents.length);
     document.getElementById("tab-count-tasks").textContent = String((state.overview.tasks || []).filter((task) => task.status !== "done").length);
     document.getElementById("tab-count-messages").textContent = String(state.overview.message_count ?? (state.overview.messages || []).length);
+    renderSecretsBanner();
+}
+
+function renderSecretsBanner() {
+    const count = state.pendingSecrets.length;
+    const badgeBtn = document.getElementById("btn-pending-secrets");
+    const banner = document.getElementById("secret-banner");
+    if(count > 0) {
+        if(badgeBtn) {
+            badgeBtn.classList.remove("hidden");
+            badgeBtn.textContent = `비밀 입력 ${count}건`;
+        }
+        if(banner) {
+            const summary = state.pendingSecrets.slice(0, 2).map((item) => `${item.projectName} · ${item.file} · ${item.key}`).join(" / ");
+            banner.classList.remove("hidden");
+            banner.innerHTML = `
+                <span>비밀 입력 대기 ${count}건: ${escapeHtml(summary)}${count > 2 ? ` 외 ${count - 2}건` : ""}</span>
+                <button class="btn btn-secret btn-sm" data-action="open-secret-modal" type="button">비밀 입력하기</button>
+            `;
+        }
+    }
+    else {
+        if(badgeBtn) {
+            badgeBtn.classList.add("hidden");
+        }
+        if(banner) {
+            banner.classList.add("hidden");
+            banner.innerHTML = "";
+        }
+    }
 }
 
 function renderAgentsPanel() {
@@ -504,6 +539,125 @@ function renderSettingsPanel() {
     })();
 
     const runtime = state.runtimeInfo;
+    const modules = runtime && runtime.settings && runtime.settings.modules
+        ? runtime.settings.modules
+        : { docs: { enabled: true }, secrets: { enabled: true } };
+    const modulesSection = `
+        <div class="module-grid">
+            <div class="module-card">
+                <div>
+                    <strong>Docs (librian)</strong>
+                    <div class="card-meta" style="margin: 2px 0 0">*.docs 마크다운 인덱싱 및 5개 MCP 도구</div>
+                </div>
+                <button class="btn ${modules.docs && modules.docs.enabled ? "" : "btn-secondary"} btn-sm" data-action="toggle-module" data-module="docs" data-next="${modules.docs && modules.docs.enabled ? "false" : "true"}" type="button">${modules.docs && modules.docs.enabled ? "ON" : "OFF"}</button>
+            </div>
+            <div class="module-card">
+                <div>
+                    <strong>Secrets (env-tweezers)</strong>
+                    <div class="card-meta" style="margin: 2px 0 0">.creds/.env 보안 관리 및 9개 MCP 도구</div>
+                </div>
+                <button class="btn ${modules.secrets && modules.secrets.enabled ? "" : "btn-secondary"} btn-sm" data-action="toggle-module" data-module="secrets" data-next="${modules.secrets && modules.secrets.enabled ? "false" : "true"}" type="button">${modules.secrets && modules.secrets.enabled ? "ON" : "OFF"}</button>
+            </div>
+        </div>
+    `;
+
+    const workspacesSection = (() => {
+        if(state.workspacesInfo == null) {
+            return '<div class="empty-state">워크스페이스 및 문서 폴더 정보를 불러오는 중...</div>';
+        }
+        const workspaces = state.workspacesInfo.workspaces || [];
+        const sharedDocs = state.workspacesInfo.sharedDocs || [];
+        const workspaceCards = workspaces.length === 0
+            ? '<div class="empty-state">감지된 워크스페이스가 없습니다.</div>'
+            : workspaces.map((ws) => {
+                const credsBadge = ws.secrets && ws.secrets.hasCredsDir ? '<span class="badge badge-success">.creds 감지</span>' : '<span class="badge badge-muted">.creds 없음</span>';
+                const envBadge = ws.secrets && ws.secrets.hasEnvFile ? '<span class="badge badge-success">.env 감지</span>' : '<span class="badge badge-muted">.env 없음</span>';
+                const warnings = (ws.secrets && ws.secrets.gitignoreWarnings) || [];
+                const warningsHtml = warnings.length > 0
+                    ? `<div class="gitignore-warning">${warnings.map((w) => `<div>⚠ ${escapeHtml(w)}</div>`).join("")}</div>`
+                    : "";
+                const docsRows = (ws.docs || []).length === 0
+                    ? '<div class="card-meta" style="margin: 0">연결된 문서 폴더가 없습니다.</div>'
+                    : ws.docs.map((lib) => `
+                        <div class="docs-row">
+                            <div>
+                                <strong>${escapeHtml(lib.name)}</strong>
+                                <span class="badge badge-muted">${escapeHtml(lib.source)}</span>
+                                <span class="badge ${lib.available ? "badge-success" : "badge-danger"}">${lib.available ? `${lib.fileCount ?? 0}개 파일` : "경로 없음"}</span>
+                                <span class="card-meta" style="margin-left: 6px">${escapeHtml(lib.root)}</span>
+                            </div>
+                            ${lib.source === "workspace" ? `<button class="btn btn-danger btn-sm" data-action="remove-docs" data-scope="workspace" data-workspace-path="${escapeHtml(ws.workspacePath)}" data-name="${escapeHtml(lib.name)}" type="button">제거</button>` : ""}
+                        </div>
+                    `).join("");
+                return `
+                    <div class="workspace-card">
+                        <div class="client-row-top">
+                            <div class="client-title-group">
+                                <strong>${escapeHtml(ws.projectName)}</strong>
+                                ${credsBadge}
+                                ${envBadge}
+                            </div>
+                            <span class="client-paths">${escapeHtml(ws.workspacePath)}</span>
+                        </div>
+                        ${warningsHtml}
+                        <div style="display: grid; gap: 6px">${docsRows}</div>
+                    </div>
+                `;
+            }).join("");
+
+        const sharedHtml = sharedDocs.length > 0
+            ? `<div class="group-block" style="margin-top: 10px"><h4 class="group-title">전역 공유 문서 폴더 (shared)</h4><div style="display: grid; gap: 6px">${sharedDocs.map((lib) => `
+                <div class="docs-row">
+                    <div>
+                        <strong>${escapeHtml(lib.name)}</strong>
+                        <span class="badge badge-muted">shared</span>
+                        <span class="badge ${lib.available ? "badge-success" : "badge-danger"}">${lib.available ? `${lib.fileCount ?? 0}개 파일` : "경로 없음"}</span>
+                        <span class="card-meta" style="margin-left: 6px">${escapeHtml(lib.root)}</span>
+                    </div>
+                    <button class="btn btn-danger btn-sm" data-action="remove-docs" data-scope="shared" data-name="${escapeHtml(lib.name)}" type="button">제거</button>
+                </div>
+            `).join("")}</div></div>`
+            : "";
+
+        const wsOptions = workspaces.map((ws) => `<option value="${escapeHtml(ws.workspacePath)}">${escapeHtml(ws.projectName)} (${escapeHtml(ws.workspacePath)})</option>`).join("");
+        const checkHtml = (() => {
+            if(state.docsCheckResult == null) {
+                return "";
+            }
+            if(state.docsCheckResult.ok === false) {
+                return `<div class="secret-error">${escapeHtml(state.docsCheckResult.message || "폴더를 확인할 수 없습니다.")}</div>`;
+            }
+            const largest = (state.docsCheckResult.largest || []).map((item) => `${item.path} (${formatBytes(item.bytes)})`).join(", ");
+            return `<div class="folder-check-box">마크다운 파일 ${escapeHtml(state.docsCheckResult.files)}개${state.docsCheckResult.truncated ? "+" : ""} · 총 ${escapeHtml(formatBytes(state.docsCheckResult.totalBytes))}${largest ? ` · 큰 파일: ${escapeHtml(largest)}` : ""}</div>`;
+        })();
+
+        const addDocsForm = `
+            <form id="add-docs-form" class="compose-box" style="margin-top: 12px; margin-bottom: 0">
+                <strong>+ 문서 폴더 추가</strong>
+                <div class="compose-row">
+                    <select id="docs-scope" class="select" style="max-width: 160px">
+                        <option value="workspace"${state.docsScope === "workspace" ? " selected" : ""}>workspace</option>
+                        <option value="shared"${state.docsScope === "shared" ? " selected" : ""}>shared (전역)</option>
+                    </select>
+                    <input id="docs-workspace-path" class="input${state.docsScope === "shared" ? " hidden" : ""}" style="flex: 1; min-width: 200px" list="workspace-path-list" placeholder="워크스페이스 경로 (workspace 범위 필수)" value="${escapeHtml(workspaces[0] ? workspaces[0].workspacePath : "")}">
+                    <datalist id="workspace-path-list">${wsOptions}</datalist>
+                </div>
+                <div class="compose-row">
+                    <input id="docs-name" class="input" style="max-width: 180px" placeholder="별칭 (예: spec, guide)" required>
+                    <input id="docs-root" class="input" style="flex: 1; min-width: 220px" placeholder="문서 폴더 경로 (절대 또는 상대)" required>
+                    <input id="docs-exclude" class="input" style="max-width: 200px" placeholder="제외 패턴 (쉼표 구분)">
+                </div>
+                ${checkHtml}
+                <div class="compose-row">
+                    <button class="btn btn-secondary btn-sm" data-action="check-docs-folder" type="button">폴더 검사</button>
+                    <button class="btn btn-sm" type="submit">추가</button>
+                </div>
+            </form>
+        `;
+
+        return workspaceCards + sharedHtml + addDocsForm;
+    })();
+
     const currentPort = runtime && runtime.settings && runtime.settings.webUi ? runtime.settings.webUi.port : 0;
     const webUiSection = `
         <form id="web-ui-port-form" class="compose-row" style="margin-bottom: 12px">
@@ -573,6 +727,19 @@ function renderSettingsPanel() {
                     <button class="btn btn-ghost btn-sm" data-action="refresh-settings" type="button">상태 다시 읽기</button>
                 </div>
                 ${clientsSection}
+            </section>
+            <section class="settings-section">
+                <div class="settings-section-head">
+                    <h3>내장 모듈 (Built-in Modules)</h3>
+                </div>
+                ${modulesSection}
+            </section>
+            <section class="settings-section">
+                <div class="settings-section-head">
+                    <h3>워크스페이스 &amp; 문서 폴더</h3>
+                    <button class="btn btn-ghost btn-sm" data-action="refresh-settings" type="button">새로고침</button>
+                </div>
+                ${workspacesSection}
             </section>
             <section class="settings-section">
                 <div class="settings-section-head">
@@ -713,6 +880,45 @@ function renderDrawer() {
 function renderModal() {
     const backdrop = document.getElementById("modal-backdrop");
     const dialog = document.getElementById("modal-dialog");
+    if(state.secretModalOpen == true) {
+        const items = state.pendingSecrets || [];
+        const itemsHtml = items.length === 0
+            ? '<div class="empty-state">대기 중인 비밀 입력 요청이 없습니다.</div>'
+            : items.map((item) => `
+                <form class="secret-item-card" data-secret-form="${escapeHtml(item.id)}">
+                    <div class="client-row-top">
+                        <div>
+                            <strong>${escapeHtml(item.key)}</strong>
+                            <span class="badge badge-muted">${escapeHtml(item.projectName)}</span>
+                            ${item.agentName ? `<span class="badge badge-working">${escapeHtml(item.agentName)}</span>` : ""}
+                        </div>
+                        <span class="card-meta" style="margin: 0">${escapeHtml(item.file)} · ${formatAgo(item.createdAt)}</span>
+                    </div>
+                    ${item.failed && item.error ? `<div class="secret-error">이전 저장 실패: ${escapeHtml(item.error)}</div>` : ""}
+                    ${item.multiline
+                        ? `<textarea class="textarea secret-textarea" data-secret-input="${escapeHtml(item.id)}" autocomplete="off" spellcheck="false" placeholder="여러 줄 비밀 값을 입력하세요 (입력 내용은 기록되지 않습니다)" required></textarea>`
+                        : `<input type="password" class="input" data-secret-input="${escapeHtml(item.id)}" autocomplete="off" spellcheck="false" placeholder="비밀 값을 입력하세요 (대화·로그·DB에 남지 않습니다)" required>`}
+                    <div class="compose-row">
+                        <button class="btn btn-sm" type="submit">저장</button>
+                        <button class="btn btn-ghost btn-sm" data-action="dismiss-secret" data-secret-id="${escapeHtml(item.id)}" type="button">무시/취소</button>
+                    </div>
+                </form>
+            `).join("");
+        backdrop.classList.remove("hidden");
+        dialog.innerHTML = `
+            <div class="modal-head">
+                <h3>비밀 입력 대기 (${items.length}건)</h3>
+                <button class="btn btn-ghost btn-sm" data-action="close-modal" type="button">닫기</button>
+            </div>
+            <div class="card-meta" style="margin: 0">입력한 값은 서버가 대상 파일에 직접 기록하며, 대화 기록·SQLite·로그에는 남지 않습니다.</div>
+            <div style="display: grid; gap: 10px">${itemsHtml}</div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary btn-sm" data-action="close-modal" type="button">닫기</button>
+            </div>
+        `;
+        return;
+    }
+
     if(state.previewModal != null) {
         const { label, action, data } = state.previewModal;
         const actionText = ACTION_LABELS[action] || action;
@@ -778,18 +984,42 @@ function renderAll() {
     renderModal();
 }
 
+async function refreshPendingSecrets() {
+    if(state.webUiClosed) {
+        return;
+    }
+    try {
+        const result = await apiRequest("/api/secrets/pending");
+        state.pendingSecrets = result.items || [];
+        if(state.pendingSecrets.length === 0 && state.secretModalOpen == true) {
+            state.secretModalOpen = false;
+        }
+        renderSecretsBanner();
+        if(state.secretModalOpen == true || document.getElementById("modal-backdrop").classList.contains("hidden") == false) {
+            renderModal();
+        }
+    }
+    catch {
+        // ignore when older backend does not expose /api/secrets/pending
+    }
+}
+
 async function refreshSettingsData() {
     if(state.webUiClosed) {
         renderSettingsPanel();
         return;
     }
     try {
-        const [clientsResult, runtimeResult] = await Promise.all([
+        const [clientsResult, runtimeResult, workspacesResult] = await Promise.all([
             apiRequest("/api/clients"),
             apiRequest("/api/runtime"),
+            apiRequest("/api/workspaces").catch(() => null),
         ]);
         state.clients = clientsResult.clients || [];
         state.runtimeInfo = runtimeResult;
+        if(workspacesResult != null) {
+            state.workspacesInfo = workspacesResult;
+        }
         renderSettingsPanel();
     }
     catch(error) {
@@ -802,12 +1032,17 @@ async function refreshData() {
         return;
     }
     try {
-        const [serverInfo, overview] = await Promise.all([
+        const [serverInfo, overview, pendingSecrets] = await Promise.all([
             apiRequest("/api/server"),
             apiRequest("/api/overview?messageLimit=50"),
+            apiRequest("/api/secrets/pending").catch(() => ({ items: [] })),
         ]);
         state.serverInfo = serverInfo;
         state.overview = overview;
+        state.pendingSecrets = pendingSecrets.items || [];
+        if(window.location.hash === "#secrets" && state.pendingSecrets.length > 0 && state.secretModalOpen == false) {
+            state.secretModalOpen = true;
+        }
         if(state.selectedAgentId) {
             state.agentDetail = await apiRequest(`/api/agents/${encodeURIComponent(state.selectedAgentId)}`).catch(() => null);
         }
@@ -861,7 +1096,20 @@ function connectWebSocket() {
         setWsState("connected", "실시간");
     });
 
-    socket.addEventListener("message", () => {
+    socket.addEventListener("message", (event) => {
+        try {
+            const payload = JSON.parse(event.data);
+            if(payload && payload.kind === "secrets") {
+                refreshPendingSecrets();
+                return;
+            }
+            if(payload && (payload.kind === "workspaces" || payload.kind === "settings") && state.activeTab === "settings") {
+                refreshSettingsData();
+            }
+        }
+        catch {
+            // fallback to full refresh
+        }
         scheduleRefresh();
     });
 
@@ -904,6 +1152,11 @@ function bindEvents() {
         }
     });
 
+    document.getElementById("btn-pending-secrets").addEventListener("click", () => {
+        state.secretModalOpen = true;
+        renderModal();
+    });
+
     document.getElementById("btn-quick-settings").addEventListener("click", () => {
         switchTab("settings");
     });
@@ -916,6 +1169,7 @@ function bindEvents() {
 
     document.getElementById("app").addEventListener("click", async (event) => {
         if(event.target.id === "modal-backdrop") {
+            state.secretModalOpen = false;
             state.previewModal = null;
             state.confirmModal = null;
             renderModal();
@@ -927,7 +1181,56 @@ function bindEvents() {
             event.stopPropagation();
             const action = actionTarget.dataset.action;
             try {
+                if(action === "open-secret-modal") {
+                    state.secretModalOpen = true;
+                    renderModal();
+                    return;
+                }
+                if(action === "dismiss-secret") {
+                    const secretId = actionTarget.dataset.secretId;
+                    await apiRequest("/api/secrets/dismiss", { method: "POST", body: { id: secretId } });
+                    showToast("비밀 입력 요청을 취소했습니다.");
+                    await refreshPendingSecrets();
+                    return;
+                }
+                if(action === "toggle-module") {
+                    const moduleName = actionTarget.dataset.module;
+                    const nextEnabled = actionTarget.dataset.next === "true";
+                    await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
+                    showToast(`${moduleName} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
+                    await refreshSettingsData();
+                    return;
+                }
+                if(action === "remove-docs") {
+                    const scope = actionTarget.dataset.scope;
+                    const name = actionTarget.dataset.name;
+                    const workspacePath = actionTarget.dataset.workspacePath;
+                    const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
+                    await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
+                    showToast(`문서 폴더(${name})를 제거했습니다.`);
+                    await refreshSettingsData();
+                    return;
+                }
+                if(action === "check-docs-folder") {
+                    const rootInput = document.getElementById("docs-root");
+                    const excludeInput = document.getElementById("docs-exclude");
+                    const root = rootInput ? rootInput.value.trim() : "";
+                    if(!root) {
+                        showToast("검사할 문서 폴더 경로를 입력하세요.");
+                        return;
+                    }
+                    const exclude = excludeInput && excludeInput.value.trim()
+                        ? excludeInput.value.split(",").map((s) => s.trim()).filter(Boolean)
+                        : undefined;
+                    state.docsCheckResult = await apiRequest("/api/workspaces/docs/check", {
+                        method: "POST",
+                        body: exclude ? { root, exclude } : { root },
+                    });
+                    renderSettingsPanel();
+                    return;
+                }
                 if(action === "close-modal") {
+                    state.secretModalOpen = false;
                     state.previewModal = null;
                     state.confirmModal = null;
                     renderModal();
@@ -1175,6 +1478,49 @@ function bindEvents() {
         event.preventDefault();
         const form = event.target;
         try {
+            if(form.dataset && form.dataset.secretForm) {
+                const secretId = form.dataset.secretForm;
+                const input = form.querySelector(`[data-secret-input="${secretId}"]`);
+                const value = input ? input.value : "";
+                if(!value) {
+                    showToast("비밀 값을 입력하세요.");
+                    return;
+                }
+                const saved = await apiRequest("/api/secrets/submit", { method: "POST", body: { id: secretId, value } });
+                if(input) {
+                    input.value = "";
+                }
+                showToast(saved.wokeAgentId ? "저장 완료 · 에이전트에 알림 전송됨" : "저장 완료");
+                await refreshPendingSecrets();
+                return;
+            }
+            if(form.id === "add-docs-form") {
+                const scope = document.getElementById("docs-scope").value;
+                const workspacePath = document.getElementById("docs-workspace-path").value.trim();
+                const name = document.getElementById("docs-name").value.trim();
+                const root = document.getElementById("docs-root").value.trim();
+                const excludeRaw = document.getElementById("docs-exclude").value.trim();
+                if(!name || !root) {
+                    showToast("별칭과 폴더 경로를 입력하세요.");
+                    return;
+                }
+                if(scope === "workspace" && !workspacePath) {
+                    showToast("워크스페이스 경로를 입력하세요.");
+                    return;
+                }
+                const body = { scope, name, root };
+                if(scope === "workspace") {
+                    body.workspacePath = workspacePath;
+                }
+                if(excludeRaw) {
+                    body.exclude = excludeRaw.split(",").map((s) => s.trim()).filter(Boolean);
+                }
+                await apiRequest("/api/workspaces/docs", { method: "PUT", body });
+                state.docsCheckResult = null;
+                showToast(`문서 폴더(${name})를 추가했습니다.`);
+                await refreshSettingsData();
+                return;
+            }
             if(form.id === "new-task-form") {
                 const title = document.getElementById("new-task-title").value.trim();
                 const instruction = document.getElementById("new-task-instruction").value.trim();
@@ -1269,6 +1615,16 @@ function bindEvents() {
         }
         catch(error) {
             showToast(`요청 실패: ${error.message}`);
+        }
+    });
+
+    document.getElementById("app").addEventListener("change", (event) => {
+        if(event.target.id === "docs-scope") {
+            state.docsScope = event.target.value;
+            const wsInput = document.getElementById("docs-workspace-path");
+            if(wsInput) {
+                wsInput.classList.toggle("hidden", state.docsScope === "shared");
+            }
         }
     });
 
