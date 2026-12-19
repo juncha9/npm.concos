@@ -113,7 +113,8 @@ export class WebSocketHub {
             "Upgrade: websocket",
             "Connection: Upgrade",
             `Sec-WebSocket-Accept: ${acceptKey}`,
-            "\r\n",
+            "",
+            "",
         ].join("\r\n");
         socket.write(responseHeaders);
         this.clients.add(socket);
@@ -158,8 +159,14 @@ export class WebSocketHub {
             processBuffer();
         });
         socket.once("close", removeClient);
-        socket.once("end", removeClient);
-        socket.once("error", removeClient);
+        socket.once("end", () => {
+            removeClient();
+            socket.destroy();
+        });
+        socket.once("error", () => {
+            removeClient();
+            socket.destroy();
+        });
 
         if(head.length > 0) {
             pending = Buffer.concat([pending, head]);

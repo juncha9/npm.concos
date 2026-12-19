@@ -31,6 +31,21 @@ import { WakeHub } from "./wake-hub";
 
 const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
 
+const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
+    async start(backend, settings) {
+        const { createWebUiServer } = await import("../web/http-server");
+        const server = await createWebUiServer({
+            backend: backend,
+            port: settings.webUi.port,
+        });
+        return {
+            url: server.url,
+            issueTicket: () => server.issueTicket(),
+            stop: () => server.close(),
+        };
+    },
+};
+
 async function wakeRegistered(adapter: HostAdapter): Promise<boolean> {
     try {
         const { inspectWake } = await import("../cli/setup");
@@ -111,8 +126,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     const boardService = new BoardService(store, eventBus, getServerInfo);
 
     const applyWebUiSettings = async (next: ConcosSettings): Promise<void> => {
-        const runtime = options.webUiRuntime;
-        const shouldRun = next.webUi.enabled == true && runtime != null;
+        const runtime = options.webUiRuntime ?? DEFAULT_WEB_UI_RUNTIME;
+        const shouldRun = next.webUi.enabled == true;
         if(shouldRun == false) {
             if(webUiHandle != null) {
                 const old = webUiHandle;

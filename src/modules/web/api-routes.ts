@@ -287,7 +287,8 @@ export async function handleApiRequest(
         }
 
         if(method === "POST" && pathname === "/api/wake/all") {
-            sendJson(response, 200, backend.wakeAll());
+            const wakeResult = await backend.wakeAll();
+            sendJson(response, 200, wakeResult);
             return true;
         }
 

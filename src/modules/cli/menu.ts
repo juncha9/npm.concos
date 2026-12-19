@@ -13,6 +13,7 @@ import { applySetup, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, i
 import type { HookTrust, SetupChange, SetupTarget } from "./setup";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { showRuntime } from "./runtime-screen";
+import { showWebSettings, webUiMenuHint } from "./web-command";
 import { checkForSelfUpdate } from "./self-update";
 import { changedHunks, comparableText, hunkHeader, maskSecrets } from "./settings-diff";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
@@ -512,7 +513,7 @@ async function sendFromMenu(prompter: Prompter, drafts: { saved: SendDraft | nul
     await prompter.pause();
 }
 
-type MainAction = "setup" | "status" | "runtime" | "quit";
+type MainAction = "setup" | "status" | "web" | "runtime" | "quit";
 
 /** Keyboard menu and line-mode equivalent; setting previews always precede writes. */
 export async function runMenu(options: MenuOptions): Promise<void> {
@@ -548,10 +549,13 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                     if(update != null && "value" in runtime) {
                         runtime.hintWarning = `Update available ${update.latestVersion}`;
                     }
+                    const webHint = webUiMenuHint();
+                    const webItem: SelectItem<MainAction> = { value: "web", label: "Web UI", ...webHint };
                     try {
                         action = await prompter.select<MainAction>("concos · Shared waiting room", [
                             { value: "status", label: "Enter concos", hint: "Agents · Messages" },
                             { value: "setup", label: "Register MCP", hint: "Set up once for this user" },
+                            webItem,
                             runtime,
                             { separator: true },
                             { value: "quit", label: "Quit" },
@@ -566,6 +570,7 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                 selected = action;
                 if(action == "setup") await editSetup(prompter, draft);
                 else if(action == "status") await showStatus(prompter, options, sendDrafts);
+                else if(action == "web") await showWebSettings(prompter);
                 else if(action == "runtime") {
                     const shown = await showRuntime(prompter, options.selfUpdate, update);
                     if(shown.exit == true) return;

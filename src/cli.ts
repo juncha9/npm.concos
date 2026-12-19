@@ -24,6 +24,8 @@ Usage
   concos mcp                                Run the MCP bridge over stdio
   concos server start|stop|status|restart|run
                                             Manage the single concos background server
+  concos web [--enable|--disable] [--port <0|1024-65535>] [--no-open]
+                                            Open or configure the optional loopback Web UI
   concos status [--json]                     Show participants and recent messages
   concos say <to[,to...]|all> <text> [--kind note|question|notice] [--topic <key>]... [--as <name>]
   concos tool [<name> [--<field> <value>]...]
@@ -122,6 +124,13 @@ async function main(): Promise<void> {
             return;
         }
         throw new RoomError("server: expected start, stop, status, restart or run");
+    }
+
+    if(command == "web") {
+        const { runWebCommand } = await import("./modules/cli/web-command");
+        const output = await runWebCommand(rest);
+        writeOutput(output);
+        return;
     }
 
     if(command == "setup") {

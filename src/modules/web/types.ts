@@ -56,7 +56,7 @@ export interface WebBoardBackend {
     clearEndedAgents(): { removed: number; kept: number };
     updateTaskStatus(taskId: number, status: TaskStatus, waitingOn?: string | null): TaskSummary;
     deleteTask(taskId: number): { deleted: number; title: string };
-    wakeAll(): { queued: number; noted: number; failed: number };
+    wakeAll(): Promise<{ queued: number; noted: number; failed: number }> | { queued: number; noted: number; failed: number };
     subscribe(listener: (event: BoardChangeEvent) => void): () => void;
 }
 

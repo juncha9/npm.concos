@@ -37,9 +37,9 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node scripts/build-web.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsup && vitest run",
+    "test": "npm run build && vitest run",
     "prepack": "npm run typecheck && npm run build"
   },
   "publishConfig": {

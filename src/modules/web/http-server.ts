@@ -24,7 +24,8 @@ function writeSocketRejection(socket: Duplex, statusCode: number, reason: string
         "X-Content-Type-Options: nosniff",
         "Referrer-Policy: no-referrer",
         "X-Frame-Options: DENY",
-        "\r\n",
+        "",
+        "",
     ].join("\r\n");
     socket.write(response);
     socket.destroy();
@@ -49,6 +50,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         now: options.now,
     });
     const wsHub = new WebSocketHub();
+    const activeSockets = new Set<Duplex>();
     let boundPort = requestedPort;
     let baseUrl = `http://${LOOPBACK_HOST}:${boundPort}`;
 
@@ -144,6 +146,13 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         });
     });
 
+    server.on("connection", (socket) => {
+        activeSockets.add(socket);
+        socket.once("close", () => {
+            activeSockets.delete(socket);
+        });
+    });
+
     server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
         if(isAllowedHost(request.headers.host, boundPort) == false) {
             writeSocketRejection(socket, 403, "Forbidden");
@@ -226,6 +235,10 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
                 server.close(() => {
                     resolve();
                 });
+                server.closeAllConnections();
+                for(const socket of [...activeSockets]) {
+                    socket.destroy();
+                }
             });
         },
     };
