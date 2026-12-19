@@ -143,6 +143,18 @@
     }
 }
 
+.labeled_form {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
+.form_label {
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+}
+
 .inline_form {
     display: flex;
     align-items: center;
@@ -152,17 +164,6 @@
 .flex_input {
     flex: 1;
     min-width: 0;
-}
-
-.stack_form {
-    display: flex;
-    flex-direction: column;
-    gap: $space-2;
-}
-
-.msg_area {
-    width: 100%;
-    min-height: rem(68);
 }
 
 .between_row {
@@ -176,6 +177,13 @@
     display: flex;
     justify-content: flex-end;
     gap: $space-2;
+}
+
+.sender_pair {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(4);
+    min-width: 0;
 }
 
 .stream_item,

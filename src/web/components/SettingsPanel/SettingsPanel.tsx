@@ -6,6 +6,7 @@ import { CLIENT_STATE_META } from "@/_defs/labels";
 import type { ClientStatusItem, DocsFolderCheckResult, RuntimeInfo, WorkspacesResponse } from "@/_defs/types";
 import { formatBytes } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { HelpPopover, StatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./SettingsPanel.module.scss";
 
@@ -20,8 +21,8 @@ interface SettingsPanelProps {
     onClientPreview: (host: string, label: string, action: string) => void;
     onToggleModule: (moduleName: "docs" | "secrets", nextEnabled: boolean) => void;
     onCheckDocsFolder: (root: string, exclude?: string[]) => void;
-    onAddDocs: (payload: { scope: "workspace" | "shared"; workspacePath?: string; name: string; root: string; exclude?: string[] }) => Promise<void>;
-    onRemoveDocs: (scope: "workspace" | "shared", name: string, workspacePath?: string) => void;
+    onAddDocs: (payload: { scope: "workspace" | "shared"; workspacePath?: string; name: string; root: string; exclude?: string[] }) => Promise<boolean>;
+    onRemoveDocs: (scope: "workspace" | "shared", name: string, workspacePath?: string) => Promise<void>;
     onSaveWebPort: (rawPort: string) => Promise<void>;
     onDisableWebUi: () => void;
     onRestartServer: () => void;
@@ -116,16 +117,18 @@ export function SettingsPanel({
         const exclude = docsExclude.trim()
             ? docsExclude.split(",").map((s) => s.trim()).filter(Boolean)
             : undefined;
-        await onAddDocs({
+        const ok = await onAddDocs({
             scope,
             workspacePath: scope === "workspace" ? docsWorkspacePath.trim() : undefined,
             name: docsName.trim(),
             root: docsRoot.trim(),
             exclude,
         });
-        setDocsName("");
-        setDocsRoot("");
-        setDocsExclude("");
+        if(ok) {
+            setDocsName("");
+            setDocsRoot("");
+            setDocsExclude("");
+        }
     };
 
     const handlePortSubmit = async (e: React.FormEvent) => {
@@ -308,13 +311,15 @@ export function SettingsPanel({
                                                         <span className={`${styles.mono_path} mono`}>{lib.root}</span>
                                                     </div>
                                                     {lib.source === "workspace" && (
-                                                        <Button
-                                                            variant="danger-soft"
-                                                            size="sm"
-                                                            onPress={() => onRemoveDocs("workspace", lib.name, ws.workspacePath)}
-                                                        >
-                                                            제거
-                                                        </Button>
+                                                        <ActionConfirmPopover
+                                                            triggerLabel="제거"
+                                                            triggerVariant="danger-soft"
+                                                            title="문서 폴더 제거"
+                                                            description={`${lib.name} 문서 폴더 연결을 제거합니다. 실제 파일은 삭제되지 않습니다.`}
+                                                            confirmLabel="제거"
+                                                            danger
+                                                            onConfirm={() => onRemoveDocs("workspace", lib.name, ws.workspacePath)}
+                                                        />
                                                     )}
                                                 </div>
                                             ))
@@ -339,13 +344,15 @@ export function SettingsPanel({
                                             />
                                             <span className={`${styles.mono_path} mono`}>{lib.root}</span>
                                         </div>
-                                        <Button
-                                            variant="danger-soft"
-                                            size="sm"
-                                            onPress={() => onRemoveDocs("shared", lib.name)}
-                                        >
-                                            제거
-                                        </Button>
+                                        <ActionConfirmPopover
+                                            triggerLabel="제거"
+                                            triggerVariant="danger-soft"
+                                            title="공유 문서 폴더 제거"
+                                            description={`${lib.name} 전역 문서 폴더 연결을 제거합니다. 실제 파일은 삭제되지 않습니다.`}
+                                            confirmLabel="제거"
+                                            danger
+                                            onConfirm={() => onRemoveDocs("shared", lib.name)}
+                                        />
                                     </div>
                                 ))}
                             </div>
@@ -437,7 +444,7 @@ export function SettingsPanel({
                                     >
                                         폴더 검사
                                     </Button>
-                                    <Button variant="primary" size="sm" type="submit">추가</Button>
+                                    <Button variant="secondary" size="sm" type="submit">추가</Button>
                                 </div>
                             </form>
                         </div>
@@ -460,7 +467,7 @@ export function SettingsPanel({
                             placeholder="auto 또는 1024-65535"
                             className={styles.short_input}
                         />
-                        <Button variant="primary" size="sm" type="submit">저장</Button>
+                        <Button variant="secondary" size="sm" type="submit">저장</Button>
                         <small className={styles.sub_copy}>0 또는 auto를 입력하면 127.0.0.1 임시 포트를 자동으로 할당합니다.</small>
                     </form>
 

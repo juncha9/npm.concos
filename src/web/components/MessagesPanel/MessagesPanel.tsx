@@ -1,8 +1,8 @@
 import { Icon } from "@iconify/react";
-import { Button } from "@heroui/react";
 import type { MessageSummary } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { MessageKindTag } from "@/components/StatusTag/StatusTag";
 import styles from "./MessagesPanel.module.scss";
 
@@ -12,7 +12,7 @@ interface MessagesPanelProps {
     searchQuery: string;
     selectedMessageId: number | null;
     onSelectMessage: (id: number) => void;
-    onDeleteMessage: (id: number) => void;
+    onDeleteMessage: (id: number) => Promise<void>;
 }
 
 export function MessagesPanel({
@@ -83,13 +83,15 @@ export function MessagesPanel({
                                         ))}
                                     </div>
                                     <div className={styles.row_actions}>
-                                        <Button
-                                            variant="danger-soft"
-                                            size="sm"
-                                            onPress={() => onDeleteMessage(msg.id)}
-                                        >
-                                            삭제
-                                        </Button>
+                                        <ActionConfirmPopover
+                                            triggerLabel="삭제"
+                                            triggerVariant="danger-soft"
+                                            title={`메시지 #${msg.id} 삭제`}
+                                            description="이 메시지를 대기실 기록에서 삭제합니다."
+                                            confirmLabel="삭제"
+                                            danger
+                                            onConfirm={() => onDeleteMessage(msg.id)}
+                                        />
                                     </div>
                                 </div>
                             </article>

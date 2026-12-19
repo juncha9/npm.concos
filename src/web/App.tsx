@@ -646,9 +646,11 @@ export function App() {
                                             setSelectedTaskId(created.id);
                                             showToast(`작업 #${created.id}를 생성했습니다.`);
                                             await refreshData();
+                                            return true;
                                         }
                                         catch(err) {
                                             setErrorMessage(`작업을 생성하지 못했습니다: ${(err as Error).message}`);
+                                            return false;
                                         }
                                     }}
                                     onSelectTask={(id) => { void handleSelectTask(id); }}
@@ -735,35 +737,34 @@ export function App() {
                                     onAddDocs={async (payload) => {
                                         if(!payload.name || !payload.root) {
                                             setErrorMessage("별칭과 문서 폴더 경로를 입력하세요.");
-                                            return;
+                                            return false;
                                         }
                                         if(payload.scope === "workspace" && !payload.workspacePath) {
                                             setErrorMessage("워크스페이스 경로를 입력하세요.");
-                                            return;
+                                            return false;
                                         }
                                         try {
                                             await apiRequest("/api/workspaces/docs", { method: "PUT", body: payload });
                                             setDocsCheckResult(null);
                                             showToast(`문서 폴더(${payload.name})를 추가했습니다.`);
                                             await refreshSettingsData();
+                                            return true;
                                         }
                                         catch(err) {
                                             setErrorMessage(`문서 폴더를 추가하지 못했습니다: ${(err as Error).message}`);
+                                            return false;
                                         }
                                     }}
-                                    onRemoveDocs={(scope, name, workspacePath) => {
-                                        setConfirmModal({
-                                            title: "문서 폴더 제거",
-                                            message: `${name} 문서 폴더 연결을 제거합니다. 실제 파일은 삭제되지 않습니다.`,
-                                            confirmLabel: "제거",
-                                            danger: true,
-                                            onConfirm: async () => {
-                                                const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
-                                                await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
-                                                showToast(`문서 폴더(${name})를 제거했습니다.`);
-                                                await refreshSettingsData();
-                                            },
-                                        });
+                                    onRemoveDocs={async (scope, name, workspacePath) => {
+                                        try {
+                                            const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
+                                            await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
+                                            showToast(`문서 폴더(${name})를 제거했습니다.`);
+                                            await refreshSettingsData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`문서 폴더를 제거하지 못했습니다: ${(err as Error).message}`);
+                                        }
                                     }}
                                     onSaveWebPort={async (rawPort) => {
                                         const normalized = rawPort.trim().toLowerCase();
@@ -861,18 +862,15 @@ export function App() {
                                 setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
                             }
                         }}
-                        onRetireAgent={(agentId) => {
-                            setConfirmModal({
-                                title: "에이전트 카드 내리기",
-                                message: "이 에이전트 카드를 대기실에서 내립니다.",
-                                confirmLabel: "내리기",
-                                danger: true,
-                                onConfirm: async () => {
-                                    await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/takedown`, { method: "POST" });
-                                    showToast("에이전트 카드를 내렸습니다.");
-                                    await refreshData();
-                                },
-                            });
+                        onRetireAgent={async (agentId) => {
+                            try {
+                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/takedown`, { method: "POST" });
+                                showToast("에이전트 카드를 내렸습니다.");
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                            }
                         }}
                         onDeleteEndedAgent={async (agentId) => {
                             try {
@@ -889,23 +887,20 @@ export function App() {
                             }
                         }}
                         onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
-                        onDeleteTask={(taskId) => {
-                            setConfirmModal({
-                                title: "작업 삭제",
-                                message: `작업 #${taskId}와 진행 기록을 모두 삭제합니다.`,
-                                confirmLabel: "삭제",
-                                danger: true,
-                                onConfirm: async () => {
-                                    await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
-                                    if(selectedTaskId === taskId) {
-                                        setSelectedTaskId(null);
-                                        setTaskDetail(null);
-                                        setInspectorMode("agent");
-                                    }
-                                    showToast(`작업 #${taskId}를 삭제했습니다.`);
-                                    await refreshData();
-                                },
-                            });
+                        onDeleteTask={async (taskId) => {
+                            try {
+                                await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
+                                if(selectedTaskId === taskId) {
+                                    setSelectedTaskId(null);
+                                    setTaskDetail(null);
+                                    setInspectorMode("agent");
+                                }
+                                showToast(`작업 #${taskId}를 삭제했습니다.`);
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
+                            }
                         }}
                         onSelectMessage={(id) => { void handleSelectMessage(id); }}
                         onDeleteMessage={async (id) => {

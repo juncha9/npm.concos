@@ -109,7 +109,16 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
             className={`${styles.card} ${selected ? styles.selected : ""} ${isDragging ? styles.dragging : ""}`}
             data-task-id={task.id}
             data-task-status={task.status}
+            role="button"
+            tabIndex={0}
+            aria-label={`작업 #${task.id} ${task.title}`}
             onClick={() => onSelect(task.id)}
+            onKeyDown={(e) => {
+                if(e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onSelect(task.id);
+                }
+            }}
         >
             <div className={styles.card_top}>
                 <div className={styles.card_top_left}>
@@ -233,7 +242,7 @@ interface TasksKanbanProps {
     showNewTaskForm: boolean;
     selectedTaskId: number | null;
     onCloseNewTask: () => void;
-    onCreateTask: (payload: { title: string; instruction: string; waitingOn?: string }) => Promise<void>;
+    onCreateTask: (payload: { title: string; instruction: string; waitingOn?: string }) => Promise<boolean>;
     onSelectTask: (taskId: number) => void;
     onMoveTaskStatus: (task: TaskSummary, nextStatus: TaskStatus) => void;
 }
@@ -303,10 +312,12 @@ export function TasksKanban({
         }
         setCreating(true);
         try {
-            await onCreateTask({ title, instruction, waitingOn: waitingOn || undefined });
-            setNewTitle("");
-            setNewInstruction("");
-            setNewWaitingOn("");
+            const ok = await onCreateTask({ title, instruction, waitingOn: waitingOn || undefined });
+            if(ok) {
+                setNewTitle("");
+                setNewInstruction("");
+                setNewWaitingOn("");
+            }
         }
         finally {
             setCreating(false);

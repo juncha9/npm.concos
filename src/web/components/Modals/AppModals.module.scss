@@ -95,11 +95,12 @@
 
     &.masked {
         -webkit-text-security: disc;
-        color: transparent;
-        caret-color: $color-font;
+        color: $color-font;
 
-        &::placeholder {
-            color: $color-font-sub;
+        @supports not (-webkit-text-security: disc) {
+            color: transparent;
+            text-shadow: 0 0 8px $color-font;
+            caret-color: $color-font;
         }
     }
 

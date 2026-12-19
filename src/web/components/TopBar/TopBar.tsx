@@ -1,91 +1,11 @@
-import { useState } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Button, Input, Popover } from "@heroui/react";
+import { Button, Input } from "@heroui/react";
 import { TAB_TITLES } from "@/_defs/labels";
 import type { AgentSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
+import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import styles from "./TopBar.module.scss";
-
-function ActionConfirmPopover({
-    triggerLabel,
-    title,
-    description,
-    items,
-    confirmLabel,
-    danger = true,
-    onConfirm,
-}: {
-    triggerLabel: string;
-    title: string;
-    description: string;
-    items?: Array<{ id: string; title: string; detail?: string; detailTone?: "danger" | "muted" }>;
-    confirmLabel: string;
-    danger?: boolean;
-    onConfirm: () => Promise<void> | void;
-}) {
-    const [open, setOpen] = useState(false);
-    const [busy, setBusy] = useState(false);
-
-    const handleConfirm = async () => {
-        if(busy) return;
-        setBusy(true);
-        try {
-            await onConfirm();
-            setOpen(false);
-        }
-        finally {
-            setBusy(false);
-        }
-    };
-
-    const previewItems = (items ?? []).slice(0, 5);
-    const hiddenCount = Math.max(0, (items?.length ?? 0) - previewItems.length);
-
-    return (
-        <Popover isOpen={open} onOpenChange={setOpen}>
-            <Button variant="secondary" size="sm">
-                {triggerLabel}
-            </Button>
-            <Popover.Content placement="bottom end">
-                <Popover.Dialog className={styles.confirm_dialog}>
-                    <strong className={styles.confirm_title}>{title}</strong>
-                    <p className={styles.confirm_desc}>{description}</p>
-                    {previewItems.length > 0 && (
-                        <ul className={styles.confirm_list}>
-                            {previewItems.map((item) => (
-                                <li key={item.id}>
-                                    <span className={styles.confirm_item_name}>{item.title}</span>
-                                    {item.detail && (
-                                        <span className={item.detailTone === "muted" ? styles.confirm_item_muted : styles.confirm_item_detail}>
-                                            {item.detail}
-                                        </span>
-                                    )}
-                                </li>
-                            ))}
-                            {hiddenCount > 0 && (
-                                <li className={styles.confirm_more}>외 {hiddenCount}개</li>
-                            )}
-                        </ul>
-                    )}
-                    <div className={styles.confirm_actions}>
-                        <Button variant="secondary" size="sm" isDisabled={busy} onPress={() => setOpen(false)}>
-                            취소
-                        </Button>
-                        <Button
-                            variant={danger ? "danger" : "primary"}
-                            size="sm"
-                            isDisabled={busy}
-                            onPress={() => { void handleConfirm(); }}
-                        >
-                            {confirmLabel}
-                        </Button>
-                    </div>
-                </Popover.Dialog>
-            </Popover.Content>
-        </Popover>
-    );
-}
 
 interface TopBarProps {
     selectedProject: string;

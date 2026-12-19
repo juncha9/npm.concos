@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { Button, Input } from "@heroui/react";
+import { Icon } from "@iconify/react";
+import { Button, Input, Label } from "@heroui/react";
 import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatTokens, projectName } from "@/_libs/format";
+import { ICONS } from "@/_libs/icons";
+import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./InspectorPane.module.scss";
 
@@ -13,12 +16,12 @@ interface InspectorPaneProps {
     recentMessages: MessageSummary[];
     onSaveAgentName: (agentId: string, name: string) => Promise<void>;
     onSaveAgentRole: (agentId: string, role: string) => Promise<void>;
-    onRetireAgent: (agentId: string) => void;
-    onDeleteEndedAgent: (agentId: string) => void;
+    onRetireAgent: (agentId: string) => Promise<void>;
+    onDeleteEndedAgent: (agentId: string) => Promise<void>;
     onMoveTaskStatus: (task: TaskDetail, nextStatus: TaskStatus) => void;
-    onDeleteTask: (taskId: number) => void;
+    onDeleteTask: (taskId: number) => Promise<void>;
     onSelectMessage: (messageId: number) => void;
-    onDeleteMessage: (messageId: number) => void;
+    onDeleteMessage: (messageId: number) => Promise<void>;
     onGotoMessages: () => void;
 }
 
@@ -50,11 +53,17 @@ export function InspectorPane({
         setRoleDraft(currentAgentRole);
     }, [currentAgentId, currentAgentName, currentAgentRole]);
 
+    const nameDirty = nameDraft.trim().length > 0 && nameDraft.trim() !== currentAgentName.trim();
+    const roleDirty = roleDraft.trim() !== currentAgentRole.trim();
+
     const streamCard = (
         <div className={styles.card}>
             <div className={styles.card_top}>
                 <h4>최근 메시지 스트림</h4>
-                <Button variant="ghost" size="sm" onPress={onGotoMessages}>전체 보기</Button>
+                <Button variant="ghost" size="sm" onPress={onGotoMessages}>
+                    전체 보기
+                    <Icon icon={ICONS.chevronRight} width={13} height={13} />
+                </Button>
             </div>
             {recentMessages.length === 0 ? (
                 <small className={styles.muted}>최근 메시지가 없습니다.</small>
@@ -76,7 +85,11 @@ export function InspectorPane({
                             }}
                         >
                             <div className={styles.stream_head}>
-                                <span><strong>{msg.from_name}</strong> -&gt; {msg.to_name || "전체"}</span>
+                                <span className={styles.sender_pair}>
+                                    <strong>{msg.from_name}</strong>
+                                    <Icon icon={ICONS.chevronRight} width={12} height={12} />
+                                    <span>{msg.to_name || "전체"}</span>
+                                </span>
                                 <span className="tabular">{formatAgo(msg.at)}</span>
                             </div>
                             <p className={styles.pre_wrap}>{preview}</p>
@@ -134,44 +147,70 @@ export function InspectorPane({
                         </dl>
 
                         <form
-                            className={styles.inline_form}
+                            className={styles.labeled_form}
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                void onSaveAgentName(agent.agent_id, nameDraft.trim());
+                                if(nameDirty) {
+                                    void onSaveAgentName(agent.agent_id, nameDraft.trim());
+                                }
                             }}
                         >
-                            <Input
-                                value={nameDraft}
-                                onChange={(e) => setNameDraft(e.target.value)}
-                                placeholder="이름"
-                                aria-label="에이전트 이름"
-                                className={styles.flex_input}
-                            />
-                            <Button variant="secondary" size="sm" type="submit">저장</Button>
+                            <Label htmlFor="inspector-agent-name" className={styles.form_label}>이름</Label>
+                            <div className={styles.inline_form}>
+                                <Input
+                                    id="inspector-agent-name"
+                                    value={nameDraft}
+                                    onChange={(e) => setNameDraft(e.target.value)}
+                                    placeholder="에이전트 이름"
+                                    className={styles.flex_input}
+                                />
+                                <Button variant="secondary" size="sm" type="submit" isDisabled={!nameDirty}>저장</Button>
+                            </div>
                         </form>
 
                         <form
-                            className={styles.inline_form}
+                            className={styles.labeled_form}
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                void onSaveAgentRole(agent.agent_id, roleDraft.trim());
+                                if(roleDirty) {
+                                    void onSaveAgentRole(agent.agent_id, roleDraft.trim());
+                                }
                             }}
                         >
-                            <Input
-                                value={roleDraft}
-                                onChange={(e) => setRoleDraft(e.target.value)}
-                                placeholder="역할"
-                                aria-label="에이전트 역할"
-                                className={styles.flex_input}
-                            />
-                            <Button variant="secondary" size="sm" type="submit">저장</Button>
+                            <Label htmlFor="inspector-agent-role" className={styles.form_label}>역할</Label>
+                            <div className={styles.inline_form}>
+                                <Input
+                                    id="inspector-agent-role"
+                                    value={roleDraft}
+                                    onChange={(e) => setRoleDraft(e.target.value)}
+                                    placeholder="담당 역할"
+                                    className={styles.flex_input}
+                                />
+                                <Button variant="secondary" size="sm" type="submit" isDisabled={!roleDirty}>저장</Button>
+                            </div>
                         </form>
 
                         <div className={styles.end_row}>
                             {agent.ended ? (
-                                <Button variant="danger-soft" size="sm" onPress={() => onDeleteEndedAgent(agent.agent_id)}>삭제</Button>
+                                <ActionConfirmPopover
+                                    triggerLabel="삭제"
+                                    triggerVariant="danger-soft"
+                                    title="종료 카드 삭제"
+                                    description={`${agent.name} 종료 카드를 대기실 기록에서 삭제합니다.`}
+                                    confirmLabel="삭제"
+                                    danger
+                                    onConfirm={() => onDeleteEndedAgent(agent.agent_id)}
+                                />
                             ) : (
-                                <Button variant="danger-soft" size="sm" onPress={() => onRetireAgent(agent.agent_id)}>내리기</Button>
+                                <ActionConfirmPopover
+                                    triggerLabel="내리기"
+                                    triggerVariant="danger-soft"
+                                    title="에이전트 카드 내리기"
+                                    description={`${agent.name} 카드를 대기실에서 내립니다.`}
+                                    confirmLabel="내리기"
+                                    danger
+                                    onConfirm={() => onRetireAgent(agent.agent_id)}
+                                />
                             )}
                         </div>
                     </div>
@@ -231,7 +270,15 @@ export function InspectorPane({
                                     <Button variant="primary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "done")}>완료</Button>
                                 )}
                             </div>
-                            <Button variant="danger-soft" size="sm" onPress={() => onDeleteTask(taskDetail.id)}>삭제</Button>
+                            <ActionConfirmPopover
+                                triggerLabel="삭제"
+                                triggerVariant="danger-soft"
+                                title={`작업 #${taskDetail.id} 삭제`}
+                                description="작업과 진행 기록을 모두 삭제합니다."
+                                confirmLabel="삭제"
+                                danger
+                                onConfirm={() => onDeleteTask(taskDetail.id)}
+                            />
                         </div>
                         {taskDetail.waiting_on && (
                             <div className={styles.wait_box}>
@@ -287,12 +334,24 @@ export function InspectorPane({
                 <div className={styles.body}>
                     <div className={styles.card}>
                         <div className={styles.stream_head}>
-                            <span><strong>{messageDetail.from_name}</strong> -&gt; {messageDetail.to_name || "전체"}</span>
+                            <span className={styles.sender_pair}>
+                                <strong>{messageDetail.from_name}</strong>
+                                <Icon icon={ICONS.chevronRight} width={12} height={12} />
+                                <span>{messageDetail.to_name || "전체"}</span>
+                            </span>
                             <span className="tabular">{formatAgo(messageDetail.at)}</span>
                         </div>
                         <p className={styles.pre_wrap}>{messageDetail.text}</p>
                         <div className={styles.end_row}>
-                            <Button variant="danger-soft" size="sm" onPress={() => onDeleteMessage(messageDetail.id)}>삭제</Button>
+                            <ActionConfirmPopover
+                                triggerLabel="삭제"
+                                triggerVariant="danger-soft"
+                                title={`메시지 #${messageDetail.id} 삭제`}
+                                description="이 메시지를 대기실 기록에서 삭제합니다."
+                                confirmLabel="삭제"
+                                danger
+                                onConfirm={() => onDeleteMessage(messageDetail.id)}
+                            />
                         </div>
                     </div>
 
