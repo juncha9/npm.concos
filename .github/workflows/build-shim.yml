@@ -1,0 +1,108 @@
+name: Build concos-shim
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "ver/*"
+  pull_request:
+    paths:
+      - "shim/**"
+      - "packages/shim-*/**"
+      - "scripts/stage-shim-packages.mjs"
+      - ".github/workflows/build-shim.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target_id }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_id: win32-x64
+            runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            binary_name: concos-shim.exe
+          - target_id: win32-arm64
+            runner: windows-latest
+            rust_target: aarch64-pc-windows-msvc
+            binary_name: concos-shim.exe
+          - target_id: darwin-arm64
+            runner: macos-14
+            rust_target: aarch64-apple-darwin
+            binary_name: concos-shim
+          - target_id: darwin-x64
+            runner: macos-14
+            rust_target: x86_64-apple-darwin
+            binary_name: concos-shim
+          - target_id: linux-x64
+            runner: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            binary_name: concos-shim
+          - target_id: linux-arm64
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            binary_name: concos-shim
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Run Rust unit tests (native target)
+        if: matrix.target_id == 'win32-x64' || matrix.target_id == 'darwin-arm64' || matrix.target_id == 'linux-x64' || matrix.target_id == 'linux-arm64'
+        run: cargo test --manifest-path shim/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path shim/Cargo.toml --target ${{ matrix.rust_target }}
+
+      - name: Upload shim binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: concos-shim-${{ matrix.target_id }}
+          path: shim/target/${{ matrix.rust_target }}/release/${{ matrix.binary_name }}
+          if-no-files-found: error
+
+  stage:
+    name: Stage optionalDependencies packages
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download all 6 shim artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: shim-artifacts
+
+      - name: Stage and verify shim packages
+        run: node scripts/stage-shim-packages.mjs --artifacts shim-artifacts
+
+      - name: Verify npm pack dry-run for every shim package
+        run: |
+          for dir in packages/shim-*; do
+            echo "Checking $dir"
+            (cd "$dir" && npm pack --dry-run)
+          done
+
+      - name: Upload staged shim packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: staged-shim-packages
+          path: packages/shim-*/**
+          if-no-files-found: error
