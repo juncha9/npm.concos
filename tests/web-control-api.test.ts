@@ -230,7 +230,7 @@ describe("web control APIs (Task #123 2A)", () => {
         const patched = JSON.parse(patchRes.body) as { settings: { webUi: { enabled: boolean; port: number } }; closing: boolean };
         expect(patched.settings.webUi).toEqual({ enabled: false, port: 0 });
         expect(patched.closing).toBe(true);
-        expect(loadSettings(dataDirectory)).toEqual({ webUi: { enabled: false, port: 0 } });
+        expect(loadSettings(dataDirectory).webUi).toEqual({ enabled: false, port: 0 });
 
         // 4. POST /api/server/restart responds 200 before invoking restart handler
         const restartRes = await sendHttp(

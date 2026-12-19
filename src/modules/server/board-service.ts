@@ -387,6 +387,7 @@ export class BoardService implements WebBoardBackend {
         const server = this.getServerInfo();
         const current = loadSettings(server.dataDirectory);
         const next: ConcosSettings = {
+            ...current,
             webUi: {
                 enabled: input.enabled !== undefined ? input.enabled : current.webUi.enabled,
                 port: input.port !== undefined ? input.port : current.webUi.port,

@@ -80,11 +80,25 @@ function createSubscribableBackend() {
                 ipcEndpoint: "\\\\.\\pipe\\concos-ws",
                 webUi: { enabled: true, url: null },
             },
-            settings: { webUi: { enabled: true, port: 0 } },
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
             nativeShim: { active: false, path: null },
             data: { folder: "/tmp/concos-ws", database: null, newestBackup: null, failedWakes: 0, sessions: [] },
         }),
-        updateWebUiSettings: () => ({ settings: { webUi: { enabled: true, port: 0 } }, closing: false, url: null }),
+        updateWebUiSettings: () => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+            closing: false,
+            url: null,
+        }),
         requestServerRestart: () => ({ restarting: true }),
         requestServerStop: () => ({ stopping: true }),
         subscribe: (listener) => {

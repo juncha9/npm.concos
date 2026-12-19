@@ -2,8 +2,16 @@
 export type ValueSchema =
     | { type: "string"; minLength?: number; maxLength?: number; enum?: readonly string[]; description?: string }
     | { type: "integer"; minimum?: number; maximum?: number; description?: string }
-    | { type: "boolean"; description?: string }
+    | { type: "number"; minimum?: number; maximum?: number; description?: string }
+    | { type: "boolean"; const?: boolean; description?: string }
     | { type: "array"; items: ValueSchema; minItems?: number; maxItems?: number; description?: string }
+    | {
+        type: "object";
+        properties?: Record<string, ValueSchema>;
+        required?: readonly string[];
+        additionalProperties?: boolean | ValueSchema;
+        description?: string;
+    }
     | { anyOf: ValueSchema[]; description?: string };
 
 export interface InputSchema {
@@ -37,8 +45,14 @@ function kindName(schema: ValueSchema): string {
     if(schema.type == "integer") {
         return "an integer";
     }
+    if(schema.type == "number") {
+        return "a number";
+    }
     if(schema.type == "boolean") {
         return "true or false";
+    }
+    if(schema.type == "object") {
+        return "an object";
     }
     return "a list";
 }
@@ -50,24 +64,44 @@ function matchesKind(schema: ValueSchema, value: unknown): boolean {
     if(schema.type == "string") {
         return typeof value == "string";
     }
-    if(schema.type == "integer") {
+    if(schema.type == "integer" || schema.type == "number") {
         return typeof value == "number";
     }
     if(schema.type == "boolean") {
         return typeof value == "boolean";
+    }
+    if(schema.type == "object") {
+        return typeof value == "object" && value != null && Array.isArray(value) == false;
     }
     return Array.isArray(value);
 }
 
 function checkValue(schema: ValueSchema, value: unknown, path: string, problems: string[]): void {
     if("anyOf" in schema) {
-        // the alternative of the value's own kind names the problem best, e.g. `to` is a string or a list
-        const alternative = schema.anyOf.find((option) => matchesKind(option, value));
-        if(alternative == null) {
+        const matching = schema.anyOf.filter((option) => matchesKind(option, value));
+        if(matching.length == 0) {
             problems.push(`${path} must be ${schema.anyOf.map(kindName).join(" or ")}`);
             return;
         }
-        checkValue(alternative, value, path, problems);
+        if(matching.length == 1) {
+            checkValue(matching[0], value, path, problems);
+            return;
+        }
+        // Multiple alternatives share the same JS kind (e.g. object union): accept if any alternative passes.
+        let bestProblems: string[] | null = null;
+        for(const option of matching) {
+            const candidateProblems: string[] = [];
+            checkValue(option, value, path, candidateProblems);
+            if(candidateProblems.length == 0) {
+                return;
+            }
+            if(bestProblems == null || candidateProblems.length < bestProblems.length) {
+                bestProblems = candidateProblems;
+            }
+        }
+        if(bestProblems != null) {
+            problems.push(...bestProblems);
+        }
         return;
     }
 
@@ -107,9 +141,57 @@ function checkValue(schema: ValueSchema, value: unknown, path: string, problems:
         return;
     }
 
+    if(schema.type == "number") {
+        if(typeof value != "number" || Number.isFinite(value) == false) {
+            problems.push(`${path} must be a number`);
+            return;
+        }
+        if(schema.minimum != null && value < schema.minimum) {
+            problems.push(`${path} must be at least ${schema.minimum}`);
+        }
+        if(schema.maximum != null && value > schema.maximum) {
+            problems.push(`${path} must be at most ${schema.maximum}`);
+        }
+        return;
+    }
+
     if(schema.type == "boolean") {
         if(typeof value != "boolean") {
             problems.push(`${path} must be true or false`);
+            return;
+        }
+        if(schema.const !== undefined && value !== schema.const) {
+            problems.push(`${path} must be ${String(schema.const)}`);
+        }
+        return;
+    }
+
+    if(schema.type == "object") {
+        if(typeof value != "object" || value == null || Array.isArray(value) == true) {
+            problems.push(`${path} must be an object`);
+            return;
+        }
+        const record = value as Record<string, unknown>;
+        const properties = schema.properties ?? {};
+        for(const reqName of schema.required ?? []) {
+            if(record[reqName] === undefined) {
+                problems.push(`${path}.${reqName} is required`);
+            }
+        }
+        for(const [key, itemValue] of Object.entries(record)) {
+            if(itemValue === undefined) {
+                continue;
+            }
+            if(Object.hasOwn(properties, key) == true) {
+                checkValue(properties[key], itemValue, `${path}.${key}`, problems);
+                continue;
+            }
+            if(schema.additionalProperties === false) {
+                problems.push(`${path}.${key} is not allowed`);
+            }
+            else if(typeof schema.additionalProperties == "object" && schema.additionalProperties != null) {
+                checkValue(schema.additionalProperties, itemValue, `${path}.${key}`, problems);
+            }
         }
         return;
     }

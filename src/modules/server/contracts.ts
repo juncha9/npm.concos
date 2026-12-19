@@ -11,6 +11,24 @@ import type {
     TaskSummary,
 } from "../store/room-store";
 
+export interface DocsFolderConfig {
+    name: string;
+    root: string;
+    exclude?: string[];
+    maxBytes?: number;
+}
+
+export interface WorkspaceProfile {
+    /** Canonical workspace root path. */
+    workspacePath: string;
+    /** Whether ../<name>.docs and ./*.docs auto-detection is enabled (default true). */
+    autoDetectDocs?: boolean;
+    /** Extra docs folders attached to this workspace. */
+    docs?: DocsFolderConfig[];
+    /** Extra exclude patterns applied to auto-detected docs in this workspace. */
+    docsExclude?: string[];
+}
+
 export interface ConcosSettings {
     webUi: {
         /** Default false: no TCP port is opened. */
@@ -18,11 +36,41 @@ export interface ConcosSettings {
         /** Default 0: ephemeral loopback port. 1024..65535 pins a port. */
         port: number;
     };
+    modules: {
+        /** Built-in markdown docs module (librian). Default true. */
+        docs: { enabled: boolean };
+        /** Built-in env/secrets module (env-tweezers). Default true. */
+        secrets: { enabled: boolean };
+    };
+    /** Per-workspace overrides and extra docs folders. */
+    workspaces: WorkspaceProfile[];
+    /** Shared docs folders available across all workspaces. */
+    sharedDocs: DocsFolderConfig[];
 }
 
 export const DEFAULT_SETTINGS: ConcosSettings = {
     webUi: { enabled: false, port: 0 },
+    modules: {
+        docs: { enabled: true },
+        secrets: { enabled: true },
+    },
+    workspaces: [],
+    sharedDocs: [],
 };
+
+export interface PendingSecretView {
+    id: string;
+    workspacePath: string;
+    projectName: string;
+    agentId: string | null;
+    agentName: string | null;
+    file: string;
+    key: string;
+    multiline: boolean;
+    createdAt: string;
+    failed: boolean;
+    error: string | null;
+}
 
 export interface ServerInfo {
     version: string;
@@ -40,7 +88,7 @@ export interface ServerPidRecord {
     endpoint: string;
 }
 
-export type BoardChangeKind = "agents" | "messages" | "tasks" | "settings";
+export type BoardChangeKind = "agents" | "messages" | "tasks" | "settings" | "secrets" | "workspaces";
 
 export interface BoardChangeEvent {
     seq: number;

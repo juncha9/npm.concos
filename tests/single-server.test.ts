@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { IpcBoardClient } from "../src/modules/cli/board-client";
 import { RoomActivity } from "../src/modules/cli/room-activity";
+import { DEFAULT_SETTINGS } from "../src/modules/server/contracts";
 import type { BoardChangeEvent, WebUiRuntime } from "../src/modules/server/contracts";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
@@ -110,11 +111,11 @@ describe("single-server core", () => {
     }, E2E_TIMEOUT_MS);
 
     it("loads default settings on missing or corrupt settings.json without overwriting corrupt files, and attaches optional webUiRuntime on reload", async () => {
-        expect(loadSettings(dataDirectory)).toEqual({ webUi: { enabled: false, port: 0 } });
+        expect(loadSettings(dataDirectory)).toEqual(DEFAULT_SETTINGS);
 
         const filePath = settingsFilePath(dataDirectory);
         fs.writeFileSync(filePath, "{ not valid json", "utf8");
-        expect(loadSettings(dataDirectory)).toEqual({ webUi: { enabled: false, port: 0 } });
+        expect(loadSettings(dataDirectory)).toEqual(DEFAULT_SETTINGS);
         expect(fs.readFileSync(filePath, "utf8")).toBe("{ not valid json");
 
         let startedCount = 0;

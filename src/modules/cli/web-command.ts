@@ -105,6 +105,7 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
 
     if(turnOff == true) {
         const next: ConcosSettings = {
+            ...current,
             webUi: { enabled: false, port: current.webUi.port },
         };
         const info = await applySettingsAndReload(dataDirectory, next, false);
@@ -118,6 +119,7 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
     const needsSettingsUpdate = current.webUi.enabled == false || nextPort != current.webUi.port;
     if(needsSettingsUpdate == true) {
         const next: ConcosSettings = {
+            ...current,
             webUi: { enabled: true, port: nextPort },
         };
         await applySettingsAndReload(dataDirectory, next, true);
@@ -206,6 +208,7 @@ export async function showWebSettings(
         if(choice == "toggle") {
             const nextEnabled = settings.webUi.enabled == false;
             const next: ConcosSettings = {
+                ...settings,
                 webUi: { enabled: nextEnabled, port: settings.webUi.port },
             };
             const info = await applySettingsAndReload(dataDirectory, next, nextEnabled);
@@ -226,6 +229,7 @@ export async function showWebSettings(
                 });
                 const nextPort = parsePortValue(typed);
                 const next: ConcosSettings = {
+                    ...settings,
                     webUi: { enabled: settings.webUi.enabled, port: nextPort },
                 };
                 await applySettingsAndReload(dataDirectory, next, false);

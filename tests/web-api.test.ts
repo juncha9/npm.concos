@@ -147,11 +147,25 @@ function createSpyBackend() {
         })),
         getRuntimeInfo: vi.fn(() => ({
             server: backend.getServerInfo(),
-            settings: { webUi: { enabled: true, port: 0 } },
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
             nativeShim: { active: false, path: null },
             data: { folder: "/tmp/concos-api", database: null, newestBackup: null, failedWakes: 0, sessions: [] },
         })),
-        updateWebUiSettings: vi.fn(() => ({ settings: { webUi: { enabled: true, port: 0 } }, closing: false, url: null })),
+        updateWebUiSettings: vi.fn(() => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+            closing: false,
+            url: null,
+        })),
         requestServerRestart: vi.fn(() => ({ restarting: true as const })),
         requestServerStop: vi.fn(() => ({ stopping: true as const })),
         subscribe: vi.fn(() => () => {}),
