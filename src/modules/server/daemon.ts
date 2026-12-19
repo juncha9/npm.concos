@@ -2,11 +2,13 @@ import { HEARTBEAT_INTERVAL_MS } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { CONCOS_VERSION } from "../../_libs/version";
+import { inspectWake } from "../cli/setup";
 import { getHostAdapter, HOST_ADAPTERS } from "../hooks/adapters";
 import { processHook } from "../hooks/handler";
 import type { HookEvent, HostAdapter } from "../hooks/types";
 import { openDatabase } from "../store/database";
 import { RoomStore } from "../store/room-store";
+import { createWebUiServer } from "../web/http-server";
 import { BoardService } from "./board-service";
 import type {
     BoardActionName,
@@ -33,7 +35,6 @@ const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake 
 
 const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
     async start(backend, settings) {
-        const { createWebUiServer } = await import("../web/http-server");
         const server = await createWebUiServer({
             backend: backend,
             port: settings.webUi.port,
@@ -46,9 +47,8 @@ const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
     },
 };
 
-async function wakeRegistered(adapter: HostAdapter): Promise<boolean> {
+function wakeRegistered(adapter: HostAdapter): boolean {
     try {
-        const { inspectWake } = await import("../cli/setup");
         return inspectWake({ host: adapter.id });
     }
     catch {
@@ -196,7 +196,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             if(kind == "turn-end") {
                 wakeHub.scheduleDirectWake(adapter, normalized);
             }
-            else if(kind == "session-start" && await wakeRegistered(adapter) == true) {
+            else if(kind == "session-start" && wakeRegistered(adapter) == true) {
                 wakeHub.scheduleDirectWake(adapter, normalized);
             }
         }
