@@ -1,6 +1,6 @@
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Button, Input } from "@heroui/react";
+import { Alert, Button, Chip, Input } from "@heroui/react";
 import { TAB_TITLES } from "@/_defs/labels";
 import type { AgentSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
@@ -144,8 +144,12 @@ export function TopBar({
                         <div className={styles.metrics_right}>
                             {moduleFlags && (
                                 <>
-                                    <span className={styles.chip}>Docs {moduleFlags.docs ? "ON" : "OFF"}</span>
-                                    <span className={styles.chip}>Secrets {moduleFlags.secrets ? "ON" : "OFF"}</span>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
+                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
+                                    </Chip>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
+                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
+                                    </Chip>
                                 </>
                             )}
                             <UIFilterChip
@@ -231,33 +235,42 @@ export function TopBar({
                         <div className={styles.metrics_right}>
                             {moduleFlags && (
                                 <>
-                                    <span className={styles.chip}>Docs {moduleFlags.docs ? "ON" : "OFF"}</span>
-                                    <span className={styles.chip}>Secrets {moduleFlags.secrets ? "ON" : "OFF"}</span>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
+                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
+                                    </Chip>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
+                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
+                                    </Chip>
                                 </>
                             )}
-                            <span className={styles.chip}>{settingsMetrics.shimActive ? "Rust 심 활성" : "Node.js 폴백"}</span>
+                            <Chip variant="soft" size="sm" color={settingsMetrics.shimActive ? "success" : "default"}>
+                                {settingsMetrics.shimActive ? "Rust 심 활성" : "Node.js 폴백"}
+                            </Chip>
                         </div>
                     </>
                 )}
             </div>
 
             {errorMessage && (
-                <div className={`${styles.banner} ${styles.banner_error}`} role="alert">
-                    <Icon icon={ICONS.alert} width={15} height={15} />
-                    <span className={styles.banner_text}>{errorMessage}</span>
+                <Alert status="danger" className={styles.banner} role="alert">
+                    <Alert.Indicator />
+                    <Alert.Content>
+                        <Alert.Description className={styles.banner_text}>{errorMessage}</Alert.Description>
+                    </Alert.Content>
                     <Button variant="ghost" size="sm" isIconOnly aria-label="오류 닫기" onPress={onDismissError}>
                         <Icon icon={ICONS.x} width={15} height={15} />
                     </Button>
-                </div>
+                </Alert>
             )}
 
             {roomWarnings.length > 0 && (
-                <div className={`${styles.banner} ${isOverlapDanger ? styles.banner_error : styles.banner_warn}`}>
-                    <Icon icon={ICONS.alert} width={15} height={15} />
-                    <span className={styles.banner_text}>
-                        <strong>주의</strong> {roomWarnings.join(" ")}
-                    </span>
-                </div>
+                <Alert status={isOverlapDanger ? "danger" : "warning"} className={styles.banner}>
+                    <Alert.Indicator />
+                    <Alert.Content>
+                        <Alert.Title>주의</Alert.Title>
+                        <Alert.Description className={styles.banner_text}>{roomWarnings.join(" ")}</Alert.Description>
+                    </Alert.Content>
+                </Alert>
             )}
         </div>
     );

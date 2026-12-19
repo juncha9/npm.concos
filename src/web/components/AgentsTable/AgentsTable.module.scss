@@ -107,22 +107,12 @@
     }
 }
 
-.ctx_bar {
-    height: rem(4);
-    border-radius: $radius-pill;
-    background: $color-surface-secondary;
-    overflow: hidden;
+.ctx_progress {
     margin-top: $space-1;
 }
 
-.ctx_fill {
-    height: 100%;
-    border-radius: $radius-pill;
-    background: $color-primary;
-
-    &.high {
-        background: $color-warning;
-    }
+.ctx_track {
+    height: rem(4);
 }
 
 .ago_cell {

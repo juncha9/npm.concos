@@ -1,6 +1,6 @@
 import { Icon } from "@iconify/react";
 import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel } from "@akms/ui-kit";
-import { Button, Tabs } from "@heroui/react";
+import { Button, Card, Tabs } from "@heroui/react";
 import type { Key } from "@heroui/react";
 import type { PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
@@ -203,7 +203,7 @@ export function LeftRail({
             >
                 <div className={styles.footer_stack}>
                     {firstSecret != null && (
-                        <div className={styles.secret_card} data-secret-banner="true">
+                        <Card className={styles.secret_card} data-secret-banner="true">
                             <div className={styles.secret_head}>
                                 <Icon icon={ICONS.key} width={14} height={14} />
                                 <span>비밀 입력 대기 {pendingSecrets.length}건</span>
@@ -224,7 +224,7 @@ export function LeftRail({
                             >
                                 비밀 입력
                             </Button>
-                        </div>
+                        </Card>
                     )}
 
                     <div className={styles.activity_row} aria-label="최근 30분 활동">

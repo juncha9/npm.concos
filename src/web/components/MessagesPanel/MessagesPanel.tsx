@@ -1,4 +1,5 @@
 import { Icon } from "@iconify/react";
+import { Alert, Card, Chip, Spinner } from "@heroui/react";
 import type { MessageSummary } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -24,27 +25,39 @@ export function MessagesPanel({
     onDeleteMessage,
 }: MessagesPanelProps) {
     if(loading) {
-        return <div className={styles.messages_panel}><div className={styles.empty}>메시지를 불러오는 중입니다.</div></div>;
+        return (
+            <div className={styles.messages_panel}>
+                <div className={styles.empty_loading}>
+                    <Spinner size="sm" color="accent" />
+                    <span>메시지를 불러오는 중입니다.</span>
+                </div>
+            </div>
+        );
     }
 
     return (
         <div className={styles.messages_panel}>
-            <div className={styles.policy_note}>
-                <Icon icon={ICONS.messages} width={15} height={15} />
-                <span>보안을 위해 웹에서는 메시지 조회와 정리만 지원합니다. 메시지 전송은 터미널의 <code>concos</code> CLI를 사용하세요.</span>
-            </div>
+            <Alert status="default" className={styles.policy_note}>
+                <Alert.Indicator />
+                <Alert.Content>
+                    <Alert.Description>
+                        보안을 위해 웹에서는 메시지 조회와 정리만 지원합니다. 메시지 전송은 터미널의 <code>concos</code> CLI를 사용하세요.
+                    </Alert.Description>
+                </Alert.Content>
+            </Alert>
 
-            <section className={styles.feed_card}>
-                <div className={styles.feed_head}>
-                    <h2>
+            <Card className={styles.feed_card}>
+                <Card.Header className={styles.feed_head}>
+                    <Card.Title className={styles.feed_title}>
                         메시지 기록
-                        <span className={`${styles.count} tabular`}>{messages.length}</span>
-                    </h2>
+                        <Chip variant="soft" size="sm" className="tabular">{messages.length}</Chip>
+                    </Card.Title>
                     {searchQuery.trim() && (
                         <small>검색어: &quot;{searchQuery.trim()}&quot;</small>
                     )}
-                </div>
+                </Card.Header>
 
+                <Card.Content className={styles.feed_body}>
                 {messages.length === 0 ? (
                     <div className={styles.empty}>
                         <div className={styles.empty_icon}><Icon icon={ICONS.messages} width={22} height={22} /></div>
@@ -79,7 +92,7 @@ export function MessagesPanel({
                                 <div className={styles.msg_foot} onClick={(e) => e.stopPropagation()}>
                                     <div className={styles.topics}>
                                         {(msg.topics || []).map((topic) => (
-                                            <span key={topic} className={styles.topic_chip}>{topic}</span>
+                                            <Chip key={topic} variant="soft" size="sm">{topic}</Chip>
                                         ))}
                                     </div>
                                     <div className={styles.row_actions}>
@@ -98,7 +111,8 @@ export function MessagesPanel({
                         );
                     })
                 )}
-            </section>
+                </Card.Content>
+            </Card>
         </div>
     );
 }

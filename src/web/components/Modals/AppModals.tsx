@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import { UIPasswordField } from "@akms/ui-kit";
-import { Button, Input, Label, Modal, TextArea } from "@heroui/react";
+import { Alert, Button, Card, Chip, Input, Label, Modal, TextArea } from "@heroui/react";
 import { ACTION_LABELS } from "@/_defs/labels";
 import type { ConfirmModalState, PendingSecretItem, PreviewModalState, WaitingModalState } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
@@ -56,21 +56,27 @@ function SecretItemForm({
     };
 
     return (
-        <form className={styles.secret_card} onSubmit={handleSubmit}>
-            <div className={styles.secret_top}>
-                <div className={styles.inline_group}>
-                    <strong><code>{item.key}</code></strong>
-                    <span className={styles.chip}>{item.projectName}</span>
-                    {item.agentName && <StatusTag label={item.agentName} tone="accent" />}
+        <Card className={styles.secret_card}>
+            <form className={styles.secret_form} onSubmit={handleSubmit}>
+                <div className={styles.secret_top}>
+                    <div className={styles.inline_group}>
+                        <strong><code>{item.key}</code></strong>
+                        <Chip variant="soft" size="sm">{item.projectName}</Chip>
+                        {item.agentName && <StatusTag label={item.agentName} tone="accent" />}
+                    </div>
+                    <small className={styles.muted}>
+                        <code>{item.file}</code> · {formatAgo(item.createdAt)}
+                    </small>
                 </div>
-                <small className={styles.muted}>
-                    <code>{item.file}</code> · {formatAgo(item.createdAt)}
-                </small>
-            </div>
 
-            {item.failed && item.error && (
-                <div className={styles.err_box}>이전 저장 실패: {item.error}</div>
-            )}
+                {item.failed && item.error && (
+                    <Alert status="danger" className={styles.inline_alert}>
+                        <Alert.Indicator />
+                        <Alert.Content>
+                            <Alert.Description>이전 저장 실패: {item.error}</Alert.Description>
+                        </Alert.Content>
+                    </Alert>
+                )}
 
             {item.multiline ? (
                 <div className={styles.multiline_wrap}>
@@ -142,7 +148,8 @@ function SecretItemForm({
                     저장
                 </Button>
             </div>
-        </form>
+            </form>
+        </Card>
     );
 }
 
@@ -277,7 +284,12 @@ export function AppModals({
                         </Modal.Header>
                         <Modal.Body className={styles.modal_body}>
                             {(previewModal?.data.notes ?? []).length > 0 && (
-                                <div className={styles.warn_box}>{(previewModal?.data.notes ?? []).join(" ")}</div>
+                                <Alert status="warning" className={styles.inline_alert}>
+                                    <Alert.Indicator />
+                                    <Alert.Content>
+                                        <Alert.Description>{(previewModal?.data.notes ?? []).join(" ")}</Alert.Description>
+                                    </Alert.Content>
+                                </Alert>
                             )}
                             {(previewModal?.data.files ?? []).length === 0 ? (
                                 <small className={styles.muted}>표시할 변경 내역이 없습니다.</small>

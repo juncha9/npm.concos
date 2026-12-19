@@ -19,7 +19,7 @@ import {
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Icon } from "@iconify/react";
-import { Button, Card, Input, Label, TextArea } from "@heroui/react";
+import { Button, Card, Chip, Input, Label, Spinner, TextArea } from "@heroui/react";
 import type { TaskStatus, TaskSummary } from "@/_defs/types";
 import { formatAgo, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -134,7 +134,7 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
                         <Icon icon={ICONS.grip} width={14} height={14} />
                     </button>
                     <span className={`${styles.task_id} mono`}>#{task.id}</span>
-                    <span className={styles.project_chip}>{projectName(task.workspace_path)}</span>
+                    <Chip variant="soft" size="sm" className={styles.project_chip}>{projectName(task.workspace_path)}</Chip>
                 </div>
                 <span className={`${styles.updated} tabular`}>{formatAgo(task.updated_at)}</span>
             </div>
@@ -149,39 +149,42 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
                 <span className={styles.people} title={people}>{people}</span>
                 <div className={styles.moves}>
                     {task.status !== "open" && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="secondary"
+                            size="sm"
                             className={styles.move_btn}
                             data-action="task-status"
                             data-task-id={task.id}
                             data-status="open"
-                            onClick={() => onMoveStatus(task, "open")}
+                            onPress={() => onMoveStatus(task, "open")}
                         >
                             진행
-                        </button>
+                        </Button>
                     )}
                     {task.status !== "waiting" && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="secondary"
+                            size="sm"
                             className={styles.move_btn}
                             data-action="open-waiting-modal"
                             data-task-id={task.id}
-                            onClick={() => onMoveStatus(task, "waiting")}
+                            onPress={() => onMoveStatus(task, "waiting")}
                         >
                             대기
-                        </button>
+                        </Button>
                     )}
                     {task.status !== "done" && (
-                        <button
-                            type="button"
+                        <Button
+                            variant="secondary"
+                            size="sm"
                             className={styles.move_btn}
                             data-action="task-status"
                             data-task-id={task.id}
                             data-status="done"
-                            onClick={() => onMoveStatus(task, "done")}
+                            onPress={() => onMoveStatus(task, "done")}
                         >
                             완료
-                        </button>
+                        </Button>
                     )}
                 </div>
             </div>
@@ -212,7 +215,7 @@ function KanbanColumn({ status, label, tasks, selectedTaskId, onSelect, onMoveSt
                     <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-hidden="true" />
                     <span>{label}</span>
                 </span>
-                <span className={`${styles.count_chip} tabular`}>{tasks.length}</span>
+                <Chip variant="soft" size="sm" className={`${styles.count_chip} tabular`}>{tasks.length}</Chip>
             </div>
 
             <SortableContext items={tasks.map((t) => taskItemId(t.id))} strategy={verticalListSortingStrategy}>
@@ -327,7 +330,10 @@ export function TasksKanban({
     if(loading) {
         return (
             <div className={styles.tasks_kanban}>
-                <div className={styles.empty_loading}>작업 목록을 불러오는 중입니다.</div>
+                <div className={styles.empty_loading}>
+                    <Spinner size="sm" color="accent" />
+                    <span>작업 목록을 불러오는 중입니다.</span>
+                </div>
             </div>
         );
     }
@@ -407,7 +413,7 @@ export function TasksKanban({
                         <div className={`${styles.card} ${styles.overlay_card}`}>
                             <div className={styles.card_top}>
                                 <span className={`${styles.task_id} mono`}>#{activeTask.id}</span>
-                                <span className={styles.project_chip}>{projectName(activeTask.workspace_path)}</span>
+                                <Chip variant="soft" size="sm" className={styles.project_chip}>{projectName(activeTask.workspace_path)}</Chip>
                             </div>
                             <div className={styles.title}>{activeTask.title}</div>
                         </div>

@@ -29,8 +29,10 @@
 .secret_card {
     padding: $space-3;
     border-radius: $radius-md;
-    background: $color-background;
     border: 1px solid $color-border;
+}
+
+.secret_form {
     display: flex;
     flex-direction: column;
     gap: $space-3;
@@ -51,35 +53,14 @@
     gap: $space-2;
 }
 
-.chip {
-    display: inline-flex;
-    align-items: center;
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
-    font-size: $text-xs;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
-}
-
 .muted {
     color: $color-font-sub;
     font-size: $text-xs;
 }
 
-.err_box {
+.inline_alert {
     padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-danger-soft;
-    color: $color-danger-soft-fg;
-    font-size: $text-sm;
-}
-
-.warn_box {
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-warning-soft;
-    color: $color-warning-soft-fg;
-    font-size: $text-sm;
+    word-break: keep-all;
 }
 
 .multiline_wrap {

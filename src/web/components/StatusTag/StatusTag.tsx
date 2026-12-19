@@ -1,5 +1,5 @@
 import { Icon } from "@iconify/react";
-import { Button, Popover } from "@heroui/react";
+import { Button, Chip, Popover } from "@heroui/react";
 import { HELP_COPY } from "@/_defs/labels";
 import type { AgentSummary, TaskStatus } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
@@ -9,10 +9,10 @@ export type TagTone = "default" | "accent" | "success" | "warning" | "danger";
 
 export function StatusTag({ label, tone = "default", pulse = false }: { label: string; tone?: TagTone; pulse?: boolean }) {
     return (
-        <span className={`${styles.status_tag} ${styles[tone]} ${pulse ? styles.pulse : ""}`}>
+        <Chip variant="soft" size="sm" color={tone} className={`${styles.status_tag} ${pulse ? styles.pulse : ""}`}>
             <span className={styles.dot} aria-hidden="true" />
-            <span>{label}</span>
-        </span>
+            <Chip.Label>{label}</Chip.Label>
+        </Chip>
     );
 }
 

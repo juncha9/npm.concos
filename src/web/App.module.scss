@@ -36,28 +36,3 @@
     min-width: 0;
     container: mainpane / inline-size;
 }
-
-.toast {
-    position: fixed;
-    bottom: $space-5;
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: calc(100% - $space-6);
-    width: max-content;
-    background: $color-overlay;
-    border: 1px solid $color-border;
-    box-shadow: var(--overlay-shadow);
-    border-radius: rem(10);
-    padding: rem(10) $space-4;
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    z-index: 60;
-    font-size: $text-base;
-    color: $color-font;
-}
-
-.toast_icon {
-    color: $color-success;
-    flex-shrink: 0;
-}

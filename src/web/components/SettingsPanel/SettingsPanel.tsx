@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Button, Input, ListBox, Select, Switch } from "@heroui/react";
+import { Alert, Button, Card, Chip, Input, Label, ListBox, Select, Spinner, Switch } from "@heroui/react";
 import type { Key } from "@heroui/react";
 import { CLIENT_STATE_META } from "@/_defs/labels";
 import type { ClientStatusItem, DocsFolderCheckResult, RuntimeInfo, WorkspacesResponse } from "@/_defs/types";
@@ -69,13 +69,15 @@ export function SettingsPanel({
     if(webUiClosed) {
         return (
             <div className={styles.settings_panel}>
-                <section className={styles.card}>
-                    <div className={styles.empty}>
-                        <div className={styles.empty_icon}><Icon icon={ICONS.server} width={22} height={22} /></div>
-                        <h3>웹 대시보드가 종료되었습니다</h3>
-                        <p>127.0.0.1 TCP 포트가 닫혔습니다. 다시 열려면 터미널에서 <code className={styles.inline_code}>concos web</code>을 실행하세요.</p>
-                    </div>
-                </section>
+                <Card className={styles.card}>
+                    <Card.Content className={styles.card_content}>
+                        <div className={styles.empty}>
+                            <div className={styles.empty_icon}><Icon icon={ICONS.server} width={22} height={22} /></div>
+                            <h3>웹 대시보드가 종료되었습니다</h3>
+                            <p>127.0.0.1 TCP 포트가 닫혔습니다. 다시 열려면 터미널에서 <code className={styles.inline_code}>concos web</code>을 실행하세요.</p>
+                        </div>
+                    </Card.Content>
+                </Card>
             </div>
         );
     }
@@ -139,12 +141,16 @@ export function SettingsPanel({
     return (
         <div className={styles.settings_panel}>
             {/* 1. Clients */}
-            <section className={styles.card}>
-                <div className={styles.card_head}>
-                    <h2>클라이언트 연결 (MCP · Hooks)</h2>
-                </div>
+            <Card className={styles.card}>
+                <Card.Header className={styles.card_head}>
+                    <Card.Title className={styles.card_title}>클라이언트 연결 (MCP · Hooks)</Card.Title>
+                </Card.Header>
+                <Card.Content className={styles.card_content}>
                 {clients == null ? (
-                    <div className={styles.card_body}><small>클라이언트 등록 정보를 불러오는 중입니다.</small></div>
+                    <div className={`${styles.card_body} ${styles.loading_inline}`}>
+                        <Spinner size="sm" color="accent" />
+                        <small>클라이언트 등록 정보를 불러오는 중입니다.</small>
+                    </div>
                 ) : visibleClients.length === 0 ? (
                     <div className={styles.card_body}><small>표시할 클라이언트가 없습니다.</small></div>
                 ) : (
@@ -162,7 +168,7 @@ export function SettingsPanel({
                                                 tone={client.hooksState === "on" ? "success" : client.hooksState === "partial" ? "warning" : "default"}
                                             />
                                         ) : (
-                                            <span className={styles.chip}>Hooks 미지원</span>
+                                            <Chip variant="soft" size="sm">Hooks 미지원</Chip>
                                         )}
                                         {client.supportsWake && (
                                             <StatusTag
@@ -210,13 +216,15 @@ export function SettingsPanel({
                         );
                     })
                 )}
-            </section>
+                </Card.Content>
+            </Card>
 
             {/* 2. Built-in Modules */}
-            <section className={styles.card}>
-                <div className={styles.card_head}>
-                    <h2>내장 모듈 <HelpPopover topic="modules" /></h2>
-                </div>
+            <Card className={styles.card}>
+                <Card.Header className={styles.card_head}>
+                    <Card.Title className={styles.card_title}>내장 모듈 <HelpPopover topic="modules" /></Card.Title>
+                </Card.Header>
+                <Card.Content className={styles.card_content}>
                 <div className={styles.row}>
                     <div className={styles.row_top}>
                         <div>
@@ -257,15 +265,20 @@ export function SettingsPanel({
                         </Switch>
                     </div>
                 </div>
-            </section>
+                </Card.Content>
+            </Card>
 
             {/* 3. Workspaces & Docs */}
-            <section className={styles.card}>
-                <div className={styles.card_head}>
-                    <h2>워크스페이스 · 문서 폴더 <HelpPopover topic="workspaces" /></h2>
-                </div>
+            <Card className={styles.card}>
+                <Card.Header className={styles.card_head}>
+                    <Card.Title className={styles.card_title}>워크스페이스 · 문서 폴더 <HelpPopover topic="workspaces" /></Card.Title>
+                </Card.Header>
+                <Card.Content className={styles.card_content}>
                 {workspacesInfo == null ? (
-                    <div className={styles.card_body}><small>워크스페이스 정보를 불러오는 중입니다.</small></div>
+                    <div className={`${styles.card_body} ${styles.loading_inline}`}>
+                        <Spinner size="sm" color="accent" />
+                        <small>워크스페이스 정보를 불러오는 중입니다.</small>
+                    </div>
                 ) : (
                     <>
                         {visibleWorkspaces.length === 0 ? (
@@ -281,18 +294,22 @@ export function SettingsPanel({
                                                 <strong>{ws.projectName}</strong>
                                                 {ws.secrets?.hasCredsDir
                                                     ? <StatusTag label=".creds 감지" tone="success" />
-                                                    : <span className={styles.chip}>.creds 없음</span>}
+                                                    : <Chip variant="soft" size="sm">.creds 없음</Chip>}
                                                 {ws.secrets?.hasEnvFile
                                                     ? <StatusTag label=".env 감지" tone="success" />
-                                                    : <span className={styles.chip}>.env 없음</span>}
+                                                    : <Chip variant="soft" size="sm">.env 없음</Chip>}
                                             </div>
                                             <span className={`${styles.mono_path} mono`}>{ws.workspacePath}</span>
                                         </div>
 
                                         {warnings.length > 0 && (
-                                            <div className={styles.warn_box}>
-                                                <strong>.gitignore 점검</strong> {warnings.join(" ")}
-                                            </div>
+                                            <Alert status="warning" className={styles.inline_alert}>
+                                                <Alert.Indicator />
+                                                <Alert.Content>
+                                                    <Alert.Title>.gitignore 점검</Alert.Title>
+                                                    <Alert.Description>{warnings.join(" ")}</Alert.Description>
+                                                </Alert.Content>
+                                            </Alert>
                                         )}
 
                                         {docs.length === 0 ? (
@@ -303,7 +320,7 @@ export function SettingsPanel({
                                                     <div className={styles.inline_group}>
                                                         <Icon icon={ICONS.folder} width={14} height={14} />
                                                         <strong>{lib.name}</strong>
-                                                        <span className={styles.chip}>{lib.source}</span>
+                                                        <Chip variant="soft" size="sm">{lib.source}</Chip>
                                                         <StatusTag
                                                             label={lib.available ? `${lib.fileCount ?? 0}개 파일` : "경로 없음"}
                                                             tone={lib.available ? "success" : "danger"}
@@ -337,7 +354,7 @@ export function SettingsPanel({
                                         <div className={styles.inline_group}>
                                             <Icon icon={ICONS.folder} width={14} height={14} />
                                             <strong>{lib.name}</strong>
-                                            <span className={styles.chip}>shared</span>
+                                            <Chip variant="soft" size="sm">shared</Chip>
                                             <StatusTag
                                                 label={lib.available ? `${lib.fileCount ?? 0}개 파일` : "경로 없음"}
                                                 tone={lib.available ? "success" : "danger"}
@@ -419,14 +436,24 @@ export function SettingsPanel({
 
                                 {docsCheckResult != null && (
                                     docsCheckResult.ok === false ? (
-                                        <div className={styles.err_box}>{docsCheckResult.message || "폴더를 확인할 수 없습니다."}</div>
+                                        <Alert status="danger" className={styles.inline_alert}>
+                                            <Alert.Indicator />
+                                            <Alert.Content>
+                                                <Alert.Description>{docsCheckResult.message || "폴더를 확인할 수 없습니다."}</Alert.Description>
+                                            </Alert.Content>
+                                        </Alert>
                                     ) : (
-                                        <div className={styles.ok_box}>
-                                            마크다운 파일 {docsCheckResult.files ?? 0}개{docsCheckResult.truncated ? "+" : ""} · 총 {formatBytes(docsCheckResult.totalBytes)}
-                                            {(docsCheckResult.largest ?? []).length > 0
-                                                ? ` · 큰 파일: ${(docsCheckResult.largest ?? []).map((item) => `${item.path} (${formatBytes(item.bytes)})`).join(", ")}`
-                                                : ""}
-                                        </div>
+                                        <Alert status="success" className={styles.inline_alert}>
+                                            <Alert.Indicator />
+                                            <Alert.Content>
+                                                <Alert.Description>
+                                                    마크다운 파일 {docsCheckResult.files ?? 0}개{docsCheckResult.truncated ? "+" : ""} · 총 {formatBytes(docsCheckResult.totalBytes)}
+                                                    {(docsCheckResult.largest ?? []).length > 0
+                                                        ? ` · 큰 파일: ${(docsCheckResult.largest ?? []).map((item) => `${item.path} (${formatBytes(item.bytes)})`).join(", ")}`
+                                                        : ""}
+                                                </Alert.Description>
+                                            </Alert.Content>
+                                        </Alert>
                                     )
                                 )}
 
@@ -450,16 +477,17 @@ export function SettingsPanel({
                         </div>
                     </>
                 )}
-            </section>
+                </Card.Content>
+            </Card>
 
             {/* 4. Web UI & Runtime */}
-            <section className={styles.card}>
-                <div className={styles.card_head}>
-                    <h2>웹 대시보드 · 런타임</h2>
-                </div>
-                <div className={styles.card_body}>
+            <Card className={styles.card}>
+                <Card.Header className={styles.card_head}>
+                    <Card.Title className={styles.card_title}>웹 대시보드 · 런타임</Card.Title>
+                </Card.Header>
+                <Card.Content className={styles.card_body}>
                     <form className={styles.port_form} onSubmit={handlePortSubmit}>
-                        <label htmlFor="web-ui-port-input" className={styles.port_label}>웹 포트</label>
+                        <Label htmlFor="web-ui-port-input" className={styles.port_label}>웹 포트</Label>
                         <Input
                             id="web-ui-port-input"
                             value={portInput}
@@ -491,7 +519,7 @@ export function SettingsPanel({
                                         <code>{shim.path || ""}</code>
                                     </span>
                                 ) : (
-                                    <span className={styles.chip}>Node.js 폴백</span>
+                                    <Chip variant="soft" size="sm">Node.js 폴백</Chip>
                                 )}
                             </dd>
                         </div>
@@ -508,37 +536,39 @@ export function SettingsPanel({
                             <dd>{sessionsText}</dd>
                         </div>
                     </dl>
-                </div>
-            </section>
+                </Card.Content>
+            </Card>
 
             {/* 5. Danger Zone */}
-            <section className={styles.danger_zone} data-danger-zone="true">
-                <div className={styles.danger_head}>
+            <Card className={styles.danger_zone} data-danger-zone="true">
+                <Card.Header className={styles.danger_head}>
                     <Icon icon={ICONS.alert} width={16} height={16} />
                     <span>위험 구역</span>
-                </div>
-                <div className={styles.danger_row}>
-                    <div>
-                        <strong>웹 대시보드 끄기</strong>
-                        <p>127.0.0.1 TCP 포트를 닫고 CLI 전용 모드로 전환합니다.</p>
+                </Card.Header>
+                <Card.Content className={styles.card_content}>
+                    <div className={styles.danger_row}>
+                        <div>
+                            <strong>웹 대시보드 끄기</strong>
+                            <p>127.0.0.1 TCP 포트를 닫고 CLI 전용 모드로 전환합니다.</p>
+                        </div>
+                        <Button variant="danger-soft" size="sm" onPress={onDisableWebUi}>웹 끄기</Button>
                     </div>
-                    <Button variant="danger-soft" size="sm" onPress={onDisableWebUi}>웹 끄기</Button>
-                </div>
-                <div className={styles.danger_row}>
-                    <div>
-                        <strong>단일 서버 재시작</strong>
-                        <p>실행 중인 단일 서버를 다시 시작합니다. 연결된 세션은 자동으로 복구됩니다.</p>
+                    <div className={styles.danger_row}>
+                        <div>
+                            <strong>단일 서버 재시작</strong>
+                            <p>실행 중인 단일 서버를 다시 시작합니다. 연결된 세션은 자동으로 복구됩니다.</p>
+                        </div>
+                        <Button variant="danger-soft" size="sm" onPress={onRestartServer}>재시작</Button>
                     </div>
-                    <Button variant="danger-soft" size="sm" onPress={onRestartServer}>재시작</Button>
-                </div>
-                <div className={styles.danger_row}>
-                    <div>
-                        <strong>단일 서버 중지</strong>
-                        <p>단일 서버 프로세스를 종료합니다. 이 웹 대시보드 연결도 함께 끊어집니다.</p>
+                    <div className={styles.danger_row}>
+                        <div>
+                            <strong>단일 서버 중지</strong>
+                            <p>단일 서버 프로세스를 종료합니다. 이 웹 대시보드 연결도 함께 끊어집니다.</p>
+                        </div>
+                        <Button variant="danger-soft" size="sm" onPress={onStopServer}>중지</Button>
                     </div>
-                    <Button variant="danger-soft" size="sm" onPress={onStopServer}>중지</Button>
-                </div>
-            </section>
+                </Card.Content>
+            </Card>
         </div>
     );
 }

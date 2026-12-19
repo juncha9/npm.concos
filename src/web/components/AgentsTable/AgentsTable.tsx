@@ -1,5 +1,5 @@
 import { Icon } from "@iconify/react";
-import { Button } from "@heroui/react";
+import { Button, ProgressBar, Spinner } from "@heroui/react";
 import type { AgentSummary } from "@/_defs/types";
 import { contextPercent, formatAgo, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -26,7 +26,7 @@ export function AgentsTable({
     if(loading) {
         return (
             <div className={styles.empty}>
-                <div className={styles.empty_icon}><Icon icon={ICONS.agents} width={22} height={22} /></div>
+                <div className={styles.empty_icon}><Spinner size="md" color="accent" /></div>
                 <h3>에이전트 정보를 불러오는 중입니다</h3>
                 <p>단일 서버에서 현재 상태를 읽고 있습니다.</p>
             </div>
@@ -105,12 +105,19 @@ export function AgentsTable({
 
                         <div className={`${styles.ctx_cell} tabular`}>
                             <div>{formatTokens(agent.context)}</div>
-                            <div className={styles.ctx_bar}>
-                                <div
-                                    className={`${styles.ctx_fill} ${pct >= 75 ? styles.high : ""}`}
-                                    style={{ width: `${pct}%` }}
-                                />
-                            </div>
+                            <ProgressBar
+                                value={pct}
+                                minValue={0}
+                                maxValue={100}
+                                color={pct >= 75 ? "warning" : "accent"}
+                                size="sm"
+                                aria-label={`${agent.name} 컨텍스트 사용률`}
+                                className={styles.ctx_progress}
+                            >
+                                <ProgressBar.Track className={styles.ctx_track}>
+                                    <ProgressBar.Fill />
+                                </ProgressBar.Track>
+                            </ProgressBar>
                         </div>
 
                         <div className={`${styles.ago_cell} tabular`}>{formatAgo(agent.updated_at)}</div>

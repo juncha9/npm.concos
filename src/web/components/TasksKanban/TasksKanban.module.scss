@@ -106,12 +106,8 @@
 }
 
 .count_chip {
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
     font-size: $text-xs;
     font-weight: 600;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
 }
 
 .col_list {
@@ -204,11 +200,7 @@
 }
 
 .project_chip {
-    padding: rem(1) rem(6);
-    border-radius: $radius-sm;
     font-size: $text-xs;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
     white-space: nowrap;
 }
 
@@ -257,25 +249,20 @@
 }
 
 .move_btn {
-    border: 0;
+    height: auto;
+    min-height: rem(24);
     padding: rem(2) rem(8);
-    border-radius: $radius-sm;
     font-size: $text-xs;
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
-    cursor: pointer;
-    background: $color-surface-secondary;
-    color: $color-font;
-
-    &:hover {
-        background: $color-primary;
-        color: $color-primary-fg;
-    }
 }
 
 .empty_loading {
     padding: $space-8;
-    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: $space-2;
     color: $color-font-sub;
 }

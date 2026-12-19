@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Button, Input, Label } from "@heroui/react";
+import { Alert, Button, Card, Chip, Input, Label } from "@heroui/react";
 import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -57,47 +57,49 @@ export function InspectorPane({
     const roleDirty = roleDraft.trim() !== currentAgentRole.trim();
 
     const streamCard = (
-        <div className={styles.card}>
-            <div className={styles.card_top}>
-                <h4>최근 메시지 스트림</h4>
+        <Card className={styles.card}>
+            <Card.Header className={styles.card_top}>
+                <Card.Title className={styles.card_title}>최근 메시지 스트림</Card.Title>
                 <Button variant="ghost" size="sm" onPress={onGotoMessages}>
                     전체 보기
                     <Icon icon={ICONS.chevronRight} width={13} height={13} />
                 </Button>
-            </div>
-            {recentMessages.length === 0 ? (
-                <small className={styles.muted}>최근 메시지가 없습니다.</small>
-            ) : (
-                recentMessages.slice(0, 6).map((msg) => {
-                    const preview = msg.text.length > 110 ? `${msg.text.slice(0, 110)}...` : msg.text;
-                    return (
-                        <div
-                            key={msg.id}
-                            className={styles.stream_item}
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => onSelectMessage(msg.id)}
-                            onKeyDown={(e) => {
-                                if(e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    onSelectMessage(msg.id);
-                                }
-                            }}
-                        >
-                            <div className={styles.stream_head}>
-                                <span className={styles.sender_pair}>
-                                    <strong>{msg.from_name}</strong>
-                                    <Icon icon={ICONS.chevronRight} width={12} height={12} />
-                                    <span>{msg.to_name || "전체"}</span>
-                                </span>
-                                <span className="tabular">{formatAgo(msg.at)}</span>
+            </Card.Header>
+            <Card.Content className={styles.card_content}>
+                {recentMessages.length === 0 ? (
+                    <small className={styles.muted}>최근 메시지가 없습니다.</small>
+                ) : (
+                    recentMessages.slice(0, 6).map((msg) => {
+                        const preview = msg.text.length > 110 ? `${msg.text.slice(0, 110)}...` : msg.text;
+                        return (
+                            <div
+                                key={msg.id}
+                                className={styles.stream_item}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => onSelectMessage(msg.id)}
+                                onKeyDown={(e) => {
+                                    if(e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        onSelectMessage(msg.id);
+                                    }
+                                }}
+                            >
+                                <div className={styles.stream_head}>
+                                    <span className={styles.sender_pair}>
+                                        <strong>{msg.from_name}</strong>
+                                        <Icon icon={ICONS.chevronRight} width={12} height={12} />
+                                        <span>{msg.to_name || "전체"}</span>
+                                    </span>
+                                    <span className="tabular">{formatAgo(msg.at)}</span>
+                                </div>
+                                <p className={styles.pre_wrap}>{preview}</p>
                             </div>
-                            <p className={styles.pre_wrap}>{preview}</p>
-                        </div>
-                    );
-                })
-            )}
-        </div>
+                        );
+                    })
+                )}
+            </Card.Content>
+        </Card>
     );
 
     if(mode === "agent" && agentDetail != null) {
@@ -112,134 +114,146 @@ export function InspectorPane({
                 </div>
 
                 <div className={styles.body}>
-                    <div className={styles.card}>
-                        <h4>세션 요약</h4>
-                        <div className={styles.chip_row}>
-                            <span className={styles.chip}>{agent.client}</span>
-                            <span className={styles.chip}>{projectName(agent.workspace_path)}</span>
-                            <span className={`${styles.chip} tabular`}>ctx {formatTokens(agent.context)}</span>
-                        </div>
-                        <small className={`${styles.mono_small} mono`}>{agent.agent_id}</small>
-
-                        {agent.blocker && (
-                            <div className={styles.blocker_box}>
-                                <strong>막힘 ({formatAgo(agent.blocker_since)})</strong> {agent.blocker}
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>세션 요약</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            <div className={styles.chip_row}>
+                                <Chip variant="soft" size="sm">{agent.client}</Chip>
+                                <Chip variant="soft" size="sm">{projectName(agent.workspace_path)}</Chip>
+                                <Chip variant="soft" size="sm" className="tabular">ctx {formatTokens(agent.context)}</Chip>
                             </div>
-                        )}
+                            <small className={`${styles.mono_small} mono`}>{agent.agent_id}</small>
 
-                        <dl className={styles.kv_dl}>
-                            <div>
-                                <dt>현재 작업</dt>
-                                <dd>{agent.task || "없음"}</dd>
-                            </div>
-                            {agent.next_step && (
+                            {agent.blocker && (
+                                <Alert status="danger" className={styles.inline_alert}>
+                                    <Alert.Indicator />
+                                    <Alert.Content>
+                                        <Alert.Title>막힘 ({formatAgo(agent.blocker_since)})</Alert.Title>
+                                        <Alert.Description>{agent.blocker}</Alert.Description>
+                                    </Alert.Content>
+                                </Alert>
+                            )}
+
+                            <dl className={styles.kv_dl}>
                                 <div>
-                                    <dt>다음 단계</dt>
-                                    <dd>{agent.next_step}</dd>
+                                    <dt>현재 작업</dt>
+                                    <dd>{agent.task || "없음"}</dd>
                                 </div>
-                            )}
-                            {folder && (
-                                <div>
-                                    <dt>폴더</dt>
-                                    <dd><code>{folder}</code></dd>
-                                </div>
-                            )}
-                        </dl>
-
-                        <form
-                            className={styles.labeled_form}
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                if(nameDirty) {
-                                    void onSaveAgentName(agent.agent_id, nameDraft.trim());
-                                }
-                            }}
-                        >
-                            <Label htmlFor="inspector-agent-name" className={styles.form_label}>이름</Label>
-                            <div className={styles.inline_form}>
-                                <Input
-                                    id="inspector-agent-name"
-                                    value={nameDraft}
-                                    onChange={(e) => setNameDraft(e.target.value)}
-                                    placeholder="에이전트 이름"
-                                    className={styles.flex_input}
-                                />
-                                <Button variant="secondary" size="sm" type="submit" isDisabled={!nameDirty}>저장</Button>
-                            </div>
-                        </form>
-
-                        <form
-                            className={styles.labeled_form}
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                if(roleDirty) {
-                                    void onSaveAgentRole(agent.agent_id, roleDraft.trim());
-                                }
-                            }}
-                        >
-                            <Label htmlFor="inspector-agent-role" className={styles.form_label}>역할</Label>
-                            <div className={styles.inline_form}>
-                                <Input
-                                    id="inspector-agent-role"
-                                    value={roleDraft}
-                                    onChange={(e) => setRoleDraft(e.target.value)}
-                                    placeholder="담당 역할"
-                                    className={styles.flex_input}
-                                />
-                                <Button variant="secondary" size="sm" type="submit" isDisabled={!roleDirty}>저장</Button>
-                            </div>
-                        </form>
-
-                        <div className={styles.end_row}>
-                            {agent.ended ? (
-                                <ActionConfirmPopover
-                                    triggerLabel="삭제"
-                                    triggerVariant="danger-soft"
-                                    title="종료 카드 삭제"
-                                    description={`${agent.name} 종료 카드를 대기실 기록에서 삭제합니다.`}
-                                    confirmLabel="삭제"
-                                    danger
-                                    onConfirm={() => onDeleteEndedAgent(agent.agent_id)}
-                                />
-                            ) : (
-                                <ActionConfirmPopover
-                                    triggerLabel="내리기"
-                                    triggerVariant="danger-soft"
-                                    title="에이전트 카드 내리기"
-                                    description={`${agent.name} 카드를 대기실에서 내립니다.`}
-                                    confirmLabel="내리기"
-                                    danger
-                                    onConfirm={() => onRetireAgent(agent.agent_id)}
-                                />
-                            )}
-                        </div>
-                    </div>
-
-                    <div className={styles.card}>
-                        <h4>대기 메시지 ({pending.length}) · 체크포인트 ({checkpoints.length})</h4>
-                        {pending.length === 0 ? (
-                            <small className={styles.muted}>대기 중인 메시지가 없습니다.</small>
-                        ) : (
-                            pending.slice(0, 4).map((item) => (
-                                <div key={item.id} className={styles.static_item}>
-                                    <div className={styles.stream_head}>
-                                        <span>#{item.id} {item.from_name}</span>
-                                        <span className="tabular">{formatAgo(item.created_at)}</span>
+                                {agent.next_step && (
+                                    <div>
+                                        <dt>다음 단계</dt>
+                                        <dd>{agent.next_step}</dd>
                                     </div>
-                                    <p className={styles.pre_wrap}>{item.preview}</p>
+                                )}
+                                {folder && (
+                                    <div>
+                                        <dt>폴더</dt>
+                                        <dd><code>{folder}</code></dd>
+                                    </div>
+                                )}
+                            </dl>
+
+                            <form
+                                className={styles.labeled_form}
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    if(nameDirty) {
+                                        void onSaveAgentName(agent.agent_id, nameDraft.trim());
+                                    }
+                                }}
+                            >
+                                <Label htmlFor="inspector-agent-name" className={styles.form_label}>이름</Label>
+                                <div className={styles.inline_form}>
+                                    <Input
+                                        id="inspector-agent-name"
+                                        value={nameDraft}
+                                        onChange={(e) => setNameDraft(e.target.value)}
+                                        placeholder="에이전트 이름"
+                                        className={styles.flex_input}
+                                    />
+                                    <Button variant="secondary" size="sm" type="submit" isDisabled={!nameDirty}>저장</Button>
                                 </div>
-                            ))
-                        )}
-                        {checkpoints.slice(0, 3).map((cp) => (
-                            <div key={cp.id} className={styles.static_item}>
-                                <div className={styles.stream_head}>
-                                    <span>체크포인트 #{cp.id}</span>
-                                    <span className="tabular">{formatAgo(cp.created_at)}</span>
+                            </form>
+
+                            <form
+                                className={styles.labeled_form}
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    if(roleDirty) {
+                                        void onSaveAgentRole(agent.agent_id, roleDraft.trim());
+                                    }
+                                }}
+                            >
+                                <Label htmlFor="inspector-agent-role" className={styles.form_label}>역할</Label>
+                                <div className={styles.inline_form}>
+                                    <Input
+                                        id="inspector-agent-role"
+                                        value={roleDraft}
+                                        onChange={(e) => setRoleDraft(e.target.value)}
+                                        placeholder="담당 역할"
+                                        className={styles.flex_input}
+                                    />
+                                    <Button variant="secondary" size="sm" type="submit" isDisabled={!roleDirty}>저장</Button>
                                 </div>
-                                <p className={styles.pre_wrap}>{cp.body}</p>
+                            </form>
+
+                            <div className={styles.end_row}>
+                                {agent.ended ? (
+                                    <ActionConfirmPopover
+                                        triggerLabel="삭제"
+                                        triggerVariant="danger-soft"
+                                        title="종료 카드 삭제"
+                                        description={`${agent.name} 종료 카드를 대기실 기록에서 삭제합니다.`}
+                                        confirmLabel="삭제"
+                                        danger
+                                        onConfirm={() => onDeleteEndedAgent(agent.agent_id)}
+                                    />
+                                ) : (
+                                    <ActionConfirmPopover
+                                        triggerLabel="내리기"
+                                        triggerVariant="danger-soft"
+                                        title="에이전트 카드 내리기"
+                                        description={`${agent.name} 카드를 대기실에서 내립니다.`}
+                                        confirmLabel="내리기"
+                                        danger
+                                        onConfirm={() => onRetireAgent(agent.agent_id)}
+                                    />
+                                )}
                             </div>
-                        ))}
-                    </div>
+                        </Card.Content>
+                    </Card>
+
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>대기 메시지 ({pending.length}) · 체크포인트 ({checkpoints.length})</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            {pending.length === 0 ? (
+                                <small className={styles.muted}>대기 중인 메시지가 없습니다.</small>
+                            ) : (
+                                pending.slice(0, 4).map((item) => (
+                                    <div key={item.id} className={styles.static_item}>
+                                        <div className={styles.stream_head}>
+                                            <span>#{item.id} {item.from_name}</span>
+                                            <span className="tabular">{formatAgo(item.created_at)}</span>
+                                        </div>
+                                        <p className={styles.pre_wrap}>{item.preview}</p>
+                                    </div>
+                                ))
+                            )}
+                            {checkpoints.slice(0, 3).map((cp) => (
+                                <div key={cp.id} className={styles.static_item}>
+                                    <div className={styles.stream_head}>
+                                        <span>체크포인트 #{cp.id}</span>
+                                        <span className="tabular">{formatAgo(cp.created_at)}</span>
+                                    </div>
+                                    <p className={styles.pre_wrap}>{cp.body}</p>
+                                </div>
+                            ))}
+                        </Card.Content>
+                    </Card>
 
                     {streamCard}
                 </div>
@@ -256,56 +270,51 @@ export function InspectorPane({
                 </div>
 
                 <div className={styles.body}>
-                    <div className={styles.card}>
-                        <h4>상태 관리</h4>
-                        <div className={styles.between_row}>
-                            <div className={styles.chip_row}>
-                                {taskDetail.status !== "open" && (
-                                    <Button variant="secondary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "open")}>진행</Button>
-                                )}
-                                {taskDetail.status !== "waiting" && (
-                                    <Button variant="secondary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "waiting")}>대기</Button>
-                                )}
-                                {taskDetail.status !== "done" && (
-                                    <Button variant="primary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "done")}>완료</Button>
-                                )}
-                            </div>
-                            <ActionConfirmPopover
-                                triggerLabel="삭제"
-                                triggerVariant="danger-soft"
-                                title={`작업 #${taskDetail.id} 삭제`}
-                                description="작업과 진행 기록을 모두 삭제합니다."
-                                confirmLabel="삭제"
-                                danger
-                                onConfirm={() => onDeleteTask(taskDetail.id)}
-                            />
-                        </div>
-                        {taskDetail.waiting_on && (
-                            <div className={styles.wait_box}>
-                                <strong>대기 사유</strong> {taskDetail.waiting_on}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className={styles.card}>
-                        <h4>지시 내역 ({(taskDetail.instructions ?? []).length})</h4>
-                        {(taskDetail.instructions ?? []).map((entry, idx) => (
-                            <div key={idx} className={styles.static_item}>
-                                <div className={styles.stream_head}>
-                                    <span>{entry.by}</span>
-                                    <span className="tabular">{formatAgo(entry.at)}</span>
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>상태 관리</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            <div className={styles.between_row}>
+                                <div className={styles.chip_row}>
+                                    {taskDetail.status !== "open" && (
+                                        <Button variant="secondary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "open")}>진행</Button>
+                                    )}
+                                    {taskDetail.status !== "waiting" && (
+                                        <Button variant="secondary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "waiting")}>대기</Button>
+                                    )}
+                                    {taskDetail.status !== "done" && (
+                                        <Button variant="primary" size="sm" onPress={() => onMoveTaskStatus(taskDetail, "done")}>완료</Button>
+                                    )}
                                 </div>
-                                <p className={styles.pre_wrap}>{entry.text}</p>
+                                <ActionConfirmPopover
+                                    triggerLabel="삭제"
+                                    triggerVariant="danger-soft"
+                                    title={`작업 #${taskDetail.id} 삭제`}
+                                    description="작업과 진행 기록을 모두 삭제합니다."
+                                    confirmLabel="삭제"
+                                    danger
+                                    onConfirm={() => onDeleteTask(taskDetail.id)}
+                                />
                             </div>
-                        ))}
-                    </div>
+                            {taskDetail.waiting_on && (
+                                <Alert status="warning" className={styles.inline_alert}>
+                                    <Alert.Indicator />
+                                    <Alert.Content>
+                                        <Alert.Title>대기 사유</Alert.Title>
+                                        <Alert.Description>{taskDetail.waiting_on}</Alert.Description>
+                                    </Alert.Content>
+                                </Alert>
+                            )}
+                        </Card.Content>
+                    </Card>
 
-                    <div className={styles.card}>
-                        <h4>진행 기록 ({(taskDetail.progress ?? []).length})</h4>
-                        {(taskDetail.progress ?? []).length === 0 ? (
-                            <small className={styles.muted}>진행 기록이 없습니다.</small>
-                        ) : (
-                            (taskDetail.progress ?? []).map((entry, idx) => (
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>지시 내역 ({(taskDetail.instructions ?? []).length})</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            {(taskDetail.instructions ?? []).map((entry, idx) => (
                                 <div key={idx} className={styles.static_item}>
                                     <div className={styles.stream_head}>
                                         <span>{entry.by}</span>
@@ -313,9 +322,30 @@ export function InspectorPane({
                                     </div>
                                     <p className={styles.pre_wrap}>{entry.text}</p>
                                 </div>
-                            ))
-                        )}
-                    </div>
+                            ))}
+                        </Card.Content>
+                    </Card>
+
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>진행 기록 ({(taskDetail.progress ?? []).length})</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            {(taskDetail.progress ?? []).length === 0 ? (
+                                <small className={styles.muted}>진행 기록이 없습니다.</small>
+                            ) : (
+                                (taskDetail.progress ?? []).map((entry, idx) => (
+                                    <div key={idx} className={styles.static_item}>
+                                        <div className={styles.stream_head}>
+                                            <span>{entry.by}</span>
+                                            <span className="tabular">{formatAgo(entry.at)}</span>
+                                        </div>
+                                        <p className={styles.pre_wrap}>{entry.text}</p>
+                                    </div>
+                                ))
+                            )}
+                        </Card.Content>
+                    </Card>
 
                     {streamCard}
                 </div>
@@ -332,28 +362,30 @@ export function InspectorPane({
                 </div>
 
                 <div className={styles.body}>
-                    <div className={styles.card}>
-                        <div className={styles.stream_head}>
-                            <span className={styles.sender_pair}>
-                                <strong>{messageDetail.from_name}</strong>
-                                <Icon icon={ICONS.chevronRight} width={12} height={12} />
-                                <span>{messageDetail.to_name || "전체"}</span>
-                            </span>
-                            <span className="tabular">{formatAgo(messageDetail.at)}</span>
-                        </div>
-                        <p className={styles.pre_wrap}>{messageDetail.text}</p>
-                        <div className={styles.end_row}>
-                            <ActionConfirmPopover
-                                triggerLabel="삭제"
-                                triggerVariant="danger-soft"
-                                title={`메시지 #${messageDetail.id} 삭제`}
-                                description="이 메시지를 대기실 기록에서 삭제합니다."
-                                confirmLabel="삭제"
-                                danger
-                                onConfirm={() => onDeleteMessage(messageDetail.id)}
-                            />
-                        </div>
-                    </div>
+                    <Card className={styles.card}>
+                        <Card.Content className={styles.card_content}>
+                            <div className={styles.stream_head}>
+                                <span className={styles.sender_pair}>
+                                    <strong>{messageDetail.from_name}</strong>
+                                    <Icon icon={ICONS.chevronRight} width={12} height={12} />
+                                    <span>{messageDetail.to_name || "전체"}</span>
+                                </span>
+                                <span className="tabular">{formatAgo(messageDetail.at)}</span>
+                            </div>
+                            <p className={styles.pre_wrap}>{messageDetail.text}</p>
+                            <div className={styles.end_row}>
+                                <ActionConfirmPopover
+                                    triggerLabel="삭제"
+                                    triggerVariant="danger-soft"
+                                    title={`메시지 #${messageDetail.id} 삭제`}
+                                    description="이 메시지를 대기실 기록에서 삭제합니다."
+                                    confirmLabel="삭제"
+                                    danger
+                                    onConfirm={() => onDeleteMessage(messageDetail.id)}
+                                />
+                            </div>
+                        </Card.Content>
+                    </Card>
 
                     {streamCard}
                 </div>
@@ -365,15 +397,19 @@ export function InspectorPane({
         <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
             <div className={styles.head}>
                 <strong>상세 인스펙터</strong>
-                <span className={styles.chip}>대기</span>
+                <Chip variant="soft" size="sm">대기</Chip>
             </div>
             <div className={styles.body}>
-                <div className={styles.card}>
-                    <h4>선택된 항목 없음</h4>
-                    <small className={styles.muted}>
-                        가운데 목록에서 에이전트, 작업 카드 또는 메시지를 클릭하면 상세 정보와 빠른 조작 도구가 여기에 표시됩니다.
-                    </small>
-                </div>
+                <Card className={styles.card}>
+                    <Card.Header className={styles.card_header}>
+                        <Card.Title className={styles.card_title}>선택된 항목 없음</Card.Title>
+                    </Card.Header>
+                    <Card.Content className={styles.card_content}>
+                        <small className={styles.muted}>
+                            가운데 목록에서 에이전트, 작업 카드 또는 메시지를 클릭하면 상세 정보와 빠른 조작 도구가 여기에 표시됩니다.
+                        </small>
+                    </Card.Content>
+                </Card>
                 {streamCard}
             </div>
         </aside>

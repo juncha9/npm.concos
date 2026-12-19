@@ -12,26 +12,43 @@
 }
 
 .card {
-    @include surface(1);
+    border: 1px solid $color-border;
+    padding: 0;
+    gap: 0;
     overflow: hidden;
 }
 
 .card_head {
     padding: $space-3 $space-4;
     border-bottom: 1px solid $color-border;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
 
-    h2 {
-        margin: 0;
-        font-size: $text-md;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: $space-1;
-    }
+.card_title {
+    margin: 0;
+    font-size: $text-md;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: $space-1;
+}
+
+.card_content {
+    padding: 0;
 }
 
 .card_body {
     padding: $space-4;
+}
+
+.loading_inline {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    color: $color-font-sub;
 }
 
 .row {
@@ -61,17 +78,6 @@
     gap: $space-2;
 }
 
-.chip {
-    display: inline-flex;
-    align-items: center;
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
-    font-size: $text-xs;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
-    white-space: nowrap;
-}
-
 .mono_path {
     font-size: $text-xs;
     color: $color-font-sub;
@@ -92,29 +98,9 @@
     font-size: $text-sm;
 }
 
-.warn_box {
+.inline_alert {
     padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-warning-soft;
-    color: $color-warning-soft-fg;
-    font-size: $text-sm;
     word-break: keep-all;
-}
-
-.err_box {
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-danger-soft;
-    color: $color-danger-soft-fg;
-    font-size: $text-sm;
-}
-
-.ok_box {
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-success-soft;
-    color: $color-success-soft-fg;
-    font-size: $text-sm;
 }
 
 .docs_item {
@@ -204,15 +190,16 @@
 }
 
 .danger_zone {
-    background: $color-surface;
     border: 1px solid $color-danger-a35;
-    border-radius: $radius-lg;
+    padding: 0;
+    gap: 0;
     overflow: hidden;
 }
 
 .danger_head {
     padding: $space-3 $space-4;
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: $space-2;
     font-size: $text-md;

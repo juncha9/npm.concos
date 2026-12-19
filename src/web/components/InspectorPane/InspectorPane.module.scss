@@ -50,26 +50,37 @@
 }
 
 .card {
-    @include surface(1);
+    border: 1px solid $color-border;
     border-radius: rem(10);
     padding: $space-3;
-    display: flex;
-    flex-direction: column;
     gap: $space-2;
+}
 
-    h4 {
-        margin: 0;
-        font-size: $text-xs;
-        font-weight: 600;
-        color: $color-font-sub;
-        letter-spacing: 0.03em;
-    }
+.card_header {
+    padding: 0;
 }
 
 .card_top {
+    padding: 0;
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
+    gap: $space-2;
+}
+
+.card_title {
+    margin: 0;
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+    letter-spacing: 0.03em;
+}
+
+.card_content {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
     gap: $space-2;
 }
 
@@ -80,38 +91,14 @@
     gap: rem(6);
 }
 
-.chip {
-    display: inline-flex;
-    align-items: center;
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
-    font-size: $text-xs;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
-    white-space: nowrap;
-}
-
 .mono_small {
     font-size: $text-xs;
     color: $color-font-sub;
     overflow-wrap: anywhere;
 }
 
-.blocker_box {
+.inline_alert {
     padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-danger-soft;
-    color: $color-danger-soft-fg;
-    font-size: $text-sm;
-    word-break: keep-all;
-}
-
-.wait_box {
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-warning-soft;
-    color: $color-warning-soft-fg;
-    font-size: $text-sm;
     word-break: keep-all;
 }
 

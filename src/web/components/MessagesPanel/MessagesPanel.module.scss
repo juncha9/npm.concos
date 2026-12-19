@@ -12,15 +12,6 @@
 }
 
 .policy_note {
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-background;
-    border: 1px solid $color-border;
-    font-size: $text-sm;
-    color: $color-font-sub;
     word-break: keep-all;
 
     code {
@@ -32,7 +23,9 @@
 }
 
 .feed_card {
-    @include surface(1);
+    border: 1px solid $color-border;
+    padding: 0;
+    gap: 0;
     overflow: hidden;
 }
 
@@ -40,18 +33,10 @@
     padding: $space-3 $space-4;
     border-bottom: 1px solid $color-border;
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: $space-2;
-
-    h2 {
-        margin: 0;
-        font-size: $text-md;
-        font-weight: 600;
-        display: inline-flex;
-        align-items: center;
-        gap: $space-2;
-    }
 
     small {
         color: $color-font-sub;
@@ -59,12 +44,17 @@
     }
 }
 
-.count {
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
-    font-size: $text-xs;
-    background: $color-surface-secondary;
-    color: $color-font-sub;
+.feed_title {
+    margin: 0;
+    font-size: $text-md;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
+}
+
+.feed_body {
+    padding: 0;
 }
 
 .msg_row {
@@ -143,11 +133,12 @@
     gap: $space-2;
 }
 
-.topic_chip {
-    padding: rem(2) rem(8);
-    border-radius: $radius-sm;
-    font-size: $text-xs;
-    background: $color-surface-secondary;
+.empty_loading {
+    padding: rem(44) $space-5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: $space-2;
     color: $color-font-sub;
 }
 

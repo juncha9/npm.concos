@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Icon } from "@iconify/react";
 import { UIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
+import { Toast, toast } from "@heroui/react";
 import { ACTION_LABELS, TASK_STATUS_LABELS } from "@/_defs/labels";
 import type {
     AgentDetail,
@@ -25,7 +25,6 @@ import type {
 } from "@/_defs/types";
 import { apiRequest } from "@/_libs/api";
 import { projectName } from "@/_libs/format";
-import { ICONS } from "@/_libs/icons";
 import { applyThemePreference, loadThemePreference, saveThemePreference } from "@/_libs/theme";
 import { AgentsTable } from "@/components/AgentsTable/AgentsTable";
 import { InspectorPane } from "@/components/InspectorPane/InspectorPane";
@@ -75,10 +74,8 @@ export function App() {
     const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
     const [webUiClosed, setWebUiClosed] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
-    const [toastMessage, setToastMessage] = useState<string | null>(null);
 
     const wsRef = useRef<WebSocket | null>(null);
-    const toastTimerRef = useRef<number | null>(null);
     const refreshTimerRef = useRef<number | null>(null);
     const webUiClosedRef = useRef(false);
     const activeTabRef = useRef<TabKey>("agents");
@@ -99,14 +96,7 @@ export function App() {
     };
 
     const showToast = useCallback((message: string) => {
-        setToastMessage(message);
-        if(toastTimerRef.current != null) {
-            window.clearTimeout(toastTimerRef.current);
-        }
-        toastTimerRef.current = window.setTimeout(() => {
-            setToastMessage(null);
-            toastTimerRef.current = null;
-        }, 4000);
+        toast.success(message);
     }, []);
 
     // Theme initialization & system listener
@@ -992,12 +982,7 @@ export function App() {
                     }}
                 />
 
-                {toastMessage && (
-                    <div className={styles.toast} role="status" aria-live="polite">
-                        <Icon icon={ICONS.check} width={16} height={16} className={styles.toast_icon} />
-                        <span>{toastMessage}</span>
-                    </div>
-                )}
+                <Toast.Provider placement="bottom" />
             </div>
         </UIMenuPanel.Provider>
     );
