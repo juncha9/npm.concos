@@ -65,6 +65,7 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
             await nextClient.connect(3000);
             const opened = await nextClient.call<{ sessionId: string; version: string }>("mcp.open", {
                 clientPid: clientPid,
+                cwd: process.cwd(),
                 initializeParams: initializeParams,
                 resumeSessionId: sessionId ?? undefined,
                 lastHandle: lastHandle,

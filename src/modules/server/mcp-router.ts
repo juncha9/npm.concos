@@ -22,8 +22,24 @@ export interface McpSessionSnapshot {
     toldToRecord: string[];
 }
 
+export type McpToolRunner = (values: Record<string, unknown>) => ToolResult | Promise<ToolResult>;
+
+export interface McpSessionContext {
+    readonly sessionId: string;
+    readonly cwd: string | null;
+    readonly session: ToolSession;
+    resolveWorkspaceRoot(): string | null;
+    resolveRequester(): { agentId: string | null; agentName: string | null };
+}
+
+export interface McpExtraModuleProvider {
+    getTools(context: McpSessionContext): { tools: ToolDefinition[]; runners: Map<string, McpToolRunner> };
+    getInstructions(): string[];
+}
+
 export interface McpOpenInput {
     clientPid?: number;
+    cwd?: string | null;
     initializeParams?: Record<string, unknown> | null;
     resumeSessionId?: string;
     lastHandle?: string | null;
@@ -46,10 +62,12 @@ export interface McpRequestResult {
 interface McpSessionEntry {
     readonly sessionId: string;
     readonly clientPid: number | null;
+    cwd: string | null;
     initializeParams: Record<string, unknown> | null;
     readonly session: ToolSession;
-    readonly tools: ToolDefinition[];
-    readonly runners: Map<string, (values: Record<string, unknown>) => ToolResult>;
+    readonly context: McpSessionContext;
+    readonly roomTools: ToolDefinition[];
+    readonly roomRunners: Map<string, McpToolRunner>;
 }
 
 function eventKindForTool(toolName: string): BoardChangeKind | null {
@@ -79,7 +97,32 @@ export class McpRouter {
     constructor(
         private readonly store: RoomStore,
         private readonly eventBus: EventBus,
+        private readonly extraModules: McpExtraModuleProvider | null = null,
     ) {}
+
+    private buildInstructions(): string {
+        const extra = this.extraModules?.getInstructions() ?? [];
+        if(extra.length == 0) {
+            return SERVER_INSTRUCTIONS;
+        }
+        return [SERVER_INSTRUCTIONS, ...extra].join("\n\n");
+    }
+
+    private resolveSessionTools(entry: McpSessionEntry): { tools: ToolDefinition[]; runners: Map<string, McpToolRunner> } {
+        if(this.extraModules == null) {
+            return { tools: entry.roomTools, runners: entry.roomRunners };
+        }
+        const extra = this.extraModules.getTools(entry.context);
+        if(extra.tools.length == 0) {
+            return { tools: entry.roomTools, runners: entry.roomRunners };
+        }
+        const tools = [...entry.roomTools, ...extra.tools];
+        const runners = new Map<string, McpToolRunner>(entry.roomRunners);
+        for(const [name, runner] of extra.runners) {
+            runners.set(name, runner);
+        }
+        return { tools: tools, runners: runners };
+    }
 
     openSession(input: McpOpenInput = {}): { sessionId: string; version: string } {
         const sessionId = input.resumeSessionId != null && input.resumeSessionId != ""
@@ -91,13 +134,17 @@ export class McpRouter {
             if(input.initializeParams != null) {
                 existing.initializeParams = input.initializeParams;
             }
+            if(input.cwd != null && input.cwd.trim() != "") {
+                existing.cwd = input.cwd.trim();
+            }
             return { sessionId: existing.sessionId, version: CONCOS_VERSION };
         }
 
         const logger = $logger.child({ context: "mcp-router", session_id: sessionId });
-        const seenInstructions = input.seenInstructions !== undefined ? input.seenInstructions : SERVER_INSTRUCTIONS;
+        const instructions = this.buildInstructions();
+        const seenInstructions = input.seenInstructions !== undefined ? input.seenInstructions : instructions;
         const instructionsUpdate = new InstructionsUpdate({
-            current: SERVER_INSTRUCTIONS,
+            current: instructions,
             version: CONCOS_VERSION,
             seen: seenInstructions,
             fromVersion: input.fromVersion ?? null,
@@ -114,14 +161,68 @@ export class McpRouter {
             logger: logger,
         };
         const { tools, runners } = createRoomTools(this.store, session);
+        const normalizedCwd = typeof input.cwd == "string" && input.cwd.trim() != "" ? input.cwd.trim() : null;
         const entry: McpSessionEntry = {
             sessionId: sessionId,
             clientPid: input.clientPid ?? null,
+            cwd: normalizedCwd,
             initializeParams: input.initializeParams ?? null,
             session: session,
-            tools: tools,
-            runners: runners,
+            context: null as unknown as McpSessionContext,
+            roomTools: tools,
+            roomRunners: runners,
         };
+        const context: McpSessionContext = {
+            sessionId: sessionId,
+            get cwd() {
+                return entry.cwd;
+            },
+            session: session,
+            resolveWorkspaceRoot: () => {
+                if(entry.cwd != null && entry.cwd != "") {
+                    return entry.cwd;
+                }
+                for(const agentId of entry.session.joinedAgentIds) {
+                    try {
+                        const inspected = this.store.inspectAgent(agentId, {
+                            agentId: agentId,
+                            checkpointLimit: 0,
+                            beforeCheckpointId: null,
+                        });
+                        const directory = inspected.card.working_directory ?? inspected.card.workspace?.path ?? null;
+                        if(directory != null && directory != "") {
+                            return directory;
+                        }
+                    }
+                    catch {
+                        // agent may have been removed; keep checking
+                    }
+                }
+                return null;
+            },
+            resolveRequester: () => {
+                const ids = [...entry.session.joinedAgentIds];
+                const lastId = ids.length > 0 ? ids[ids.length - 1] : null;
+                if(lastId == null) {
+                    return { agentId: null, agentName: null };
+                }
+                try {
+                    const inspected = this.store.inspectAgent(lastId, {
+                        agentId: lastId,
+                        checkpointLimit: 0,
+                        beforeCheckpointId: null,
+                    });
+                    return {
+                        agentId: lastId,
+                        agentName: inspected.card.name ?? null,
+                    };
+                }
+                catch {
+                    return { agentId: lastId, agentName: null };
+                }
+            },
+        };
+        (entry as { context: McpSessionContext }).context = context;
         this.sessions.set(sessionId, entry);
 
         if(joinedAgentIds.size > 0) {
@@ -136,7 +237,7 @@ export class McpRouter {
         return { sessionId: sessionId, version: CONCOS_VERSION };
     }
 
-    handleRequest(input: McpRequestInput): McpRequestResult {
+    async handleRequest(input: McpRequestInput): Promise<McpRequestResult> {
         let entry = this.sessions.get(input.sessionId);
         if(entry == null) {
             this.openSession({ resumeSessionId: input.sessionId });
@@ -175,7 +276,7 @@ export class McpRouter {
         }
 
         try {
-            this.answer(entry, fields.id, fields.method, params, pushResponse);
+            await this.answer(entry, fields.id, fields.method, params, pushResponse);
         }
         catch(ex) {
             entry.session.logger.error(ex, `request ${fields.method} failed`);
@@ -251,13 +352,13 @@ export class McpRouter {
         return this.sessions.size;
     }
 
-    private answer(
+    private async answer(
         entry: McpSessionEntry,
         id: string | number,
         method: string,
         params: Record<string, unknown>,
         send: (id: string | number, outcome: { result: unknown } | { error: { code: number; message: string } }) => void,
-    ): void {
+    ): Promise<void> {
         if(method == "initialize") {
             entry.initializeParams = params;
             let protocolVersion = SUPPORTED_PROTOCOL_VERSIONS[0];
@@ -269,7 +370,7 @@ export class McpRouter {
                     protocolVersion: protocolVersion,
                     capabilities: { tools: { listChanged: true } },
                     serverInfo: { name: "concos", version: CONCOS_VERSION },
-                    instructions: SERVER_INSTRUCTIONS,
+                    instructions: this.buildInstructions(),
                 },
             });
             return;
@@ -278,19 +379,20 @@ export class McpRouter {
             send(id, { result: {} });
             return;
         }
+        const resolved = this.resolveSessionTools(entry);
         if(method == "tools/list") {
-            const tools = entry.tools.map((tool) => ({ ...tool, execution: { taskSupport: "forbidden" } }));
+            const tools = resolved.tools.map((tool) => ({ ...tool, execution: { taskSupport: "forbidden" } }));
             send(id, { result: { tools: tools } });
             return;
         }
         if(method == "tools/call") {
-            const tool = entry.tools.find((candidate) => candidate.name == params.name);
+            const tool = resolved.tools.find((candidate) => candidate.name == params.name);
             if(tool == null) {
                 send(id, { result: toolError(`Tool ${String(params.name)} not found`) });
                 return;
             }
             const check = checkArguments(tool.inputSchema, params.arguments, (name) => {
-                const takers = entry.tools
+                const takers = resolved.tools
                     .filter((other) => other.name != tool.name && Object.hasOwn(other.inputSchema.properties, name))
                     .map((other) => other.name);
                 if(takers.length == 0) {
@@ -307,12 +409,12 @@ export class McpRouter {
                 return;
             }
 
-            const runner = entry.runners.get(tool.name);
+            const runner = resolved.runners.get(tool.name);
             if(runner == null) {
                 throw new Error(`tool ${tool.name} is listed without a runner`);
             }
             entry.session.callThread = codexThreadOf(params._meta);
-            const result = runner(check.values);
+            const result = await runner(check.values);
             send(id, { result: result });
 
             if(result.isError != true) {

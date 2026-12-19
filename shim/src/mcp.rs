@@ -15,10 +15,14 @@ struct SessionState {
     joined_agent_ids: Vec<String>,
     told_to_record: Vec<String>,
     client_pid: Option<u32>,
+    cwd: Option<String>,
 }
 
 impl SessionState {
     fn new() -> Self {
+        let cwd = std::env::current_dir()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned());
         Self {
             session_id: None,
             initialize_params: None,
@@ -26,6 +30,7 @@ impl SessionState {
             joined_agent_ids: Vec::new(),
             told_to_record: Vec::new(),
             client_pid: parent_pid(),
+            cwd,
         }
     }
 
@@ -33,6 +38,9 @@ impl SessionState {
         let mut obj = serde_json::Map::new();
         if let Some(pid) = self.client_pid {
             obj.insert("clientPid".to_string(), json!(pid));
+        }
+        if let Some(ref cwd) = self.cwd {
+            obj.insert("cwd".to_string(), json!(cwd));
         }
         if let Some(ref params) = self.initialize_params {
             obj.insert("initializeParams".to_string(), params.clone());
