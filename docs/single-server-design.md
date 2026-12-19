@@ -1,6 +1,6 @@
 # concos 단일 서버 전환 및 선택형 웹 UI 설계
 
-상태: 1A·1B·1C(단일 서버 + IPC + Wake Hub + CLI 보드 개선 + 선택형 웹 UI 결합) `dev/main` 통합 완료 · 2026-12-19 (Task `#122`, 목표 릴리스 버전 `1.0.0`). 남은 1C 후속 항목은 초경량 네이티브 심(`concos-shim`) 언어 확정·구현, 실측 메모리 재확인, `1.0.0` 전용 릴리스 커밋이다.
+상태: 1A·1B·1C(단일 서버 + IPC + Wake Hub + CLI 보드 개선 + 선택형 웹 UI 결합) `dev/main` 통합 완료(`79eb6b4`), 1D(Rust 초경량 심 + OS별 `optionalDependencies` 패키징) 병렬 구현 착수 · 2026-12-19 (Task `#122`, 목표 릴리스 버전 `1.0.0`).
 
 ## 1. 배경과 확정 원칙
 
@@ -290,8 +290,70 @@ export interface WebBoardBackend {
 | **인수 기준** | `npm run typecheck`, `npm test` 통과 + 단일 서버 자동 기동·IPC MCP 호출·서버 재시작 무중단 재연결·Claude `wake.wait` 즉시 푸시·Codex 서버 직접 깨우기·CLI 보드 이벤트 구독 테스트 통과 | `npm run typecheck`, `npm test` 통과 + 4중 보안 테스트(127.0.0.1 바인딩, 1회용 티켓 소멸·만료, HttpOnly/SameSite 쿠키, 미인증 401, Host DNS Rebinding 거부, Origin CSRF/CSWSH 거부, `X-Concos-UI` 검증) + 전 API/WS 동작 테스트 + 정적 웹 UI 빌드 검증 |
 | **통합 순서** | 1A 먼저 `dev/main` 병합 → 1B 병합 → 1C에서 `daemon.ts` ↔ `web` 연결 + `menu.ts` 웹 UI 설정 토글(`concos web`) + 초경량 네이티브 심(`concos-shim`) 착수 |
 
-## 8. 1C 예정 항목 (후속)
+## 8. 1D — Rust 초경량 네이티브 심(`concos-shim`) 및 패키징 계약 (2026-12-19 사용자 확정)
 
-- `daemon.ts`와 `src/modules/web/http-server.ts` 연결 및 `menu.ts` 설정 화면에 `Web UI (Off / On, Port)` 토글과 `Open Web UI` 항목 추가.
-- 초경량 네이티브 심(`concos-shim`, ~1.5 MB) 언어(Rust vs C vs Go) 확정 후 구현 및 `optionalDependencies` 패키징.
-- 기존 `takeover.ts` 정리 및 20세션 기준 실제 메모리 재측정(802 MB → 목표 ~100 MB 이하 확인).
+세션당 Node.js 브리지·감시 프로세스(~28 MB/개)를 **1~2 MB 수준 네이티브 바이너리**로 대체하기 위해 Rust 기반 `concos-shim`을 도입한다. 네이티브 바이너리가 없는 환경이나 `CONCOS_NO_NATIVE_SHIM=1`에서는 기존 Node.js 경로(`node --max-semi-space-size=1 dist/cli.js`)로 자동 폴백한다.
+
+### 8.1 설계 원칙 (초경량 우선)
+
+- **비동기 런타임(Tokio 등) 미사용**: Rust 표준 라이브러리(`std::thread`, `std::io`, Win32 Named Pipe / POSIX `UnixStream`)와 최소 크레이트(`serde`, `serde_json`, `sha2`, Windows FFI)만 사용해 전용 메모리 **1~3 MB**, 기동 수 ms를 목표로 한다.
+- 릴리스 프로필: `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `panic = "abort"`, `strip = true`.
+- 크레이트 경로: `shim/` (`Cargo.toml`, 바이너리 이름 `concos-shim`, Windows에서는 `concos-shim.exe`).
+
+### 8.2 경로·엔드포인트·자동 기동 계약 (Node 서버와 100% 동일)
+
+1. **데이터 디렉터리 (`resolveDataDirectory`)**:
+   - `CONCOS_HOME` 환경변수가 비어 있지 않으면 `path.resolve(CONCOS_HOME)`.
+   - Windows: `%LOCALAPPDATA%\concos` (없으면 `%USERPROFILE%\AppData\Local\concos`).
+   - macOS: `$HOME/Library/Application Support/concos`.
+   - Linux: `$XDG_STATE_HOME/concos` (없으면 `$HOME/.local/state/concos`). `/mnt/` 하위는 거부.
+2. **IPC 엔드포인트 (`resolveIpcEndpoint`)**:
+   - Windows: `\\.\pipe\concos-${sha256(normalizedDataDir).slice(0, 16)}` (`normalizedDataDir`는 절대 경로 정규화 후 소문자, Node `path.resolve(dataDirectory).toLowerCase()`와 바이트 단위 일치).
+   - macOS / Linux: `<dataDirectory>/concos.sock`.
+3. **서버 자동 기동용 런타임 위치 (`<dataDirectory>/runtime.json`)**:
+   - `concos setup`과 `concos-server` 기동 시 `<dataDirectory>/runtime.json`에 `{ "nodePath": "<node 절대경로>", "cliPath": "<dist/cli.js 절대경로>" }`를 기록한다.
+   - `concos-shim`이 서버를 자동 기동할 때 탐색 순서:
+     1) 환경변수 `CONCOS_NODE` / `CONCOS_CLI_JS`
+     2) `<dataDirectory>/runtime.json`
+     3) 실행 파일 기준 상대 경로(`../dist/cli.js` 또는 `../../dist/cli.js`) + PATH의 `node`
+   - `<dataDirectory>/server.lock` 배타 생성 규칙은 §4.1과 동일하며, `node --max-semi-space-size=1 <cliPath> server run`을 Windows에서는 `CREATE_NO_WINDOW | DETACHED_PROCESS`로, POSIX에서는 detached(`setsid`)로 띄우고 최대 5초 백오프 재연결한다.
+
+### 8.3 `concos-shim` 명령 계약
+
+| 명령 | 동작 |
+| --- | --- |
+| `concos-shim mcp [--room <ignored>]` | 서버 연결(미기동 시 자동 기동) → `mcp.open` → `stdin` JSON-RPC 1줄씩 `mcp.request` 전달 및 응답 `stdout` 출력. 서버 파이프 끊김 시 `stdin`/`stdout`을 유지한 채 재연결·`mcp.open(resumeSessionId, initializeParams, lastHandle, joinedAgentIds, toldToRecord)` 복구 후 미응답 요청 재시도. `stdin` EOF 시 `mcp.close` 후 즉시 종료(`0`). |
+| `concos-shim hook <kind> --host <host>` | `stdin`에서 최대 1 MiB JSON 읽기(2초 타임아웃) → 실패·오류 시 `{}\n` 출력 후 종료 코드 `0`. 정상 시 서버에 `hook.event` 전송 → `result.output` JSON 1줄을 `stdout`에 출력 후 종료 코드 `0`. (`kind`: `session-start`, `prompt`, `file-edited`, `turn-end`, `session-end`). |
+| `concos-shim hook watch --host <host>` | `stdin` JSON 읽기. `host == "claude"`일 때 서버에 `wake.wait` 장기 요청 → `{ action: "wake", text }` 수신 시 `stderr`에 `text\n`만 출력하고 **종료 코드 `2`** 반환; `{ action: "stop" }` 또는 오류 시 조용히 **종료 코드 `0`**. `host == "codex"`는 서버 직접 깨우기를 쓰므로 `{}\n` 출력 후 즉시 종료(`0`). |
+| `concos-shim --version` | `concos-shim <version> (<os>-<arch>)` 출력 후 종료(`0`). |
+
+### 8.4 OS별 `optionalDependencies` 패키징 및 `setup.ts` 등록
+
+- npm 선택 패키지 이름 규칙 (scope 없이 `concos-mcp` 형제 패키지 또는 `@concos-mcp/shim-<os>-<arch>` — `package.json`의 `optionalDependencies`로 선언):
+  - `concos-mcp-shim-win32-x64` (`os: ["win32"]`, `cpu: ["x64"]`)
+  - `concos-mcp-shim-win32-arm64` (`os: ["win32"]`, `cpu: ["arm64"]`)
+  - `concos-mcp-shim-darwin-arm64` (`os: ["darwin"]`, `cpu: ["arm64"]`)
+  - `concos-mcp-shim-darwin-x64` (`os: ["darwin"]`, `cpu: ["x64"]`)
+  - `concos-mcp-shim-linux-x64` (`os: ["linux"]`, `cpu: ["x64"]`)
+  - `concos-mcp-shim-linux-arm64` (`os: ["linux"]`, `cpu: ["arm64"]`)
+  (npm 조직 scope 등록 없이 기존 `concos-mcp`와 같은 네임스페이스로 바로 게시 가능하도록 `concos-mcp-shim-<os>-<arch>`를 사용한다.)
+- 바이너리 탐색 순서 (`src/modules/cli/shim-resolver.ts`):
+  1. `CONCOS_NO_NATIVE_SHIM=1`이면 `null` 반환(Node 폴백).
+  2. `CONCOS_SHIM_BIN` 환경변수 경로가 존재하면 사용(테스트·개발용).
+  3. `optionalDependencies` 패키지(`concos-mcp-shim-<platform>-<arch>/bin/concos-shim(.exe)`).
+  4. 저장소 로컬 빌드(`shim/target/release/concos-shim(.exe)` 또는 `dist/bin/concos-shim(.exe)`).
+  5. 없으면 `null`(기존 `node --max-semi-space-size=1 dist/cli.js` 폴백).
+- `setup.ts` 통합:
+  - `currentLaunch()`가 네이티브 심이 있으면 `{ command: "<shim 절대경로>", args: [] }`를 반환하고, 동시에 `<dataDirectory>/runtime.json`을 갱신한다.
+  - `directArguments()`가 기존 `node ... cli.js <args>`와 신규 `concos-shim(.exe) <args>`를 모두 concos 등록으로 인식한다. 따라서 기존 Node 기반 등록은 자동으로 `Update available`로 표시되고, `unregister`도 양쪽을 안전하게 해제한다.
+
+### 8.5 1D 병렬 작업 분담
+
+| 항목 | 1D-A — `AK:A 개발01` (`agt_6fa4669a3b`) | 1D-B — `AK:A 개발02` (`agt_7386064891`) |
+| --- | --- | --- |
+| **worktree 경로** | `C:\projects\me\npm.concos-wt-shim` | `C:\projects\me\npm.concos-wt-pkg` |
+| **브랜치** | `dev/feature/rust-shim` | `dev/feature/shim-packaging` |
+| **소유 파일** | `shim/**`, `tests/rust-shim.e2e.test.ts` | `src/modules/cli/shim-resolver.ts`, `src/modules/cli/setup.ts`, `src/modules/server/lifecycle.ts`(`runtime.json` 기록 추가), `packages/shim-*/package.json`, `scripts/stage-shim-packages.mjs`, `.github/workflows/build-shim.yml`, `package.json`(`optionalDependencies` 추가), `tests/shim-setup.test.ts` |
+| **수정 금지 영역** | `src/**`, `package.json`, `packages/**`, `.github/**` | `shim/**`, `tests/rust-shim.e2e.test.ts` |
+| **인수 기준** | `cargo test` + `cargo build --release` 통과 + `tests/rust-shim.e2e.test.ts` 통과(실제 `concos-shim.exe`로 MCP `join`/`check_in`, 서버 재시작 무중단 재연결, 훅 이벤트, Claude `wake.wait` 종료 코드 2 + stderr, stdin 종료 시 즉시 exit 0, Windows Private 메모리 실측값 출력 및 < 10 MB 확인) | `npm run typecheck` + `npm test` 통과 + `tests/shim-setup.test.ts` 통과(`shim-resolver` 우선순위·폴백, `setup.ts` 네이티브 심 등록·Node→심 업그레이드 감지·안전 해제, `runtime.json` 기록, `stage-shim-packages.mjs` 검증) |
+
