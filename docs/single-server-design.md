@@ -357,3 +357,66 @@ export interface WebBoardBackend {
 | **수정 금지 영역** | `src/**`, `package.json`, `packages/**`, `.github/**` | `shim/**`, `tests/rust-shim.e2e.test.ts` |
 | **인수 기준** | `cargo test` + `cargo build --release` 통과 + `tests/rust-shim.e2e.test.ts` 통과(실제 `concos-shim.exe`로 MCP `join`/`check_in`, 서버 재시작 무중단 재연결, 훅 이벤트, Claude `wake.wait` 종료 코드 2 + stderr, stdin 종료 시 즉시 exit 0, Windows Private 메모리 실측값 출력 및 < 10 MB 확인) | `npm run typecheck` + `npm test` 통과 + `tests/shim-setup.test.ts` 통과(`shim-resolver` 우선순위·폴백, `setup.ts` 네이티브 심 등록·Node→심 업그레이드 감지·안전 해제, `runtime.json` 기록, `stage-shim-packages.mjs` 검증) |
 
+## 9. 2단계 — GUI(웹 UI) · CLI UI 통합 조작 계약 (2026-12-19, Task `#123`)
+
+사용자가 터미널 플래그(`concos setup --host ... --apply`, `concos server restart`, `concos web --port ...`)를 외우지 않고 **웹 GUI와 CLI UI 양쪽에서 동일한 조작**을 끝낼 수 있도록 제어 API와 화면을 확장한다. 모든 웹 제어 API는 기존 4중 보안(`127.0.0.1`, `concos_sid` 쿠키, `Host`/`Origin`/`X-Concos-UI: 1`) 안에서만 동작하며, 설정 파일 변경은 반드시 **마스킹된 diff 미리보기(`preview`) → 사용자 확인 → 적용(`apply`)** 순서를 따른다.
+
+### 9.1 신규 HTTP API 계약 (`src/modules/web/api-routes.ts` ↔ `src/web/app.js`)
+
+| 메서드 및 경로 | 요청 본문 | 응답 본문 | 설명 |
+| --- | --- | --- | --- |
+| `GET /api/clients` | 없음 | `{ clients: ClientRegistrationStatus[] }` | 5개 지원 클라이언트(`claude`, `codex`, `antigravity`, `cursor`, `copilot`)의 등록·업데이트·훅·깨우기 상태 및 오류 목록 조회(타 서버 시크릿 미노출) |
+| `POST /api/clients/:host/preview` | `{ action: ClientSetupAction }` | `{ host, action, empty: boolean, files: PreviewFileDiff[], notes: string[] }` | 쓰기 없이 `setup.ts` 플래너로 마스킹된 diff 미리보기 반환 |
+| `POST /api/clients/:host/apply` | `{ action: ClientSetupAction }` | `{ host, action, applied: number, client: ClientRegistrationStatus }` | 동일 플래너 실행 후 `applySetup` 반영 및 `"settings"` 이벤트 발행 |
+| `GET /api/runtime` | 없음 | `{ server: ServerInfo, settings: ConcosSettings, nativeShim: { active: boolean, path: string | null }, data: RuntimeData }` | 단일 서버·네이티브 심·DB·백업·실패 깨우기·세션 버전 현황 |
+| `PATCH /api/settings/web-ui` | `{ enabled?: boolean, port?: number }` | `{ settings: ConcosSettings, closing?: boolean, url?: string | null }` | `settings.json` 저장 및 리로드(`enabled: false`는 응답 송신 직후 HTTP 리스너 종료) |
+| `POST /api/server/restart` | 없음 | `{ restarting: true }` | 응답 송신 직후 새 백그라운드 서버를 띄우고 현재 프로세스 정상 종료 |
+| `POST /api/server/stop` | 없음 | `{ stopping: true }` | 응답 송신 직후 단일 서버 정상 종료 |
+| `POST /api/tasks` | `{ title: string, instruction: string, waitingOn?: string \| null }` | `TaskSummary` | 사람 명의로 새 작업 개설 |
+
+```ts
+export type ClientSetupAction =
+    | "register"
+    | "update"
+    | "remove"
+    | "hooks_on"
+    | "hooks_off"
+    | "wake_on"
+    | "wake_off";
+
+export interface ClientRegistrationStatus {
+    id: string;
+    label: string;
+    state: "not_registered" | "registered" | "update_available" | "needs_attention";
+    registered: boolean;
+    updateAvailable: boolean;
+    supportsHooks: boolean;
+    hooksState: "on" | "partial" | "off" | null;
+    supportsWake: boolean;
+    wakeOn: boolean;
+    problems: string[];
+    mcpPath: string;
+    hooksPath: string | null;
+}
+
+export interface PreviewFileDiff {
+    path: string;
+    hunks: { header: string; lines: { kind: "add" | "remove"; text: string }[] }[];
+    keys: string[];
+}
+```
+
+### 9.2 CLI UI 보강 (`src/modules/cli/runtime-screen.ts`)
+
+- `Runtime` 화면에 **Single server** 섹션 추가: 실행 여부·PID·IPC 엔드포인트·Web UI 주소·네이티브 Rust 심(`concos-shim.exe` vs Node 폴백) 표시.
+- 메뉴 항목에 **Start server** / **Restart server** / **Stop server** 추가(중지는 1회 확인 후 실행).
+
+### 9.3 2단계 병렬 분담 (충돌 없는 2개 worktree)
+
+| 항목 | 2A — `AK:A 개발01` (`agt_6fa4669a3b`) | 2B — `AK:A 개발02` (`agt_7386064891`) |
+| --- | --- | --- |
+| **worktree / 브랜치** | `C:\projects\me\npm.concos-wt-ctrl-be` / `dev/feature/control-backend-cli` | `C:\projects\me\npm.concos-wt-ctrl-ui` / `dev/feature/web-ui-controls` |
+| **소유 파일** | `src/modules/server/contracts.ts`, `src/modules/server/board-service.ts`, `src/modules/server/daemon.ts`, `src/modules/web/types.ts`, `src/modules/web/api-routes.ts`, `src/modules/web/http-server.ts`, `src/modules/cli/runtime-screen.ts`, `tests/web-control-api.test.ts` | `src/web/index.html`, `src/web/app.js`, `src/web/styles.css` |
+| **수정 금지 영역** | `src/web/*` | `src/modules/*`, `tests/*`, `package.json` |
+
+
