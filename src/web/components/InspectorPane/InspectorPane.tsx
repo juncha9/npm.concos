@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Input, TextArea } from "@heroui/react";
+import { Button, Input } from "@heroui/react";
 import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatTokens, projectName } from "@/_libs/format";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
@@ -13,13 +13,11 @@ interface InspectorPaneProps {
     recentMessages: MessageSummary[];
     onSaveAgentName: (agentId: string, name: string) => Promise<void>;
     onSaveAgentRole: (agentId: string, role: string) => Promise<void>;
-    onSendDirectMessage: (agentId: string, text: string) => Promise<void>;
     onRetireAgent: (agentId: string) => void;
     onDeleteEndedAgent: (agentId: string) => void;
     onMoveTaskStatus: (task: TaskDetail, nextStatus: TaskStatus) => void;
     onDeleteTask: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
-    onReplyMessage: (messageId: number, fromName: string) => void;
     onDeleteMessage: (messageId: number) => void;
     onGotoMessages: () => void;
 }
@@ -32,19 +30,16 @@ export function InspectorPane({
     recentMessages,
     onSaveAgentName,
     onSaveAgentRole,
-    onSendDirectMessage,
     onRetireAgent,
     onDeleteEndedAgent,
     onMoveTaskStatus,
     onDeleteTask,
     onSelectMessage,
-    onReplyMessage,
     onDeleteMessage,
     onGotoMessages,
 }: InspectorPaneProps) {
     const [nameDraft, setNameDraft] = useState("");
     const [roleDraft, setRoleDraft] = useState("");
-    const [msgDraft, setMsgDraft] = useState("");
 
     const currentAgentId = agentDetail?.agent.agent_id ?? null;
     const currentAgentName = agentDetail?.agent.name ?? "";
@@ -171,36 +166,14 @@ export function InspectorPane({
                             />
                             <Button variant="secondary" size="sm" type="submit">저장</Button>
                         </form>
-                    </div>
 
-                    <div className={styles.card}>
-                        <h4>빠른 메시지 보내기</h4>
-                        <form
-                            className={styles.stack_form}
-                            onSubmit={async (e) => {
-                                e.preventDefault();
-                                const text = msgDraft.trim();
-                                if(!text) return;
-                                await onSendDirectMessage(agent.agent_id, text);
-                                setMsgDraft("");
-                            }}
-                        >
-                            <TextArea
-                                value={msgDraft}
-                                onChange={(e) => setMsgDraft(e.target.value)}
-                                placeholder={`${agent.name}에게 보낼 내용을 입력합니다`}
-                                aria-label="빠른 메시지 내용"
-                                className={styles.msg_area}
-                            />
-                            <div className={styles.between_row}>
-                                {agent.ended ? (
-                                    <Button variant="danger-soft" size="sm" onPress={() => onDeleteEndedAgent(agent.agent_id)}>삭제</Button>
-                                ) : (
-                                    <Button variant="danger-soft" size="sm" onPress={() => onRetireAgent(agent.agent_id)}>내리기</Button>
-                                )}
-                                <Button variant="primary" size="sm" type="submit" isDisabled={!msgDraft.trim()}>전송</Button>
-                            </div>
-                        </form>
+                        <div className={styles.end_row}>
+                            {agent.ended ? (
+                                <Button variant="danger-soft" size="sm" onPress={() => onDeleteEndedAgent(agent.agent_id)}>삭제</Button>
+                            ) : (
+                                <Button variant="danger-soft" size="sm" onPress={() => onRetireAgent(agent.agent_id)}>내리기</Button>
+                            )}
+                        </div>
                     </div>
 
                     <div className={styles.card}>
@@ -319,7 +292,6 @@ export function InspectorPane({
                         </div>
                         <p className={styles.pre_wrap}>{messageDetail.text}</p>
                         <div className={styles.end_row}>
-                            <Button variant="secondary" size="sm" onPress={() => onReplyMessage(messageDetail.id, messageDetail.from_name)}>답장</Button>
                             <Button variant="danger-soft" size="sm" onPress={() => onDeleteMessage(messageDetail.id)}>삭제</Button>
                         </div>
                     </div>

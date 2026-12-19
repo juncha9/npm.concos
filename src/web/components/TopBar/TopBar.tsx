@@ -95,7 +95,6 @@ interface TopBarProps {
     showNewTaskForm: boolean;
     onWakeAll: () => void;
     onToggleNewTask: () => void;
-    onFocusCompose: () => void;
     onRefreshSettings: () => void;
     // Inline metrics
     agentMetrics: {
@@ -121,7 +120,6 @@ interface TopBarProps {
     onRetireFlagged: () => Promise<void>;
     onClearEnded: () => Promise<void>;
     onDeleteRead: () => Promise<void>;
-    onTidyNotices: () => Promise<void>;
     errorMessage: string | null;
     onDismissError: () => void;
     roomWarnings: string[];
@@ -136,7 +134,6 @@ export function TopBar({
     showNewTaskForm,
     onWakeAll,
     onToggleNewTask,
-    onFocusCompose,
     onRefreshSettings,
     agentMetrics,
     flaggedAgents,
@@ -154,7 +151,6 @@ export function TopBar({
     onRetireFlagged,
     onClearEnded,
     onDeleteRead,
-    onTidyNotices,
     errorMessage,
     onDismissError,
     roomWarnings,
@@ -205,12 +201,6 @@ export function TopBar({
                         <Button variant="primary" size="sm" onPress={onToggleNewTask}>
                             <Icon icon={showNewTaskForm ? ICONS.x : ICONS.plus} width={14} height={14} />
                             {showNewTaskForm ? "닫기" : "새 작업"}
-                        </Button>
-                    )}
-                    {activeTab === "messages" && (
-                        <Button variant="primary" size="sm" onPress={onFocusCompose}>
-                            <Icon icon={ICONS.plus} width={14} height={14} />
-                            메시지 작성
                         </Button>
                     )}
                     {activeTab === "settings" && (
@@ -308,14 +298,6 @@ export function TopBar({
                                 confirmLabel="정리"
                                 danger
                                 onConfirm={onDeleteRead}
-                            />
-                            <ActionConfirmPopover
-                                triggerLabel="공지 정리 요청"
-                                title="공지 정리 요청"
-                                description="오래된 공지를 정리하도록 참여 에이전트들에게 요청을 보냅니다."
-                                confirmLabel="요청"
-                                danger={false}
-                                onConfirm={onTidyNotices}
                             />
                         </div>
                     </>

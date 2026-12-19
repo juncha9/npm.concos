@@ -66,7 +66,6 @@ export function App() {
     const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
     const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
     const [messageDetail, setMessageDetail] = useState<MessageSummary | null>(null);
-    const [replyTo, setReplyTo] = useState<{ id: number; fromName: string } | null>(null);
 
     const [secretModalOpen, setSecretModalOpen] = useState(false);
     const [waitingModal, setWaitingModal] = useState<WaitingModalState | null>(null);
@@ -78,7 +77,6 @@ export function App() {
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-    const composeRef = useRef<HTMLTextAreaElement | null>(null);
     const wsRef = useRef<WebSocket | null>(null);
     const toastTimerRef = useRef<number | null>(null);
     const refreshTimerRef = useRef<number | null>(null);
@@ -559,7 +557,6 @@ export function App() {
                                 }
                             }}
                             onToggleNewTask={() => setShowNewTaskForm((v) => !v)}
-                            onFocusCompose={() => composeRef.current?.focus()}
                             onRefreshSettings={async () => {
                                 await refreshSettingsData();
                                 showToast("설정과 런타임 상태를 새로고침했습니다.");
@@ -606,16 +603,6 @@ export function App() {
                                 try {
                                     const res = await apiRequest<{ removed: number }>("/api/messages/delete-read", { method: "POST" });
                                     showToast(`읽은 메시지 ${res.removed}건을 정리했습니다.`);
-                                    await refreshData();
-                                }
-                                catch(err) {
-                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
-                                }
-                            }}
-                            onTidyNotices={async () => {
-                                try {
-                                    const res = await apiRequest<{ sent: number }>("/api/messages/tidy-notices", { method: "POST" });
-                                    showToast(`공지 정리 요청 ${res.sent}건을 보냈습니다.`);
                                     await refreshData();
                                 }
                                 catch(err) {
@@ -671,19 +658,11 @@ export function App() {
 
                             {activeTab === "messages" && (
                                 <MessagesPanel
-                                    liveAgents={derived.allLive}
                                     messages={derived.visibleMessages}
                                     loading={overview == null}
                                     searchQuery={searchQuery}
                                     selectedMessageId={inspectorMode === "message" ? selectedMessageId : null}
-                                    replyTo={replyTo}
-                                    onClearReply={() => setReplyTo(null)}
                                     onSelectMessage={(id) => { void handleSelectMessage(id); }}
-                                    onReplyMessage={(id, fromName) => {
-                                        setReplyTo({ id, fromName });
-                                        setActiveTab("messages");
-                                        window.setTimeout(() => composeRef.current?.focus(), 0);
-                                    }}
                                     onDeleteMessage={async (id) => {
                                         try {
                                             await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
@@ -699,18 +678,6 @@ export function App() {
                                             setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
                                         }
                                     }}
-                                    onSendMessage={async (payload) => {
-                                        try {
-                                            await apiRequest("/api/messages", { method: "POST", body: payload });
-                                            setReplyTo(null);
-                                            showToast("메시지를 보냈습니다.");
-                                            await refreshData();
-                                        }
-                                        catch(err) {
-                                            setErrorMessage(`메시지를 보내지 못했습니다: ${(err as Error).message}`);
-                                        }
-                                    }}
-                                    composeRef={composeRef}
                                 />
                             )}
 
@@ -894,16 +861,6 @@ export function App() {
                                 setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
                             }
                         }}
-                        onSendDirectMessage={async (agentId, text) => {
-                            try {
-                                await apiRequest("/api/messages", { method: "POST", body: { to: [agentId], text, kind: "note" } });
-                                showToast("메시지를 보냈습니다.");
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`메시지를 보내지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
                         onRetireAgent={(agentId) => {
                             setConfirmModal({
                                 title: "에이전트 카드 내리기",
@@ -951,11 +908,6 @@ export function App() {
                             });
                         }}
                         onSelectMessage={(id) => { void handleSelectMessage(id); }}
-                        onReplyMessage={(id, fromName) => {
-                            setReplyTo({ id, fromName });
-                            setActiveTab("messages");
-                            window.setTimeout(() => composeRef.current?.focus(), 0);
-                        }}
                         onDeleteMessage={async (id) => {
                             try {
                                 await apiRequest(`/api/messages/${id}`, { method: "DELETE" });

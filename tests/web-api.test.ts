@@ -319,18 +319,13 @@ describe("web UI HTTP API and static asset serving", () => {
             kind: "question",
             topics: ["task_122"],
             replyTo: 7,
-        })).json).toEqual({ id: 42 });
-        expect(backend.sendMessage).toHaveBeenCalledWith({
-            to: ["agt_1"],
-            text: "작업 확인",
-            kind: "question",
-            topics: ["task_122"],
-            replyTo: 7,
-        });
+        })).statusCode).toBe(403);
+        expect(backend.sendMessage).not.toHaveBeenCalled();
 
         expect((await requestJson(server, cookie, "DELETE", "/api/messages/7")).json).toEqual({ removed: [7] });
         expect((await requestJson(server, cookie, "POST", "/api/messages/delete-read")).json).toEqual({ removed: 3 });
-        expect((await requestJson(server, cookie, "POST", "/api/messages/tidy-notices")).json).toEqual({ sent: 2 });
+        expect((await requestJson(server, cookie, "POST", "/api/messages/tidy-notices")).statusCode).toBe(403);
+        expect(backend.askTidyNotices).not.toHaveBeenCalled();
 
         expect((await requestJson(server, cookie, "GET", "/api/tasks/122?progressLimit=15&beforeEntryId=9")).statusCode).toBe(200);
         expect(backend.getTaskDetail).toHaveBeenCalledWith(122, 15, 9);
@@ -349,7 +344,7 @@ describe("web UI HTTP API and static asset serving", () => {
         servers.push(server);
         const cookie = await login(server);
 
-        expect((await requestJson(server, cookie, "POST", "/api/messages", { to: "all", text: "   " })).statusCode).toBe(400);
+        expect((await requestJson(server, cookie, "POST", "/api/messages", { to: "all", text: "   " })).statusCode).toBe(403);
         expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "invalid" })).statusCode).toBe(400);
 
         expect(fs.existsSync(path.join(distWebDirectory, "index.html"))).toBe(true);

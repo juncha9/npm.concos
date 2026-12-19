@@ -1,11 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { MESSAGE_KINDS, TASK_STATUSES } from "../../_defs";
-import type { MessageKind, TaskStatus } from "../../_defs";
+import { TASK_STATUSES } from "../../_defs";
+import type { TaskStatus } from "../../_defs";
 import { RoomError } from "../store/room-error";
 import type { ClientSetupAction, WebBoardBackend } from "./types";
 
 const MAX_JSON_BODY_BYTES = 256 * 1024;
-const VALID_MESSAGE_KINDS = new Set<string>(MESSAGE_KINDS);
 const VALID_TASK_STATUSES = new Set<string>(TASK_STATUSES);
 const VALID_CLIENT_ACTIONS = new Set<ClientSetupAction>([
     "register",
@@ -250,57 +249,14 @@ export async function handleApiRequest(
             return true;
         }
 
-        if(method === "POST" && pathname === "/api/messages") {
-            const body = await readJsonBody(request);
-            const rawTo = body.to;
-            let to: string[] | "all";
-            if(rawTo === "all") {
-                to = "all";
-            }
-            else if(Array.isArray(rawTo) == true && rawTo.every((item) => typeof item === "string") == true) {
-                to = rawTo as string[];
-            }
-            else {
-                throw new BadRequestError("to must be 'all' or an array of agent IDs.");
-            }
-            if(typeof body.text !== "string" || body.text.trim() === "") {
-                throw new BadRequestError("text must be a non-empty string.");
-            }
-            let kind: MessageKind | undefined;
-            if(body.kind != null) {
-                if(typeof body.kind !== "string" || VALID_MESSAGE_KINDS.has(body.kind) == false) {
-                    throw new BadRequestError(`kind must be one of: ${MESSAGE_KINDS.join(", ")}.`);
-                }
-                kind = body.kind as MessageKind;
-            }
-            let topics: string[] | undefined;
-            if(body.topics != null) {
-                if(Array.isArray(body.topics) == false || body.topics.every((item) => typeof item === "string") == false) {
-                    throw new BadRequestError("topics must be an array of strings.");
-                }
-                topics = body.topics as string[];
-            }
-            let replyTo: number | null | undefined;
-            if(body.replyTo === null) {
-                replyTo = null;
-            }
-            else if(body.replyTo !== undefined) {
-                if(typeof body.replyTo !== "number" || Number.isSafeInteger(body.replyTo) == false || body.replyTo <= 0) {
-                    throw new BadRequestError("replyTo must be a positive integer or null.");
-                }
-                replyTo = body.replyTo;
-            }
-            sendJson(response, 200, backend.sendMessage({ to, text: body.text, kind, topics, replyTo }));
+        // Sending messages to agents from the browser is disabled for security (use the CLI).
+        if(method === "POST" && (pathname === "/api/messages" || pathname === "/api/messages/tidy-notices")) {
+            sendJson(response, 403, { error: "Sending messages from the Web UI is disabled for security. Use the CLI instead." });
             return true;
         }
 
         if(method === "POST" && pathname === "/api/messages/delete-read") {
             sendJson(response, 200, backend.deleteReadMessages());
-            return true;
-        }
-
-        if(method === "POST" && pathname === "/api/messages/tidy-notices") {
-            sendJson(response, 200, backend.askTidyNotices());
             return true;
         }
 

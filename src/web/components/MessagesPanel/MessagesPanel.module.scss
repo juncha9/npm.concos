@@ -4,62 +4,31 @@
     padding: $space-4 $space-5 $space-8;
     display: flex;
     flex-direction: column;
-    gap: $space-4;
+    gap: $space-3;
 
     @include mobile {
         padding: $space-3;
     }
 }
 
-.box {
+.policy_note {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-background;
     border: 1px solid $color-border;
-}
+    font-size: $text-sm;
+    color: $color-font-sub;
+    word-break: keep-all;
 
-.box_head {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $space-2;
-}
-
-.reply_badge {
-    display: inline-flex;
-    align-items: center;
-    gap: $space-2;
-}
-
-.compose_form {
-    display: flex;
-    flex-direction: column;
-    gap: $space-3;
-}
-
-.select_row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $space-2;
-}
-
-.recipient_select {
-    width: rem(240);
-    max-width: 100%;
-}
-
-.kind_select {
-    width: rem(160);
-    max-width: 100%;
-}
-
-.compose_area {
-    width: 100%;
-    min-height: rem(80);
-}
-
-.compose_actions {
-    display: flex;
-    justify-content: flex-end;
+    code {
+        background: $color-fg-a08;
+        padding: rem(1) rem(5);
+        border-radius: $radius-sm;
+        color: $color-font;
+    }
 }
 
 .feed_card {
