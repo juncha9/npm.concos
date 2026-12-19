@@ -14,6 +14,7 @@ import type { HookTrust, SetupChange, SetupTarget } from "./setup";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { showRuntime } from "./runtime-screen";
 import { runWebCommand, showWebSettings, webUiMenuHint } from "./web-command";
+import { showWorkspaceSettings, workspaceMenuHint } from "./workspace-screen";
 import { checkForSelfUpdate } from "./self-update";
 import { changedHunks, comparableText, hunkHeader, maskSecrets } from "./settings-diff";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
@@ -513,7 +514,7 @@ async function sendFromMenu(prompter: Prompter, drafts: { saved: SendDraft | nul
     await prompter.pause();
 }
 
-type MainAction = "setup" | "status" | "open-web" | "web" | "runtime" | "quit";
+type MainAction = "setup" | "status" | "open-web" | "web" | "runtime" | "workspaces" | "quit";
 
 /** Keyboard menu and line-mode equivalent; setting previews always precede writes. */
 export async function runMenu(options: MenuOptions): Promise<void> {
@@ -556,6 +557,8 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                         hint: webHint.hintStatus == "success" ? "Open browser dashboard now" : "Start and open in browser",
                     };
                     const webItem: SelectItem<MainAction> = { value: "web", label: "Web UI settings", ...webHint };
+                    const workspaceHint = workspaceMenuHint();
+                    const workspacesItem: SelectItem<MainAction> = { value: "workspaces", label: "Workspaces & Modules", ...workspaceHint };
                     try {
                         action = await prompter.select<MainAction>("concos · Shared waiting room", [
                             { value: "status", label: "Enter concos", hint: "Agents · Messages" },
@@ -563,6 +566,7 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                             openWebItem,
                             webItem,
                             runtime,
+                            workspacesItem,
                             { separator: true },
                             { value: "quit", label: "Quit" },
                         ], { defaultValue: selected, cancelValue: "quit" });
@@ -586,6 +590,9 @@ export async function runMenu(options: MenuOptions): Promise<void> {
                     const shown = await showRuntime(prompter, options.selfUpdate, update);
                     if(shown.exit == true) return;
                     update = shown.update;
+                }
+                else if(action == "workspaces") {
+                    await showWorkspaceSettings(prompter, { input: options.input, output: options.output });
                 }
             }
             catch(error) {
