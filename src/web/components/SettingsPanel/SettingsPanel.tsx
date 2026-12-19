@@ -468,7 +468,7 @@ export function SettingsPanel({
                             className={styles.short_input}
                         />
                         <Button variant="secondary" size="sm" type="submit">저장</Button>
-                        <small className={styles.sub_copy}>0 또는 auto를 입력하면 127.0.0.1 임시 포트를 자동으로 할당합니다.</small>
+                        <small className={styles.sub_copy}>0 또는 auto를 입력하면 기본 고정 포트(41270)를 우선 사용하고, 사용 중이면 빈 포트를 자동 할당합니다.</small>
                     </form>
 
                     <dl className={styles.kv_dl}>

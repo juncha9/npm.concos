@@ -39,12 +39,34 @@ import { WakeHub } from "./wake-hub";
 
 const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
 
+export const DEFAULT_WEB_UI_PORT = 41270;
+
 const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
     async start(backend, settings) {
-        const server = await createWebUiServer({
-            backend: backend,
-            port: settings.webUi.port,
-        });
+        let server;
+        if(settings.webUi.port === 0) {
+            try {
+                server = await createWebUiServer({
+                    backend: backend,
+                    port: DEFAULT_WEB_UI_PORT,
+                });
+            }
+            catch(ex) {
+                if((ex as NodeJS.ErrnoException)?.code !== "EADDRINUSE") {
+                    throw ex;
+                }
+                server = await createWebUiServer({
+                    backend: backend,
+                    port: 0,
+                });
+            }
+        }
+        else {
+            server = await createWebUiServer({
+                backend: backend,
+                port: settings.webUi.port,
+            });
+        }
         return {
             url: server.url,
             connectedClientCount: () => server.connectedClientCount(),
