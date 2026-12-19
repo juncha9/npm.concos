@@ -115,6 +115,13 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
             }
         }
 
+        if(method === "GET" && (url.pathname === "/favicon.ico" || url.pathname === "/favicon.svg")) {
+            response.statusCode = 200;
+            response.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+            response.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#18181b"/><text x="16" y="22" text-anchor="middle" font-family="system-ui,sans-serif" font-size="18" font-weight="700" fill="#ffffff">C</text></svg>');
+            return;
+        }
+
         if(url.pathname.startsWith("/api/") == true) {
             await handleApiRequest(request, response, url, options.backend);
             return;

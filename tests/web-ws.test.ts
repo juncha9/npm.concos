@@ -346,4 +346,8 @@ describe("web UI RFC 6455 WebSocket hub", () => {
         });
         expect(response).toMatch(/^HTTP\/1\.1 401 /);
     });
+
+    it("computes the RFC 6455 section 1.3 Sec-WebSocket-Accept test vector", () => {
+        expect(computeWebSocketAccept("dGhlIHNhbXBsZSBub25jZQ==")).toBe("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    });
 });

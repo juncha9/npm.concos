@@ -420,7 +420,7 @@ function renderSecretsBanner() {
                     <strong>비밀 입력 요청 ${count}건</strong>
                     ${escapeHtml(first.projectName)}의 <code class="inline-code">${escapeHtml(first.file)}</code> (${escapeHtml(first.key)})${escapeHtml(extra)} 입력을 기다립니다.
                 </div>
-                <button class="btn btn-compact" data-action="open-secret-modal" type="button">비밀 입력</button>
+                <button class="btn btn-secondary btn-compact" data-action="open-secret-modal" type="button">비밀 입력</button>
             `;
         }
     }
@@ -868,10 +868,10 @@ function renderMessagesPanel() {
 function renderClientActions(client) {
     const buttons = [];
     if(!client.registered) {
-        buttons.push(`<button class="btn btn-compact" data-action="client-preview" data-host="${escapeHtml(client.id)}" data-label="${escapeHtml(client.label)}" data-setup-action="register" type="button">등록</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-compact" data-action="client-preview" data-host="${escapeHtml(client.id)}" data-label="${escapeHtml(client.label)}" data-setup-action="register" type="button">등록</button>`);
     }
     if(client.updateAvailable) {
-        buttons.push(`<button class="btn btn-compact" data-action="client-preview" data-host="${escapeHtml(client.id)}" data-label="${escapeHtml(client.label)}" data-setup-action="update" type="button">업데이트</button>`);
+        buttons.push(`<button class="btn btn-secondary btn-compact" data-action="client-preview" data-host="${escapeHtml(client.id)}" data-label="${escapeHtml(client.label)}" data-setup-action="update" type="button">업데이트</button>`);
     }
     if(client.supportsHooks) {
         if(client.hooksState !== "on") {
