@@ -7,10 +7,13 @@ import { applyEdits, getNodeValue, modify, parseTree } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { NODE_FLAGS, SETTINGS_BACKUP_RETENTION_MS, SHARED_ROOM, WAKE_IDLE_MS, WAKE_WATCH_MS } from "../../_defs";
+import { resolveDataDirectory } from "../../_libs/paths";
 import { getHostAdapter } from "../hooks/adapters";
 import type { HookRegistration, HostAdapter } from "../hooks/types";
+import { writeRuntimeInfo } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
+import { isConcosShimBinary, resolveNativeShim } from "./shim-resolver";
 
 export interface SetupChange {
     path: string;
@@ -49,6 +52,10 @@ interface Launch {
  * which follows the active node), from a copy npx unpacked into its cache, or not as the CLI.
  */
 function currentLaunch(): Launch {
+    const nativeShim = resolveNativeShim();
+    if(nativeShim != null) {
+        return { command: nativeShim, args: [] };
+    }
     const script = process.argv[1] ?? "";
     const builtCli = isConcosScript(script) && fs.existsSync(script);
     if(builtCli == false || script.split(/[\\/]/).includes("_npx")) {
@@ -59,15 +66,21 @@ function currentLaunch(): Launch {
 
 const isConcosScript = (file: string) => path.basename(file) == "cli.js" && path.basename(path.dirname(file)) == "dist" && /concos/i.test(file);
 
-/** The concos arguments after node, its flags and a concos cli.js; null when `command` and `args` start something else. */
+/** The concos arguments after a native concos-shim binary or node + flags + concos cli.js; null otherwise. */
 function directArguments(command: unknown, args: unknown): string[] | null {
-    if(typeof command != "string" || /^node(\.exe)?$/i.test(path.basename(command)) == false || Array.isArray(args) == false) {
+    if(typeof command != "string" || Array.isArray(args) == false) {
         return null;
     }
     if(args.every((arg) => typeof arg == "string") == false) {
         return null;
     }
     const words = args as string[];
+    if(isConcosShimBinary(command) == true) {
+        return words;
+    }
+    if(/^node(\.exe)?$/i.test(path.basename(command)) == false) {
+        return null;
+    }
     const script = words.findIndex((word) => word.startsWith("--") == false);
     if(script < 0 || isConcosScript(words[script]) == false) {
         return null;
@@ -84,7 +97,7 @@ function sameStart(entry: unknown, expected: Record<string, unknown>): boolean {
 /**
  * Whether a registered handler or server entry should become `expected`: it starts otherwise,
  * unless this run can only offer the `concos` command (a copy run through npx) and the entry
- * starts node directly on a node and cli.js that are still there.
+ * starts a native shim or node directly on files that are still there.
  */
 function startOutdated(entry: unknown, expected: Record<string, unknown>, launch: Launch): boolean {
     if(sameStart(entry, expected)) {
@@ -93,6 +106,9 @@ function startOutdated(entry: unknown, expected: Record<string, unknown>, launch
     const current = entry as { command?: unknown; args?: unknown };
     const rest = directArguments(current.command, current.args);
     if(launch.command == "concos" && rest != null) {
+        if(isConcosShimBinary(current.command as string) == true) {
+            return fs.existsSync(current.command as string) == false;
+        }
         const words = current.args as string[];
         return fs.existsSync(current.command as string) == false || fs.existsSync(words[words.length - rest.length - 1]) == false;
     }
@@ -1146,6 +1162,14 @@ export function applySetup(changes: SetupChange[]): void {
     }
     // only after every file is written: a failed apply keeps all backups for recovery
     pruneSettingsBackups(changes.map((change) => change.path));
+    if(changes.some((change) => change.additions.length > 0) == true && resolveNativeShim() != null) {
+        try {
+            writeRuntimeInfo(resolveDataDirectory());
+        }
+        catch {
+            // setup succeeds even if runtime.json cannot be refreshed (e.g. unwritable data dir)
+        }
+    }
 }
 
 function writeChanges(changes: SetupChange[]): void {

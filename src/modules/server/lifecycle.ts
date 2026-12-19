@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { NODE_FLAGS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { isRunning } from "../hooks/watch";
@@ -13,12 +14,95 @@ const STOP_TIMEOUT_MS = 5000;
 const STALE_LOCK_MS = 15000;
 const BACKOFF_STEPS_MS = [30, 50, 100, 200];
 
+export interface RuntimeInfo {
+    nodePath: string;
+    cliPath: string;
+}
+
 export function serverPidPath(dataDirectory: string): string {
     return path.join(dataDirectory, "server.pid");
 }
 
 export function serverLockPath(dataDirectory: string): string {
     return path.join(dataDirectory, "server.lock");
+}
+
+export function runtimeInfoPath(dataDirectory: string): string {
+    return path.join(dataDirectory, "runtime.json");
+}
+
+function isBuiltCliPath(filePath: string | undefined): filePath is string {
+    if(filePath == null || filePath.trim() === "") {
+        return false;
+    }
+    return path.basename(filePath) === "cli.js" && path.basename(path.dirname(filePath)) === "dist";
+}
+
+function resolveDefaultCliPath(): string | null {
+    const argvEntry = process.argv[1];
+    if(isBuiltCliPath(argvEntry) == true && fs.existsSync(argvEntry) == true) {
+        return path.resolve(argvEntry);
+    }
+    const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+    const candidates = [
+        path.resolve(currentDirectory, "cli.js"),
+        path.resolve(currentDirectory, "..", "..", "..", "dist", "cli.js"),
+        path.resolve(process.cwd(), "dist", "cli.js"),
+    ];
+    for(const candidate of candidates) {
+        if(isBuiltCliPath(candidate) == true && fs.existsSync(candidate) == true) {
+            return candidate;
+        }
+    }
+    return null;
+}
+
+export function readRuntimeInfo(dataDirectory: string): RuntimeInfo | null {
+    const filePath = runtimeInfoPath(dataDirectory);
+    if(fs.existsSync(filePath) == false) {
+        return null;
+    }
+    try {
+        const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+        if(typeof parsed.nodePath !== "string" || typeof parsed.cliPath !== "string") {
+            return null;
+        }
+        if(parsed.nodePath.trim() === "" || parsed.cliPath.trim() === "") {
+            return null;
+        }
+        return {
+            nodePath: parsed.nodePath,
+            cliPath: parsed.cliPath,
+        };
+    }
+    catch {
+        return null;
+    }
+}
+
+/**
+ * Atomically writes `<dataDirectory>/runtime.json` so native `concos-shim` can spawn
+ * `node --max-semi-space-size=1 <cliPath> server run` when the daemon is not running yet.
+ */
+export function writeRuntimeInfo(
+    dataDirectory: string,
+    info: { nodePath?: string; cliPath?: string } = {},
+): RuntimeInfo | null {
+    const nodePath = info.nodePath ?? process.execPath;
+    const cliPath = info.cliPath ?? resolveDefaultCliPath();
+    if(nodePath == null || nodePath.trim() === "" || cliPath == null || cliPath.trim() === "") {
+        return null;
+    }
+    const record: RuntimeInfo = {
+        nodePath: path.resolve(nodePath),
+        cliPath: path.resolve(cliPath),
+    };
+    fs.mkdirSync(dataDirectory, { recursive: true });
+    const filePath = runtimeInfoPath(dataDirectory);
+    const temporaryPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+    fs.renameSync(temporaryPath, filePath);
+    return record;
 }
 
 export function readServerPid(dataDirectory: string): ServerPidRecord | null {
@@ -49,6 +133,12 @@ export function writeServerPid(dataDirectory: string, record: ServerPidRecord): 
     const temporaryPath = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(temporaryPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
     fs.renameSync(temporaryPath, filePath);
+    try {
+        writeRuntimeInfo(dataDirectory);
+    }
+    catch {
+        // best-effort runtime metadata refresh
+    }
 }
 
 export function removeServerPid(dataDirectory: string, expectedPid?: number): void {
@@ -148,6 +238,15 @@ export async function ensureServerRunning(options: EnsureServerOptions = {}): Pr
     const timeoutMs = options.timeoutMs ?? START_TIMEOUT_MS;
     const cliEntry = options.cliEntry ?? process.argv[1];
     const spawnServer = options.spawnServer ?? defaultSpawnServer;
+
+    if(isBuiltCliPath(cliEntry) == true) {
+        try {
+            writeRuntimeInfo(dataDirectory, { nodePath: process.execPath, cliPath: cliEntry });
+        }
+        catch {
+            // best-effort runtime metadata refresh
+        }
+    }
 
     const existing = await pingServer(dataDirectory, 400);
     if(existing != null) {
