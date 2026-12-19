@@ -2,11 +2,20 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { MESSAGE_KINDS, TASK_STATUSES } from "../../_defs";
 import type { MessageKind, TaskStatus } from "../../_defs";
 import { RoomError } from "../store/room-error";
-import type { WebBoardBackend } from "./types";
+import type { ClientSetupAction, WebBoardBackend } from "./types";
 
 const MAX_JSON_BODY_BYTES = 256 * 1024;
 const VALID_MESSAGE_KINDS = new Set<string>(MESSAGE_KINDS);
 const VALID_TASK_STATUSES = new Set<string>(TASK_STATUSES);
+const VALID_CLIENT_ACTIONS = new Set<ClientSetupAction>([
+    "register",
+    "update",
+    "remove",
+    "hooks_on",
+    "hooks_off",
+    "wake_on",
+    "wake_off",
+]);
 
 class BadRequestError extends Error {
     constructor(message: string) {
@@ -102,6 +111,69 @@ export async function handleApiRequest(
     try {
         if(method === "GET" && pathname === "/api/server") {
             sendJson(response, 200, backend.getServerInfo());
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/server/restart") {
+            sendJson(response, 200, backend.requestServerRestart());
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/server/stop") {
+            sendJson(response, 200, backend.requestServerStop());
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/runtime") {
+            sendJson(response, 200, backend.getRuntimeInfo());
+            return true;
+        }
+
+        if(method === "PATCH" && pathname === "/api/settings/web-ui") {
+            const body = await readJsonBody(request);
+            let enabled: boolean | undefined;
+            if(body.enabled !== undefined) {
+                if(typeof body.enabled !== "boolean") {
+                    throw new BadRequestError("enabled must be a boolean.");
+                }
+                enabled = body.enabled;
+            }
+            let port: number | undefined;
+            if(body.port !== undefined) {
+                if(typeof body.port !== "number" || Number.isInteger(body.port) == false || (body.port != 0 && (body.port < 1024 || body.port > 65535))) {
+                    throw new BadRequestError("port must be 0 or an integer between 1024 and 65535.");
+                }
+                port = body.port;
+            }
+            const updated = await backend.updateWebUiSettings({ enabled, port });
+            sendJson(response, 200, updated);
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/clients") {
+            sendJson(response, 200, { clients: backend.listClients() });
+            return true;
+        }
+
+        const clientPreviewMatch = /^\/api\/clients\/([^/]+)\/preview$/.exec(pathname);
+        if(method === "POST" && clientPreviewMatch != null) {
+            const host = decodeSegment(clientPreviewMatch[1]);
+            const body = await readJsonBody(request);
+            if(typeof body.action !== "string" || VALID_CLIENT_ACTIONS.has(body.action as ClientSetupAction) == false) {
+                throw new BadRequestError("action must be one of: register, update, remove, hooks_on, hooks_off, wake_on, wake_off.");
+            }
+            sendJson(response, 200, backend.previewClientSetup(host, body.action as ClientSetupAction));
+            return true;
+        }
+
+        const clientApplyMatch = /^\/api\/clients\/([^/]+)\/apply$/.exec(pathname);
+        if(method === "POST" && clientApplyMatch != null) {
+            const host = decodeSegment(clientApplyMatch[1]);
+            const body = await readJsonBody(request);
+            if(typeof body.action !== "string" || VALID_CLIENT_ACTIONS.has(body.action as ClientSetupAction) == false) {
+                throw new BadRequestError("action must be one of: register, update, remove, hooks_on, hooks_off, wake_on, wake_off.");
+            }
+            sendJson(response, 200, backend.applyClientSetup(host, body.action as ClientSetupAction));
             return true;
         }
 
@@ -248,6 +320,28 @@ export async function handleApiRequest(
                 sendJson(response, 200, backend.deleteMessage(messageId));
                 return true;
             }
+        }
+
+        if(method === "POST" && pathname === "/api/tasks") {
+            const body = await readJsonBody(request);
+            if(typeof body.title !== "string" || body.title.trim() === "") {
+                throw new BadRequestError("title must be a non-empty string.");
+            }
+            if(typeof body.instruction !== "string" || body.instruction.trim() === "") {
+                throw new BadRequestError("instruction must be a non-empty string.");
+            }
+            let waitingOn: string | null | undefined;
+            if(body.waitingOn === null) {
+                waitingOn = null;
+            }
+            else if(body.waitingOn !== undefined) {
+                if(typeof body.waitingOn !== "string") {
+                    throw new BadRequestError("waitingOn must be a string or null.");
+                }
+                waitingOn = body.waitingOn;
+            }
+            sendJson(response, 200, backend.createTask({ title: body.title, instruction: body.instruction, waitingOn }));
+            return true;
         }
 
         const taskStatusMatch = /^\/api\/tasks\/([^/]+)\/status$/.exec(pathname);

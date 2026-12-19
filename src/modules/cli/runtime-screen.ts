@@ -5,9 +5,12 @@ import { OFFLINE_AFTER_MS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { DAILY_BACKUP_MARKER, DATABASE_FILE_NAME } from "../store/database";
+import { ensureServerRunning, getServerStatus, restartServer, stopServer } from "../server/lifecycle";
+import { PromptBackError } from "./prompter";
 import type { Prompter, SelectItem } from "./prompter";
 import { fetchLatestVersion, isGlobalInstallation, newer, showSelfUpdate } from "./self-update";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
+import { resolveNativeShim } from "./shim-resolver";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The version shown for a live card no MCP server has reported one for: a session only its hooks keep alive. */
@@ -126,7 +129,10 @@ export async function showRuntime(
         prompter.eraseTo(top);
         // (1) Read
         const paint = prompter.paint;
-        const data = readRuntimeData(resolveDataDirectory());
+        const dataDirectory = resolveDataDirectory();
+        const data = readRuntimeData(dataDirectory);
+        const serverStatus = await getServerStatus(dataDirectory);
+        const shimPath = resolveNativeShim();
         let packageRoot = path.dirname(path.dirname(cliPath));
         try {
             packageRoot = path.dirname(path.dirname(fs.realpathSync(cliPath)));
@@ -135,7 +141,7 @@ export async function showRuntime(
         const target = kind == "global npm install" && latest != null && newer(currentVersion, latest) ? latest : null;
 
         // (2) Show
-        const row = (label: string, value: string) => prompter.write(`  ${paint.dim(label.padEnd(10))}  ${value}\n`);
+        const row = (label: string, value: string) => prompter.write(`  ${paint.dim(label.padEnd(11))}  ${value}\n`);
         prompter.write(`\n${paint.bold("Runtime")}\n`);
         row("concos-mcp", `${paint.accent(currentVersion)} ${paint.dim(`· ${kind}`)}`);
         row("Location", packageRoot);
@@ -145,6 +151,19 @@ export async function showRuntime(
         else if(latest === null) row("Latest", paint.warning("could not reach npm"));
         else if(latest !== undefined) row("Latest", `${latest} ${paint.dim("· up to date")}`);
         else row("Latest", paint.dim("not checked"));
+
+        prompter.write(`\n${paint.bold("Single server")}\n`);
+        if(serverStatus.running == true && serverStatus.info != null) {
+            row("Status", `${paint.success("running")} ${paint.dim(`· pid ${serverStatus.info.pid}`)}`);
+            row("IPC", serverStatus.info.ipcEndpoint);
+            row("Web UI", serverStatus.info.webUi.enabled == true && serverStatus.info.webUi.url != null
+                ? serverStatus.info.webUi.url
+                : paint.dim("disabled"));
+        }
+        else {
+            row("Status", paint.dim("not running"));
+        }
+        row("Native shim", shimPath != null ? `${paint.success("active")} ${paint.dim(`· ${shimPath}`)}` : paint.dim("Node fallback"));
 
         prompter.write(`\n${paint.bold("Data")}\n`);
         row("Folder", data.folder);
@@ -165,6 +184,13 @@ export async function showRuntime(
         const items: SelectItem<string>[] = [];
         if(target != null) items.push({ value: "update", label: `Update to ${target}`, hint: `installed ${currentVersion}` });
         else if(kind == "global npm install" && selfUpdate !== false) items.push({ value: "check", label: "Check for updates", hint: "asks npm for the latest release" });
+        if(serverStatus.running == true) {
+            items.push({ value: "server:restart", key: "restart", label: "Restart server", hint: `pid ${serverStatus.info?.pid ?? ""}`.trim() });
+            items.push({ value: "server:stop", key: "stop", label: "Stop server", hint: "active bridges reconnect when needed" });
+        }
+        else {
+            items.push({ value: "server:start", key: "start", label: "Start server", hint: "background IPC daemon" });
+        }
         if(items.length > 0) items.push({ separator: true });
         items.push({ value: "back", label: "Back" });
         const defaultValue = items.some((item) => "value" in item && item.value == cursor) ? cursor : (items[0] as { value: string }).value;
@@ -198,6 +224,38 @@ export async function showRuntime(
         else if(action == "update" && target != null) {
             if(await showSelfUpdate(prompter, { currentVersion: currentVersion, latestVersion: target }, options)) {
                 return { exit: true, update: null };
+            }
+        }
+        else if(action == "server:start") {
+            try {
+                await ensureServerRunning({ dataDirectory: dataDirectory });
+            }
+            catch(ex) {
+                prompter.write(`\n${paint.warning(ex instanceof Error ? ex.message : String(ex))}\n`);
+                await prompter.pause();
+            }
+        }
+        else if(action == "server:restart") {
+            try {
+                await restartServer({ dataDirectory: dataDirectory });
+            }
+            catch(ex) {
+                prompter.write(`\n${paint.warning(ex instanceof Error ? ex.message : String(ex))}\n`);
+                await prompter.pause();
+            }
+        }
+        else if(action == "server:stop") {
+            let confirmed = false;
+            try {
+                confirmed = await prompter.askYesNo("Stop the single concos background server?", false);
+            }
+            catch(ex) {
+                if((ex instanceof PromptBackError) == false) {
+                    throw ex;
+                }
+            }
+            if(confirmed == true) {
+                await stopServer(dataDirectory);
             }
         }
     }

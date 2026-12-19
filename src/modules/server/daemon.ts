@@ -24,7 +24,7 @@ import type {
 import { EventBus } from "./event-bus";
 import { IpcServer } from "./ipc-server";
 import type { IpcConnectionContext } from "./ipc-server";
-import { removeServerPid, writeServerPid } from "./lifecycle";
+import { ensureServerRunning, removeServerPid, writeServerPid } from "./lifecycle";
 import { McpRouter } from "./mcp-router";
 import type { McpOpenInput, McpRequestInput } from "./mcp-router";
 import { resolveIpcEndpoint } from "./ipc-protocol";
@@ -64,12 +64,14 @@ function makeCodedError(code: string, message: string): Error & { code: string }
 
 export interface ServerDaemonOptions {
     dataDirectory?: string;
+    homeDirectory?: string;
     webUiRuntime?: WebUiRuntime;
     wakeIdleMs?: number;
     wakeWatchMs?: number;
     wakeKeepAliveMs?: number;
     heartbeatMs?: number;
     onShutdown?: () => void;
+    onRestart?: () => Promise<void>;
 }
 
 export interface ServerDaemon {
@@ -123,7 +125,22 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         keepAliveMs: options.wakeKeepAliveMs,
     });
     const mcpRouter = new McpRouter(store, eventBus);
-    const boardService = new BoardService(store, eventBus, getServerInfo);
+    let closeDaemon: () => Promise<void> = async () => undefined;
+    let reloadSettingsFn: () => Promise<ServerInfo> = async () => getServerInfo();
+
+    const boardService = new BoardService(store, eventBus, getServerInfo, {
+        homeDirectory: options.homeDirectory,
+        reloadSettings: () => reloadSettingsFn(),
+        stopServer: () => closeDaemon(),
+        restartServer: async () => {
+            if(options.onRestart != null) {
+                await options.onRestart();
+                return;
+            }
+            await closeDaemon();
+            await ensureServerRunning({ dataDirectory: dataDirectory });
+        },
+    });
 
     const applyWebUiSettings = async (next: ConcosSettings): Promise<void> => {
         const runtime = options.webUiRuntime ?? DEFAULT_WEB_UI_RUNTIME;
@@ -204,8 +221,6 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         return { output: output, continueReason: result?.continueReason };
     };
 
-    let closeDaemon: () => Promise<void> = async () => undefined;
-
     const handleRequest = async (request: IpcRequest, context: IpcConnectionContext): Promise<unknown> => {
         switch(request.type) {
             case "server.ping":
@@ -276,6 +291,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         eventBus.emit("settings");
         return getServerInfo();
     };
+    reloadSettingsFn = reloadSettings;
 
     try {
         await ipcServer.listen();

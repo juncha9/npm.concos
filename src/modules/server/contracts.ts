@@ -1,4 +1,5 @@
 import type { MessageKind, TaskStatus } from "../../_defs";
+import type { RuntimeData } from "../cli/runtime-screen";
 import type { HookEventKind } from "../hooks/types";
 import type {
     BoardTask,
@@ -47,6 +48,64 @@ export interface BoardChangeEvent {
     at: string;
 }
 
+export type ClientSetupAction =
+    | "register"
+    | "update"
+    | "remove"
+    | "hooks_on"
+    | "hooks_off"
+    | "wake_on"
+    | "wake_off";
+
+export interface ClientRegistrationStatus {
+    id: string;
+    label: string;
+    state: "not_registered" | "registered" | "update_available" | "needs_attention";
+    registered: boolean;
+    updateAvailable: boolean;
+    supportsHooks: boolean;
+    hooksState: "on" | "partial" | "off" | null;
+    supportsWake: boolean;
+    wakeOn: boolean;
+    problems: string[];
+    mcpPath: string;
+    hooksPath: string | null;
+}
+
+export interface PreviewFileDiff {
+    path: string;
+    hunks: { header: string; lines: { kind: "add" | "remove"; text: string }[] }[];
+    keys: string[];
+}
+
+export interface ClientPreviewResult {
+    host: string;
+    action: ClientSetupAction;
+    empty: boolean;
+    files: PreviewFileDiff[];
+    notes: string[];
+}
+
+export interface ClientApplyResult {
+    host: string;
+    action: ClientSetupAction;
+    applied: number;
+    client: ClientRegistrationStatus;
+}
+
+export interface RuntimeInfoResponse {
+    server: ServerInfo;
+    settings: ConcosSettings;
+    nativeShim: { active: boolean; path: string | null };
+    data: RuntimeData;
+}
+
+export interface WebUiSettingsUpdateResult {
+    settings: ConcosSettings;
+    closing?: boolean;
+    url?: string | null;
+}
+
 export interface WebBoardBackend {
     getServerInfo(): ServerInfo;
     getOverview(messageLimit?: number): {
@@ -77,7 +136,15 @@ export interface WebBoardBackend {
     clearEndedAgents(): { removed: number; kept: number };
     updateTaskStatus(taskId: number, status: TaskStatus, waitingOn?: string | null): TaskSummary;
     deleteTask(taskId: number): { deleted: number; title: string };
+    createTask(input: { title: string; instruction: string; waitingOn?: string | null }): TaskSummary;
     wakeAll(): Promise<{ queued: number; noted: number; failed: number }> | { queued: number; noted: number; failed: number };
+    listClients(): ClientRegistrationStatus[];
+    previewClientSetup(host: string, action: ClientSetupAction): ClientPreviewResult;
+    applyClientSetup(host: string, action: ClientSetupAction): ClientApplyResult;
+    getRuntimeInfo(): RuntimeInfoResponse;
+    updateWebUiSettings(input: { enabled?: boolean; port?: number }): Promise<WebUiSettingsUpdateResult> | WebUiSettingsUpdateResult;
+    requestServerRestart(): { restarting: true };
+    requestServerStop(): { stopping: true };
     subscribe(listener: (event: BoardChangeEvent) => void): () => void;
 }
 

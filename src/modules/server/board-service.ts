@@ -1,9 +1,30 @@
 import os from "node:os";
 import { SHARED_ROOM } from "../../_defs";
 import type { MessageKind, TaskStatus } from "../../_defs";
+import { getMcpClient, HOOK_CLIENTS, MCP_CLIENTS } from "../cli/clients";
+import { readRuntimeData } from "../cli/runtime-screen";
+import { changedHunks, comparableText, hunkHeader, maskSecrets } from "../cli/settings-diff";
+import {
+    applySetup,
+    hasWake,
+    inspectHooks,
+    inspectSettings,
+    inspectSetup,
+    inspectWake,
+    planHooks,
+    planRegistration,
+    planUnregister,
+    planUpdate,
+    planWake,
+    resolveHooksPath,
+    resolveMcpPath,
+} from "../cli/setup";
+import type { SetupChange } from "../cli/setup";
+import { resolveNativeShim } from "../cli/shim-resolver";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
+import { RoomError } from "../store/room-error";
 import type {
     BoardTask,
     MessageSearchResult,
@@ -15,8 +36,22 @@ import type {
     TaskSummary,
     WakeTarget,
 } from "../store/room-store";
-import type { BoardActionName, BoardChangeEvent, ServerInfo, WebBoardBackend } from "./contracts";
+import type {
+    BoardActionName,
+    BoardChangeEvent,
+    ClientApplyResult,
+    ClientPreviewResult,
+    ClientRegistrationStatus,
+    ClientSetupAction,
+    ConcosSettings,
+    PreviewFileDiff,
+    RuntimeInfoResponse,
+    ServerInfo,
+    WebBoardBackend,
+    WebUiSettingsUpdateResult,
+} from "./contracts";
 import type { EventBus } from "./event-bus";
+import { loadSettings, saveSettings } from "./settings";
 
 const BOARD_MESSAGE_LIMIT = 40;
 const AGENT_CHECKPOINT_LIMIT = 20;
@@ -47,6 +82,13 @@ function isUnreadForPerson(message: RoomOverviewMessage): boolean {
     return message.to_human == true && message.resolved == false;
 }
 
+export interface BoardServiceControls {
+    homeDirectory?: string;
+    reloadSettings?: () => Promise<ServerInfo>;
+    restartServer?: () => Promise<void>;
+    stopServer?: () => Promise<void>;
+}
+
 /**
  * Implements `WebBoardBackend` (shared by both the CLI board over IPC and the opt-in web UI).
  * Every mutating method emits the matching `BoardChangeEvent` on `EventBus`.
@@ -56,6 +98,7 @@ export class BoardService implements WebBoardBackend {
         private readonly store: RoomStore,
         private readonly eventBus: EventBus,
         private readonly serverInfoProvider: () => ServerInfo,
+        private readonly controls: BoardServiceControls = {},
     ) {}
 
     getServerInfo(): ServerInfo {
@@ -267,6 +310,221 @@ export class BoardService implements WebBoardBackend {
         const result = this.store.deleteTask(null, taskId);
         this.eventBus.emit("tasks");
         return result;
+    }
+
+    createTask(input: { title: string; instruction: string; waitingOn?: string | null }, actorName?: string | null): TaskSummary {
+        const actor = actorName ?? defaultPersonName();
+        const personId = this.store.ensureHumanParticipant(SHARED_ROOM, actor);
+        const created = this.store.openTask(personId, {
+            title: input.title,
+            instruction: input.instruction,
+            waitingOn: input.waitingOn ?? null,
+        });
+        this.eventBus.emit("tasks");
+        return created;
+    }
+
+    listClients(): ClientRegistrationStatus[] {
+        return MCP_CLIENTS.map((client) => this.buildClientStatus(client.id));
+    }
+
+    previewClientSetup(host: string, action: ClientSetupAction): ClientPreviewResult {
+        const changes = this.planClientAction(host, action);
+        const files: PreviewFileDiff[] = changes.map((change) => {
+            const beforeText = comparableText(change.path, change.before ?? "").text;
+            const afterText = comparableText(change.path, change.after).text;
+            const hunks = changedHunks(beforeText, afterText).map((hunk) => ({
+                header: hunkHeader(hunk),
+                lines: hunk.lines.map((line) => ({
+                    kind: line.kind,
+                    text: maskSecrets(line.text),
+                })),
+            }));
+            const keys = [
+                ...change.additions.map((item) => item.key),
+                ...change.removals.map((item) => item.key),
+            ];
+            return { path: change.path, hunks: hunks, keys: keys };
+        });
+        const notes = [...new Set(changes.flatMap((change) => change.notes))];
+        return {
+            host: host,
+            action: action,
+            empty: changes.length == 0,
+            files: files,
+            notes: notes,
+        };
+    }
+
+    applyClientSetup(host: string, action: ClientSetupAction): ClientApplyResult {
+        const changes = this.planClientAction(host, action);
+        if(changes.length > 0) {
+            applySetup(changes);
+            this.eventBus.emit("settings");
+        }
+        return {
+            host: host,
+            action: action,
+            applied: changes.length,
+            client: this.buildClientStatus(host),
+        };
+    }
+
+    getRuntimeInfo(): RuntimeInfoResponse {
+        const server = this.getServerInfo();
+        const settings = loadSettings(server.dataDirectory);
+        const shimPath = resolveNativeShim();
+        const data = readRuntimeData(server.dataDirectory);
+        return {
+            server: server,
+            settings: settings,
+            nativeShim: { active: shimPath != null, path: shimPath },
+            data: data,
+        };
+    }
+
+    async updateWebUiSettings(input: { enabled?: boolean; port?: number }): Promise<WebUiSettingsUpdateResult> {
+        const server = this.getServerInfo();
+        const current = loadSettings(server.dataDirectory);
+        const next: ConcosSettings = {
+            webUi: {
+                enabled: input.enabled !== undefined ? input.enabled : current.webUi.enabled,
+                port: input.port !== undefined ? input.port : current.webUi.port,
+            },
+        };
+        let saved: ConcosSettings;
+        try {
+            saved = saveSettings(server.dataDirectory, next);
+        }
+        catch(ex) {
+            throw new RoomError(ex instanceof Error ? ex.message : String(ex));
+        }
+
+        const closing = saved.webUi.enabled == false
+            || (current.webUi.enabled == true && current.webUi.port != saved.webUi.port);
+        if(closing == true) {
+            if(this.controls.reloadSettings != null) {
+                setTimeout(() => {
+                    void this.controls.reloadSettings?.();
+                }, 20).unref();
+            }
+            return {
+                settings: saved,
+                closing: true,
+                url: saved.webUi.enabled == false ? null : server.webUi.url,
+            };
+        }
+
+        const updatedInfo = this.controls.reloadSettings != null
+            ? await this.controls.reloadSettings()
+            : this.getServerInfo();
+        return {
+            settings: saved,
+            closing: false,
+            url: updatedInfo.webUi.url,
+        };
+    }
+
+    requestServerRestart(): { restarting: true } {
+        if(this.controls.restartServer != null) {
+            setTimeout(() => {
+                void this.controls.restartServer?.();
+            }, 20).unref();
+        }
+        return { restarting: true };
+    }
+
+    requestServerStop(): { stopping: true } {
+        if(this.controls.stopServer != null) {
+            setTimeout(() => {
+                void this.controls.stopServer?.();
+            }, 20).unref();
+        }
+        return { stopping: true };
+    }
+
+    private buildClientStatus(hostId: string): ClientRegistrationStatus {
+        const client = getMcpClient(hostId);
+        const target = { host: client.id, home: this.controls.homeDirectory };
+        const problems = inspectSettings(target);
+        const supportsHooks = (HOOK_CLIENTS as readonly string[]).includes(client.id);
+        const supportsWake = supportsHooks == true && hasWake(client.id);
+        let registered = false;
+        let updateAvailable = false;
+        let hooksState: "on" | "partial" | "off" | null = supportsHooks ? "off" : null;
+        let wakeOn = false;
+
+        if(problems.length == 0) {
+            try {
+                registered = inspectSetup(target).registered;
+                if(registered == true) {
+                    updateAvailable = planUpdate(target).length > 0;
+                }
+                if(supportsHooks == true) {
+                    hooksState = inspectHooks(target).state;
+                }
+                if(supportsWake == true) {
+                    wakeOn = inspectWake(target);
+                }
+            }
+            catch(ex) {
+                problems.push(ex instanceof Error ? ex.message : String(ex));
+                if(supportsHooks == true) {
+                    hooksState = null;
+                }
+            }
+        }
+        else if(supportsHooks == true) {
+            hooksState = null;
+        }
+
+        let state: ClientRegistrationStatus["state"] = "not_registered";
+        if(problems.length > 0) {
+            state = "needs_attention";
+        }
+        else if(registered == true && updateAvailable == true) {
+            state = "update_available";
+        }
+        else if(registered == true) {
+            state = "registered";
+        }
+
+        return {
+            id: client.id,
+            label: client.label,
+            state: state,
+            registered: registered,
+            updateAvailable: updateAvailable,
+            supportsHooks: supportsHooks,
+            hooksState: hooksState,
+            supportsWake: supportsWake,
+            wakeOn: wakeOn,
+            problems: problems,
+            mcpPath: resolveMcpPath(target),
+            hooksPath: supportsHooks == true ? resolveHooksPath(target) : null,
+        };
+    }
+
+    private planClientAction(host: string, action: ClientSetupAction): SetupChange[] {
+        const client = getMcpClient(host);
+        const target = { host: client.id, home: this.controls.homeDirectory };
+        const supportsHooks = (HOOK_CLIENTS as readonly string[]).includes(client.id);
+        switch(action) {
+            case "register":
+                return planRegistration(target, { wake: supportsHooks == true && hasWake(client.id) });
+            case "update":
+                return planUpdate(target);
+            case "remove":
+                return planUnregister(target);
+            case "hooks_on":
+                return planHooks(target, "on");
+            case "hooks_off":
+                return planHooks(target, "off");
+            case "wake_on":
+                return planWake(target, "on");
+            case "wake_off":
+                return planWake(target, "off");
+        }
     }
 
     async wakeAll(senderName?: string | null): Promise<{ queued: number; noted: number; failed: number; notesFailed: number }> {
