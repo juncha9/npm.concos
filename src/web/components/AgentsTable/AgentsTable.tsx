@@ -1,0 +1,122 @@
+import { Icon } from "@iconify/react";
+import { Button } from "@heroui/react";
+import type { AgentSummary } from "@/_defs/types";
+import { contextPercent, formatAgo, formatTokens, projectName } from "@/_libs/format";
+import { ICONS } from "@/_libs/icons";
+import { AgentStatusTag } from "@/components/StatusTag/StatusTag";
+import styles from "./AgentsTable.module.scss";
+
+interface AgentsTableProps {
+    agents: AgentSummary[];
+    loading: boolean;
+    hasFilter: boolean;
+    selectedAgentId: string | null;
+    onSelectAgent: (agentId: string) => void;
+    onResetFilters: () => void;
+}
+
+export function AgentsTable({
+    agents,
+    loading,
+    hasFilter,
+    selectedAgentId,
+    onSelectAgent,
+    onResetFilters,
+}: AgentsTableProps) {
+    if(loading) {
+        return (
+            <div className={styles.empty}>
+                <div className={styles.empty_icon}><Icon icon={ICONS.agents} width={22} height={22} /></div>
+                <h3>에이전트 정보를 불러오는 중입니다</h3>
+                <p>단일 서버에서 현재 상태를 읽고 있습니다.</p>
+            </div>
+        );
+    }
+
+    if(agents.length === 0) {
+        return (
+            <div className={styles.empty}>
+                <div className={styles.empty_icon}><Icon icon={ICONS.agents} width={22} height={22} /></div>
+                <h3>{hasFilter ? "조건에 맞는 에이전트가 없습니다" : "연결된 에이전트가 없습니다"}</h3>
+                <p>
+                    {hasFilter
+                        ? "프로젝트나 상태 필터를 초기화하면 전체 에이전트를 볼 수 있습니다."
+                        : "AI 세션이 concos MCP에 연결되면 여기에 표시됩니다."}
+                </p>
+                {hasFilter && (
+                    <Button variant="secondary" size="sm" onPress={onResetFilters}>
+                        필터 초기화
+                    </Button>
+                )}
+            </div>
+        );
+    }
+
+    return (
+        <div className={styles.agents_table}>
+            <div className={styles.head}>
+                <span>에이전트</span>
+                <span>상태</span>
+                <span>현재 작업 · 메모</span>
+                <span>컨텍스트</span>
+                <span className={styles.align_right}>갱신</span>
+            </div>
+
+            {agents.map((agent) => {
+                const selected = selectedAgentId === agent.agent_id;
+                const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 대기 ${agent.pending_count}` : "";
+                const issueText = (agent.issues?.length ?? 0) > 0 ? ` · 점검 ${agent.issues?.length}` : "";
+                const primaryNote = agent.task || agent.role || "진행 중인 작업 없음";
+                const subNote = agent.blocker
+                    ? `막힘: ${agent.blocker}`
+                    : (agent.next_step || (agent.task && agent.role ? agent.role : ""));
+                const pct = contextPercent(agent.context);
+
+                return (
+                    <div
+                        key={agent.agent_id}
+                        className={`${styles.row} ${selected ? styles.selected : ""}`}
+                        data-agent-id={agent.agent_id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onSelectAgent(agent.agent_id)}
+                        onKeyDown={(e) => {
+                            if(e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                onSelectAgent(agent.agent_id);
+                            }
+                        }}
+                    >
+                        <div className={styles.name_cell}>
+                            <strong>{agent.name}</strong>
+                            <small>{agent.client} · {projectName(agent.workspace_path)}{pendingText}{issueText}</small>
+                        </div>
+
+                        <div>
+                            <AgentStatusTag agent={agent} />
+                        </div>
+
+                        <div className={styles.task_cell}>
+                            <span className={styles.task_primary}>{primaryNote}</span>
+                            {subNote && (
+                                <small className={agent.blocker ? styles.err_text : ""}>{subNote}</small>
+                            )}
+                        </div>
+
+                        <div className={`${styles.ctx_cell} tabular`}>
+                            <div>{formatTokens(agent.context)}</div>
+                            <div className={styles.ctx_bar}>
+                                <div
+                                    className={`${styles.ctx_fill} ${pct >= 75 ? styles.high : ""}`}
+                                    style={{ width: `${pct}%` }}
+                                />
+                            </div>
+                        </div>
+
+                        <div className={`${styles.ago_cell} tabular`}>{formatAgo(agent.updated_at)}</div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}

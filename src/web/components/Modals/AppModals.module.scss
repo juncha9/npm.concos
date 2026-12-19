@@ -1,0 +1,171 @@
+@use "@/_styles/imports" as *;
+
+.modal_body {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+}
+
+.helper_copy {
+    margin: 0;
+    font-size: $text-sm;
+    color: $color-font-sub;
+    word-break: keep-all;
+}
+
+.strong_copy {
+    margin: 0;
+    font-weight: 600;
+    color: $color-font;
+    word-break: keep-all;
+}
+
+.field_stack {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
+.secret_card {
+    padding: $space-3;
+    border-radius: $radius-md;
+    background: $color-background;
+    border: 1px solid $color-border;
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+}
+
+.secret_top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+}
+
+.inline_group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    padding: rem(2) rem(8);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+}
+
+.muted {
+    color: $color-font-sub;
+    font-size: $text-xs;
+}
+
+.err_box {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+    font-size: $text-sm;
+}
+
+.warn_box {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-warning-soft;
+    color: $color-warning-soft-fg;
+    font-size: $text-sm;
+}
+
+.multiline_wrap {
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+}
+
+.multiline_input {
+    flex: 1;
+    min-width: 0;
+    font-family: $font-mono;
+
+    &.masked {
+        -webkit-text-security: disc;
+        color: transparent;
+        caret-color: $color-font;
+
+        &::placeholder {
+            color: $color-font-sub;
+        }
+    }
+
+    &.revealed {
+        -webkit-text-security: none;
+        color: $color-font;
+    }
+}
+
+.card_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: $space-2;
+}
+
+.diff_file {
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    overflow: hidden;
+}
+
+.diff_path {
+    padding: $space-2 $space-3;
+    background: $color-surface-secondary;
+    font-size: $text-sm;
+    font-weight: 600;
+}
+
+.diff_hunk {
+    padding: $space-1 $space-3;
+    font-size: $text-xs;
+    color: $color-font-sub;
+    border-top: 1px solid $color-divider;
+}
+
+.diff_lines {
+    font-size: $text-sm;
+    line-height: 1.55;
+}
+
+.diff_line {
+    padding: rem(2) $space-3;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.diff_add {
+    background: $color-success-soft;
+    color: $color-success-soft-fg;
+}
+
+.diff_remove {
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+}
+
+.pre_wrap {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    font-size: $text-base;
+}
+
+.empty {
+    padding: $space-4;
+    text-align: center;
+    color: $color-font-sub;
+}

@@ -1,0 +1,29 @@
+@use "./imports" as *;
+
+html {
+    font-family: $font-family;
+    scrollbar-gutter: stable;
+}
+
+body {
+    margin: 0;
+    background-color: $color-background;
+    color: $color-font;
+    font-size: $text-base;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+}
+
+code {
+    font-family: $font-mono;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.mono {
+    font-family: $font-mono;
+}

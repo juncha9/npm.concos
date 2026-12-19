@@ -1,0 +1,28 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "@akms/ui-kit/preset.css";
+
+@theme {
+    --font-sans: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+    --accent: oklch(0.555 0.215 268);
+    --uikit-panel-width: 15.5rem;
+    --uikit-panel-header-height: 3.25rem;
+    --uikit-panel-footer-height: auto;
+    --uikit-panel-inset-x: 0.75rem;
+    --uikit-menu-padding: 0.5rem;
+    --uikit-menu-gap: 0.25rem;
+    --uikit-menu-row-height: 2rem;
+    --uikit-radius-row: 0.5rem;
+    --uikit-icon-size: 1rem;
+    --uikit-surface: var(--background);
+}
+
+.dark,
+[data-theme="dark"] {
+    --accent: oklch(0.685 0.175 270);
+}

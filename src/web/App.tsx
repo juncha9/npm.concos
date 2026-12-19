@@ -1,0 +1,1053 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "@iconify/react";
+import { UIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
+import { ACTION_LABELS, TASK_STATUS_LABELS } from "@/_defs/labels";
+import type {
+    AgentDetail,
+    ClientStatusItem,
+    ConfirmModalState,
+    DocsFolderCheckResult,
+    InspectorMode,
+    MessageSummary,
+    OverviewData,
+    PendingSecretItem,
+    PreviewModalState,
+    RuntimeInfo,
+    ServerInfo,
+    TabKey,
+    TaskDetail,
+    TaskStatus,
+    TaskSummary,
+    ThemePreference,
+    WaitingModalState,
+    WorkspacesResponse,
+    WsStatus,
+} from "@/_defs/types";
+import { apiRequest } from "@/_libs/api";
+import { projectName } from "@/_libs/format";
+import { ICONS } from "@/_libs/icons";
+import { applyThemePreference, loadThemePreference, saveThemePreference } from "@/_libs/theme";
+import { AgentsTable } from "@/components/AgentsTable/AgentsTable";
+import { InspectorPane } from "@/components/InspectorPane/InspectorPane";
+import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
+import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
+import { AppModals } from "@/components/Modals/AppModals";
+import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
+import { TasksKanban } from "@/components/TasksKanban/TasksKanban";
+import { TopBar } from "@/components/TopBar/TopBar";
+import styles from "./App.module.scss";
+
+export function App() {
+    const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
+        return window.localStorage.getItem("concos-rail-collapsed") === "true";
+    });
+    const [themePreference, setThemePreference] = useState<ThemePreference>(() => loadThemePreference());
+    const [activeTab, setActiveTab] = useState<TabKey>("agents");
+    const [selectedProject, setSelectedProject] = useState<string>("all");
+    const [searchQuery, setSearchQuery] = useState<string>("");
+    const [searchResults, setSearchResults] = useState<MessageSummary[] | null>(null);
+
+    const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+    const [overview, setOverview] = useState<OverviewData | null>(null);
+    const [pendingSecrets, setPendingSecrets] = useState<PendingSecretItem[]>([]);
+    const [clients, setClients] = useState<ClientStatusItem[] | null>(null);
+    const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
+    const [workspacesInfo, setWorkspacesInfo] = useState<WorkspacesResponse | null>(null);
+    const [docsCheckResult, setDocsCheckResult] = useState<DocsFolderCheckResult | null>(null);
+
+    const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
+    const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
+    const [showNewTaskForm, setShowNewTaskForm] = useState(false);
+
+    const [inspectorMode, setInspectorMode] = useState<InspectorMode>("agent");
+    const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+    const [agentDetail, setAgentDetail] = useState<AgentDetail | null>(null);
+    const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+    const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
+    const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
+    const [messageDetail, setMessageDetail] = useState<MessageSummary | null>(null);
+    const [replyTo, setReplyTo] = useState<{ id: number; fromName: string } | null>(null);
+
+    const [secretModalOpen, setSecretModalOpen] = useState(false);
+    const [waitingModal, setWaitingModal] = useState<WaitingModalState | null>(null);
+    const [previewModal, setPreviewModal] = useState<PreviewModalState | null>(null);
+    const [confirmModal, setConfirmModal] = useState<ConfirmModalState | null>(null);
+
+    const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
+    const [webUiClosed, setWebUiClosed] = useState(false);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+    const composeRef = useRef<HTMLTextAreaElement | null>(null);
+    const wsRef = useRef<WebSocket | null>(null);
+    const toastTimerRef = useRef<number | null>(null);
+    const refreshTimerRef = useRef<number | null>(null);
+    const webUiClosedRef = useRef(false);
+    const activeTabRef = useRef<TabKey>("agents");
+    const inspectorRef = useRef<{ mode: InspectorMode; agentId: string | null; taskId: number | null; messageId: number | null }>({
+        mode: "agent",
+        agentId: null,
+        taskId: null,
+        messageId: null,
+    });
+
+    webUiClosedRef.current = webUiClosed;
+    activeTabRef.current = activeTab;
+    inspectorRef.current = {
+        mode: inspectorMode,
+        agentId: selectedAgentId,
+        taskId: selectedTaskId,
+        messageId: selectedMessageId,
+    };
+
+    const showToast = useCallback((message: string) => {
+        setToastMessage(message);
+        if(toastTimerRef.current != null) {
+            window.clearTimeout(toastTimerRef.current);
+        }
+        toastTimerRef.current = window.setTimeout(() => {
+            setToastMessage(null);
+            toastTimerRef.current = null;
+        }, 4000);
+    }, []);
+
+    // Theme initialization & system listener
+    useEffect(() => {
+        applyThemePreference(themePreference);
+        const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+        if(!media) return;
+        const onChange = () => {
+            if(themePreference === "system") {
+                applyThemePreference("system");
+            }
+        };
+        media.addEventListener("change", onChange);
+        return () => media.removeEventListener("change", onChange);
+    }, [themePreference]);
+
+    const handleChangeTheme = useCallback((pref: ThemePreference) => {
+        saveThemePreference(pref);
+        setThemePreference(pref);
+    }, []);
+
+    const refreshPendingSecrets = useCallback(async () => {
+        if(webUiClosedRef.current) return;
+        try {
+            const res = await apiRequest<{ items: PendingSecretItem[] }>("/api/secrets/pending");
+            const items = res.items ?? [];
+            setPendingSecrets(items);
+            if(items.length === 0) {
+                setSecretModalOpen(false);
+            }
+        }
+        catch {
+            // ignore transient poll failure
+        }
+    }, []);
+
+    const refreshSettingsData = useCallback(async () => {
+        if(webUiClosedRef.current) return;
+        try {
+            const [clientsRes, runtimeRes, workspacesRes] = await Promise.all([
+                apiRequest<{ clients: ClientStatusItem[] }>("/api/clients"),
+                apiRequest<RuntimeInfo>("/api/runtime"),
+                apiRequest<WorkspacesResponse>("/api/workspaces").catch(() => null),
+            ]);
+            setClients(clientsRes.clients ?? []);
+            setRuntimeInfo(runtimeRes);
+            if(workspacesRes != null) {
+                setWorkspacesInfo(workspacesRes);
+            }
+        }
+        catch(err) {
+            setErrorMessage(`설정을 불러오지 못했습니다: ${(err as Error).message}`);
+        }
+    }, []);
+
+    const refreshData = useCallback(async () => {
+        if(webUiClosedRef.current) return;
+        try {
+            const [srv, ov, sec, rt] = await Promise.all([
+                apiRequest<ServerInfo>("/api/server"),
+                apiRequest<OverviewData>("/api/overview?messageLimit=50"),
+                apiRequest<{ items: PendingSecretItem[] }>("/api/secrets/pending").catch(() => ({ items: [] })),
+                apiRequest<RuntimeInfo>("/api/runtime").catch(() => null),
+            ]);
+            setErrorMessage(null);
+            setServerInfo(srv);
+            setOverview(ov);
+            const items = sec.items ?? [];
+            setPendingSecrets(items);
+            if(rt != null) {
+                setRuntimeInfo(rt);
+            }
+            if(window.location.hash === "#secrets" && items.length > 0) {
+                setSecretModalOpen(true);
+            }
+
+            // Refresh or auto-select right inspector
+            const cur = inspectorRef.current;
+            let nextAgentId = cur.agentId;
+            if(cur.mode === "agent" && !nextAgentId) {
+                const live = (ov.agents ?? []).filter((a) => !a.ended && !a.human);
+                if(live.length > 0) {
+                    const pick = live.find((a) => a.blocker) ?? live.find((a) => a.status === "working") ?? live[0];
+                    nextAgentId = pick.agent_id;
+                    setSelectedAgentId(nextAgentId);
+                }
+            }
+            if(cur.mode === "agent" && nextAgentId) {
+                const detail = await apiRequest<AgentDetail>(`/api/agents/${encodeURIComponent(nextAgentId)}`).catch(() => null);
+                setAgentDetail(detail);
+            }
+            else if(cur.mode === "task" && cur.taskId != null) {
+                const detail = await apiRequest<TaskDetail>(`/api/tasks/${cur.taskId}?progressLimit=10`).catch(() => null);
+                setTaskDetail(detail);
+            }
+            else if(cur.mode === "message" && cur.messageId != null) {
+                const detail = await apiRequest<MessageSummary>(`/api/messages/${cur.messageId}`).catch(() => null);
+                setMessageDetail(detail);
+            }
+
+            if(activeTabRef.current === "settings") {
+                await refreshSettingsData();
+            }
+        }
+        catch(err) {
+            setErrorMessage(`상태를 불러오지 못했습니다: ${(err as Error).message}`);
+        }
+    }, [refreshSettingsData]);
+
+    const scheduleRefresh = useCallback(() => {
+        if(refreshTimerRef.current != null || webUiClosedRef.current) return;
+        refreshTimerRef.current = window.setTimeout(() => {
+            refreshTimerRef.current = null;
+            void refreshData();
+        }, 150);
+    }, [refreshData]);
+
+    // Initial load + WebSocket subscription
+    useEffect(() => {
+        void refreshData();
+
+        let disposed = false;
+        let delayMs = 1000;
+        let reconnectTimer: number | null = null;
+
+        const connect = () => {
+            if(disposed || webUiClosedRef.current) {
+                setWsStatus("disconnected");
+                return;
+            }
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            const socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
+            wsRef.current = socket;
+            setWsStatus("connecting");
+
+            socket.addEventListener("open", () => {
+                delayMs = 1000;
+                setWsStatus("connected");
+            });
+
+            socket.addEventListener("message", (event) => {
+                try {
+                    const payload = JSON.parse(String(event.data)) as { kind?: string };
+                    if(payload?.kind === "secrets") {
+                        void refreshPendingSecrets();
+                        return;
+                    }
+                    if((payload?.kind === "workspaces" || payload?.kind === "settings") && activeTabRef.current === "settings") {
+                        void refreshSettingsData();
+                    }
+                }
+                catch {
+                    // fallback to full refresh
+                }
+                scheduleRefresh();
+            });
+
+            socket.addEventListener("close", () => {
+                if(disposed || webUiClosedRef.current) {
+                    setWsStatus("disconnected");
+                    return;
+                }
+                setWsStatus("disconnected");
+                const wait = delayMs;
+                delayMs = Math.min(15_000, delayMs * 2);
+                reconnectTimer = window.setTimeout(connect, wait);
+            });
+        };
+
+        connect();
+        return () => {
+            disposed = true;
+            if(reconnectTimer != null) window.clearTimeout(reconnectTimer);
+            if(refreshTimerRef.current != null) window.clearTimeout(refreshTimerRef.current);
+            wsRef.current?.close();
+        };
+    }, [refreshData, refreshPendingSecrets, refreshSettingsData, scheduleRefresh]);
+
+    // Message server-side search debounce when on messages tab
+    useEffect(() => {
+        const trimmed = searchQuery.trim();
+        if(activeTab !== "messages" || !trimmed) {
+            setSearchResults(null);
+            return;
+        }
+        const timer = window.setTimeout(async () => {
+            try {
+                const res = await apiRequest<{ messages: MessageSummary[] }>(`/api/messages/search?query=${encodeURIComponent(trimmed)}&limit=50`);
+                setSearchResults(res.messages ?? []);
+            }
+            catch(err) {
+                setErrorMessage(`검색하지 못했습니다: ${(err as Error).message}`);
+            }
+        }, 180);
+        return () => window.clearTimeout(timer);
+    }, [activeTab, searchQuery]);
+
+    // Derived project & scoped data
+    const derived = useMemo(() => {
+        const allAgents = (overview?.agents ?? []).filter((a) => !a.human);
+        const allLive = allAgents.filter((a) => !a.ended);
+        const allTasks = overview?.tasks ?? [];
+
+        const projectMap = new Map<string, ProjectRailItem>();
+        for(const agent of allAgents) {
+            const name = projectName(agent.workspace_path);
+            const entry = projectMap.get(name) ?? { name, liveCount: 0, blockedCount: 0 };
+            if(!agent.ended) {
+                entry.liveCount += 1;
+                if(agent.blocker) entry.blockedCount += 1;
+            }
+            projectMap.set(name, entry);
+        }
+        for(const task of allTasks) {
+            const name = projectName(task.workspace_path);
+            if(!projectMap.has(name)) {
+                projectMap.set(name, { name, liveCount: 0, blockedCount: 0 });
+            }
+        }
+        const projects = [...projectMap.values()].sort((a, b) => {
+            if(b.liveCount !== a.liveCount) return b.liveCount - a.liveCount;
+            return a.name.localeCompare(b.name);
+        });
+
+        const matchesScope = (ws?: string) => selectedProject === "all" || projectName(ws) === selectedProject;
+        const scopedAgentsAll = allAgents.filter((a) => matchesScope(a.workspace_path));
+        const scopedLive = scopedAgentsAll.filter((a) => !a.ended);
+        const scopedEnded = scopedAgentsAll.filter((a) => a.ended);
+        const scopedTasks = allTasks.filter((t) => matchesScope(t.workspace_path));
+
+        const workingCount = scopedLive.filter((a) => a.status === "working" && !a.blocker).length;
+        const waitingCount = scopedLive.filter((a) => a.status === "waiting" && !a.blocker).length;
+        const blockedCount = scopedLive.filter((a) => Boolean(a.blocker)).length;
+        const idleCount = scopedLive.filter((a) => (a.status === "idle" || a.status === "finished") && !a.blocker).length;
+        const flaggedCount = scopedLive.filter((a) => (a.issues?.length ?? 0) > 0).length;
+
+        const q = searchQuery.trim().toLowerCase();
+        const agentCandidates = agentStatusFilter === "ended" ? scopedEnded : scopedLive;
+        const visibleAgents = agentCandidates
+            .filter((agent) => {
+                if(agentStatusFilter && agentStatusFilter !== "ended") {
+                    if(agentStatusFilter === "blocked" && !agent.blocker) return false;
+                    if(agentStatusFilter === "idle" && !((agent.status === "idle" || agent.status === "finished") && !agent.blocker)) return false;
+                    if(agentStatusFilter !== "blocked" && agentStatusFilter !== "idle" && (agent.status !== agentStatusFilter || agent.blocker)) return false;
+                }
+                if(q) {
+                    const hay = [agent.name, agent.client, agent.role, agent.task, agent.next_step, agent.blocker, projectName(agent.workspace_path)]
+                        .filter(Boolean).join(" ").toLowerCase();
+                    if(!hay.includes(q)) return false;
+                }
+                return true;
+            })
+            .sort((a, b) => {
+                const rank = (item: typeof a) => item.blocker ? 0 : item.status === "working" ? 1 : item.status === "waiting" ? 2 : item.status === "idle" ? 3 : 4;
+                const diff = rank(a) - rank(b);
+                return diff !== 0 ? diff : Date.parse(b.updated_at || "0") - Date.parse(a.updated_at || "0");
+            });
+
+        const visibleTasks = scopedTasks.filter((task) => {
+            if(!q) return true;
+            const hay = [`#${task.id}`, task.title, task.waiting_on, (task.on ?? []).join(" "), projectName(task.workspace_path)]
+                .filter(Boolean).join(" ").toLowerCase();
+            return hay.includes(q);
+        });
+
+        const rawMessages = searchResults ?? (overview?.messages ?? []);
+        const scopedAgentIds = new Set(scopedAgentsAll.map((a) => a.agent_id));
+        const visibleMessages = rawMessages.filter((msg) => {
+            if(selectedProject !== "all" && scopedAgentIds.size > 0) {
+                const matchesSender = msg.from_id ? scopedAgentIds.has(msg.from_id) : false;
+                const matchesRecipient = !msg.to_name || msg.to_name === "전체" || (msg.to_ids ?? []).some((id) => scopedAgentIds.has(id));
+                if(!matchesSender && !matchesRecipient) return false;
+            }
+            if(!messageKindFilter) return true;
+            if(messageKindFilter === "notice") return Boolean(msg.posted) || msg.kind === "notice";
+            return msg.kind === messageKindFilter;
+        });
+
+        // Room warnings
+        const editMap = new Map<string, string[]>();
+        for(const agent of allLive) {
+            for(const fp of agent.editing ?? []) {
+                const list = editMap.get(fp) ?? [];
+                list.push(agent.name);
+                editMap.set(fp, list);
+            }
+        }
+        const warnings: string[] = [];
+        let overlapDanger = false;
+        for(const [fp, owners] of editMap.entries()) {
+            if(owners.length > 1) {
+                overlapDanger = true;
+                warnings.push(`편집 겹침: ${fp} (${owners.join(", ")})`);
+            }
+        }
+        const totalFlagged = allLive.filter((a) => (a.issues?.length ?? 0) > 0).length;
+        if(totalFlagged > 0) warnings.push(`확인이 필요한 에이전트가 ${totalFlagged}개 있습니다.`);
+        const unread = overview?.unread_for_person ?? 0;
+        if(unread > 0) warnings.push(`읽지 않은 메시지가 ${unread}건 있습니다.`);
+
+        const agentStatusOptions: UIFilterChipOption[] = [
+            { key: "working", label: "작업 중", count: workingCount },
+            { key: "waiting", label: "대기 중", count: waitingCount },
+            { key: "blocked", label: "막힘", count: blockedCount },
+            { key: "idle", label: "유휴", count: idleCount },
+            { key: "ended", label: "종료됨", count: scopedEnded.length },
+        ];
+
+        const messageKindOptions: UIFilterChipOption[] = [
+            { key: "question", label: "질문", count: rawMessages.filter((m) => m.kind === "question").length },
+            { key: "note", label: "메모", count: rawMessages.filter((m) => m.kind === "note").length },
+            { key: "reply", label: "답변", count: rawMessages.filter((m) => m.kind === "reply").length },
+            { key: "notice", label: "공지", count: rawMessages.filter((m) => m.posted || m.kind === "notice").length },
+        ];
+
+        return {
+            projects,
+            allLive,
+            anyBlocked: allLive.some((a) => Boolean(a.blocker)),
+            scopedLive,
+            scopedEnded,
+            scopedTasks,
+            visibleAgents,
+            visibleTasks,
+            visibleMessages,
+            agentMetrics: {
+                working: workingCount,
+                blocked: blockedCount,
+                waiting: waitingCount,
+                unread,
+                ended: scopedEnded.length,
+                flagged: flaggedCount,
+            },
+            taskMetrics: {
+                open: scopedTasks.filter((t) => t.status === "open").length,
+                waiting: scopedTasks.filter((t) => t.status === "waiting").length,
+                done: scopedTasks.filter((t) => t.status === "done").length,
+            },
+            messageMetrics: {
+                visible: visibleMessages.length,
+                unread,
+            },
+            agentStatusOptions,
+            messageKindOptions,
+            warnings,
+            overlapDanger,
+        };
+    }, [overview, selectedProject, searchQuery, searchResults, agentStatusFilter, messageKindFilter]);
+
+    // Handlers
+    const handleSelectTab = (tab: TabKey) => {
+        setActiveTab(tab);
+        if(tab === "settings") {
+            void refreshSettingsData();
+        }
+    };
+
+    const handleSelectAgent = async (agentId: string) => {
+        setInspectorMode("agent");
+        setSelectedAgentId(agentId);
+        const detail = await apiRequest<AgentDetail>(`/api/agents/${encodeURIComponent(agentId)}`).catch(() => null);
+        setAgentDetail(detail);
+    };
+
+    const handleSelectTask = async (taskId: number) => {
+        setInspectorMode("task");
+        setSelectedTaskId(taskId);
+        const detail = await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10`).catch(() => null);
+        setTaskDetail(detail);
+    };
+
+    const handleSelectMessage = async (messageId: number) => {
+        setInspectorMode("message");
+        setSelectedMessageId(messageId);
+        const detail = await apiRequest<MessageSummary>(`/api/messages/${messageId}`).catch(() => null);
+        setMessageDetail(detail);
+    };
+
+    const handleMoveTaskStatus = async (task: TaskSummary, nextStatus: TaskStatus) => {
+        if(nextStatus === "waiting") {
+            setWaitingModal({ taskId: task.id, title: task.title, currentReason: task.waiting_on || "" });
+            return;
+        }
+        try {
+            await apiRequest(`/api/tasks/${task.id}/status`, { method: "PATCH", body: { status: nextStatus } });
+            showToast(`작업 #${task.id} 상태를 ${TASK_STATUS_LABELS[nextStatus]}로 변경했습니다.`);
+            await refreshData();
+        }
+        catch(err) {
+            setErrorMessage(`작업 상태를 변경하지 못했습니다: ${(err as Error).message}`);
+        }
+    };
+
+    const moduleFlags = runtimeInfo?.settings?.modules
+        ? { docs: Boolean(runtimeInfo.settings.modules.docs?.enabled), secrets: Boolean(runtimeInfo.settings.modules.secrets?.enabled) }
+        : null;
+
+    return (
+        <UIMenuPanel.Provider
+            collapsed={railCollapsed}
+            onCollapsedChange={(next) => {
+                setRailCollapsed(next);
+                window.localStorage.setItem("concos-rail-collapsed", String(next));
+            }}
+        >
+            <div className={styles.shell}>
+                <LeftRail
+                    version={serverInfo?.version ?? "-"}
+                    wsStatus={wsStatus}
+                    projects={derived.projects}
+                    totalLiveAgents={derived.allLive.length}
+                    anyBlocked={derived.anyBlocked}
+                    selectedProject={selectedProject}
+                    onSelectProject={setSelectedProject}
+                    activeTab={activeTab}
+                    onSelectTab={handleSelectTab}
+                    tabCounts={{
+                        agents: derived.scopedLive.length,
+                        agentsBlocked: derived.agentMetrics.blocked,
+                        tasks: derived.scopedTasks.filter((t) => t.status !== "done").length,
+                        messages: overview?.message_count ?? (overview?.messages.length ?? 0),
+                        unreadMessages: overview?.unread_for_person ?? 0,
+                    }}
+                    pendingSecrets={pendingSecrets}
+                    onOpenSecrets={() => setSecretModalOpen(true)}
+                    activitySeries={overview?.activity?.events_per_minute ?? []}
+                    themePreference={themePreference}
+                    onChangeTheme={handleChangeTheme}
+                />
+
+                <div className={styles.workspace}>
+                    <main className={styles.center}>
+                        <TopBar
+                            selectedProject={selectedProject}
+                            activeTab={activeTab}
+                            searchQuery={searchQuery}
+                            onSearchChange={setSearchQuery}
+                            showNewTaskForm={showNewTaskForm}
+                            onWakeAll={async () => {
+                                try {
+                                    const res = await apiRequest<{ queued: number; noted: number; failed: number }>("/api/wake/all", { method: "POST" });
+                                    showToast(`깨우기를 요청했습니다 (대기열 ${res.queued} · 알림 ${res.noted} · 실패 ${res.failed}).`);
+                                }
+                                catch(err) {
+                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                            }}
+                            onToggleNewTask={() => setShowNewTaskForm((v) => !v)}
+                            onFocusCompose={() => composeRef.current?.focus()}
+                            onRefreshSettings={async () => {
+                                await refreshSettingsData();
+                                showToast("설정과 런타임 상태를 새로고침했습니다.");
+                            }}
+                            agentMetrics={derived.agentMetrics}
+                            taskMetrics={derived.taskMetrics}
+                            messageMetrics={derived.messageMetrics}
+                            settingsMetrics={{
+                                version: runtimeInfo?.server?.version ?? serverInfo?.version ?? "-",
+                                pid: runtimeInfo?.server?.pid ?? serverInfo?.pid,
+                                workspaceCount: workspacesInfo?.workspaces.length ?? 0,
+                                shimActive: Boolean(runtimeInfo?.nativeShim?.active),
+                            }}
+                            moduleFlags={moduleFlags}
+                            agentStatusFilter={agentStatusFilter}
+                            agentStatusOptions={derived.agentStatusOptions}
+                            onAgentStatusChange={setAgentStatusFilter}
+                            messageKindFilter={messageKindFilter}
+                            messageKindOptions={derived.messageKindOptions}
+                            onMessageKindChange={setMessageKindFilter}
+                            onRetireFlagged={async () => {
+                                try {
+                                    const res = await apiRequest<{ retired: number }>("/api/agents/takedown-flagged", { method: "POST" });
+                                    showToast(`문제 카드 ${res.retired}개를 정리했습니다.`);
+                                    await refreshData();
+                                }
+                                catch(err) {
+                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                            }}
+                            onClearEnded={async () => {
+                                try {
+                                    const res = await apiRequest<{ removed: number }>("/api/agents/ended", { method: "DELETE" });
+                                    showToast(`종료 카드 ${res.removed}개를 정리했습니다.`);
+                                    await refreshData();
+                                }
+                                catch(err) {
+                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                            }}
+                            onDeleteRead={async () => {
+                                try {
+                                    const res = await apiRequest<{ removed: number }>("/api/messages/delete-read", { method: "POST" });
+                                    showToast(`읽은 메시지 ${res.removed}건을 정리했습니다.`);
+                                    await refreshData();
+                                }
+                                catch(err) {
+                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                            }}
+                            onTidyNotices={async () => {
+                                try {
+                                    const res = await apiRequest<{ sent: number }>("/api/messages/tidy-notices", { method: "POST" });
+                                    showToast(`공지 정리 요청 ${res.sent}건을 보냈습니다.`);
+                                    await refreshData();
+                                }
+                                catch(err) {
+                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                            }}
+                            errorMessage={errorMessage}
+                            onDismissError={() => setErrorMessage(null)}
+                            roomWarnings={derived.warnings}
+                            isOverlapDanger={derived.overlapDanger}
+                        />
+
+                        <div className={styles.center_body}>
+                            {activeTab === "agents" && (
+                                <AgentsTable
+                                    agents={derived.visibleAgents}
+                                    loading={overview == null}
+                                    hasFilter={agentStatusFilter != null || selectedProject !== "all" || searchQuery.trim().length > 0}
+                                    selectedAgentId={inspectorMode === "agent" ? selectedAgentId : null}
+                                    onSelectAgent={(id) => { void handleSelectAgent(id); }}
+                                    onResetFilters={() => {
+                                        setAgentStatusFilter(null);
+                                        setSelectedProject("all");
+                                        setSearchQuery("");
+                                    }}
+                                />
+                            )}
+
+                            {activeTab === "tasks" && (
+                                <TasksKanban
+                                    tasks={derived.visibleTasks}
+                                    loading={overview == null}
+                                    showNewTaskForm={showNewTaskForm}
+                                    selectedTaskId={inspectorMode === "task" ? selectedTaskId : null}
+                                    onCloseNewTask={() => setShowNewTaskForm(false)}
+                                    onCreateTask={async (payload) => {
+                                        try {
+                                            const created = await apiRequest<{ id: number }>("/api/tasks", { method: "POST", body: payload });
+                                            setShowNewTaskForm(false);
+                                            setInspectorMode("task");
+                                            setSelectedTaskId(created.id);
+                                            showToast(`작업 #${created.id}를 생성했습니다.`);
+                                            await refreshData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`작업을 생성하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onSelectTask={(id) => { void handleSelectTask(id); }}
+                                    onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
+                                />
+                            )}
+
+                            {activeTab === "messages" && (
+                                <MessagesPanel
+                                    liveAgents={derived.allLive}
+                                    messages={derived.visibleMessages}
+                                    loading={overview == null}
+                                    searchQuery={searchQuery}
+                                    selectedMessageId={inspectorMode === "message" ? selectedMessageId : null}
+                                    replyTo={replyTo}
+                                    onClearReply={() => setReplyTo(null)}
+                                    onSelectMessage={(id) => { void handleSelectMessage(id); }}
+                                    onReplyMessage={(id, fromName) => {
+                                        setReplyTo({ id, fromName });
+                                        setActiveTab("messages");
+                                        window.setTimeout(() => composeRef.current?.focus(), 0);
+                                    }}
+                                    onDeleteMessage={async (id) => {
+                                        try {
+                                            await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
+                                            if(selectedMessageId === id) {
+                                                setSelectedMessageId(null);
+                                                setMessageDetail(null);
+                                                setInspectorMode("agent");
+                                            }
+                                            showToast(`메시지 #${id}를 삭제했습니다.`);
+                                            await refreshData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onSendMessage={async (payload) => {
+                                        try {
+                                            await apiRequest("/api/messages", { method: "POST", body: payload });
+                                            setReplyTo(null);
+                                            showToast("메시지를 보냈습니다.");
+                                            await refreshData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`메시지를 보내지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    composeRef={composeRef}
+                                />
+                            )}
+
+                            {activeTab === "settings" && (
+                                <SettingsPanel
+                                    webUiClosed={webUiClosed}
+                                    clients={clients}
+                                    runtimeInfo={runtimeInfo}
+                                    workspacesInfo={workspacesInfo}
+                                    selectedProject={selectedProject}
+                                    searchQuery={searchQuery}
+                                    docsCheckResult={docsCheckResult}
+                                    onClientPreview={async (host, label, action) => {
+                                        try {
+                                            const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
+                                                method: "POST",
+                                                body: { action },
+                                            });
+                                            if(preview.empty) {
+                                                showToast(`${label}에 변경할 설정이 없습니다.`);
+                                                return;
+                                            }
+                                            setPreviewModal({ host, label, action, data: preview });
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onToggleModule={async (moduleName, nextEnabled) => {
+                                        try {
+                                            await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
+                                            showToast(`${moduleName === "docs" ? "Docs" : "Secrets"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
+                                            await refreshSettingsData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`모듈 설정을 변경하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onCheckDocsFolder={async (root, exclude) => {
+                                        if(!root) {
+                                            setErrorMessage("검사할 문서 폴더 경로를 입력하세요.");
+                                            return;
+                                        }
+                                        try {
+                                            const res = await apiRequest<DocsFolderCheckResult>("/api/workspaces/docs/check", {
+                                                method: "POST",
+                                                body: exclude ? { root, exclude } : { root },
+                                            });
+                                            setDocsCheckResult(res);
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`폴더를 검사하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onAddDocs={async (payload) => {
+                                        if(!payload.name || !payload.root) {
+                                            setErrorMessage("별칭과 문서 폴더 경로를 입력하세요.");
+                                            return;
+                                        }
+                                        if(payload.scope === "workspace" && !payload.workspacePath) {
+                                            setErrorMessage("워크스페이스 경로를 입력하세요.");
+                                            return;
+                                        }
+                                        try {
+                                            await apiRequest("/api/workspaces/docs", { method: "PUT", body: payload });
+                                            setDocsCheckResult(null);
+                                            showToast(`문서 폴더(${payload.name})를 추가했습니다.`);
+                                            await refreshSettingsData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`문서 폴더를 추가하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onRemoveDocs={(scope, name, workspacePath) => {
+                                        setConfirmModal({
+                                            title: "문서 폴더 제거",
+                                            message: `${name} 문서 폴더 연결을 제거합니다. 실제 파일은 삭제되지 않습니다.`,
+                                            confirmLabel: "제거",
+                                            danger: true,
+                                            onConfirm: async () => {
+                                                const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
+                                                await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
+                                                showToast(`문서 폴더(${name})를 제거했습니다.`);
+                                                await refreshSettingsData();
+                                            },
+                                        });
+                                    }}
+                                    onSaveWebPort={async (rawPort) => {
+                                        const normalized = rawPort.trim().toLowerCase();
+                                        let port: number;
+                                        if(normalized === "" || normalized === "0" || normalized === "auto") {
+                                            port = 0;
+                                        }
+                                        else if(/^\d+$/.test(normalized)) {
+                                            const parsed = Number(normalized);
+                                            if(parsed < 1024 || parsed > 65535) {
+                                                setErrorMessage("포트는 0(auto) 또는 1024에서 65535 사이의 숫자여야 합니다.");
+                                                return;
+                                            }
+                                            port = parsed;
+                                        }
+                                        else {
+                                            setErrorMessage("포트는 0(auto) 또는 1024에서 65535 사이의 숫자로 입력하세요.");
+                                            return;
+                                        }
+                                        try {
+                                            const res = await apiRequest<{ url?: string }>("/api/settings/web-ui", { method: "PATCH", body: { port } });
+                                            showToast(res.url ? `포트 설정을 저장했습니다 (${res.url}).` : "포트 설정을 저장했습니다.");
+                                            await refreshSettingsData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`포트 설정을 저장하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onDisableWebUi={() => {
+                                        setConfirmModal({
+                                            title: "웹 대시보드 끄기",
+                                            message: "127.0.0.1 TCP 포트가 즉시 닫히고 CLI 전용 모드로 전환됩니다.",
+                                            confirmLabel: "웹 끄기",
+                                            danger: true,
+                                            onConfirm: async () => {
+                                                await apiRequest("/api/settings/web-ui", { method: "PATCH", body: { enabled: false } });
+                                                setWebUiClosed(true);
+                                                wsRef.current?.close();
+                                                setWsStatus("disconnected");
+                                            },
+                                        });
+                                    }}
+                                    onRestartServer={() => {
+                                        setConfirmModal({
+                                            title: "단일 서버 재시작",
+                                            message: "단일 서버를 다시 시작합니다. 재시작 후 WebSocket이 자동으로 복구됩니다.",
+                                            confirmLabel: "재시작",
+                                            danger: true,
+                                            onConfirm: async () => {
+                                                await apiRequest("/api/server/restart", { method: "POST" });
+                                                showToast("단일 서버 재시작을 요청했습니다.");
+                                            },
+                                        });
+                                    }}
+                                    onStopServer={() => {
+                                        setConfirmModal({
+                                            title: "단일 서버 중지",
+                                            message: "단일 서버를 종료하면 이 웹 대시보드 연결도 함께 종료됩니다.",
+                                            confirmLabel: "중지",
+                                            danger: true,
+                                            onConfirm: async () => {
+                                                await apiRequest("/api/server/stop", { method: "POST" });
+                                                showToast("단일 서버 중지를 요청했습니다.");
+                                            },
+                                        });
+                                    }}
+                                />
+                            )}
+                        </div>
+                    </main>
+
+                    <InspectorPane
+                        mode={inspectorMode}
+                        agentDetail={agentDetail}
+                        taskDetail={taskDetail}
+                        messageDetail={messageDetail}
+                        recentMessages={overview?.messages ?? []}
+                        onSaveAgentName={async (agentId, displayName) => {
+                            try {
+                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/name`, { method: "PATCH", body: { displayName } });
+                                showToast("이름을 변경했습니다.");
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`이름을 변경하지 못했습니다: ${(err as Error).message}`);
+                            }
+                        }}
+                        onSaveAgentRole={async (agentId, role) => {
+                            try {
+                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/role`, { method: "PATCH", body: { role } });
+                                showToast("역할을 변경했습니다.");
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
+                            }
+                        }}
+                        onSendDirectMessage={async (agentId, text) => {
+                            try {
+                                await apiRequest("/api/messages", { method: "POST", body: { to: [agentId], text, kind: "note" } });
+                                showToast("메시지를 보냈습니다.");
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`메시지를 보내지 못했습니다: ${(err as Error).message}`);
+                            }
+                        }}
+                        onRetireAgent={(agentId) => {
+                            setConfirmModal({
+                                title: "에이전트 카드 내리기",
+                                message: "이 에이전트 카드를 대기실에서 내립니다.",
+                                confirmLabel: "내리기",
+                                danger: true,
+                                onConfirm: async () => {
+                                    await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/takedown`, { method: "POST" });
+                                    showToast("에이전트 카드를 내렸습니다.");
+                                    await refreshData();
+                                },
+                            });
+                        }}
+                        onDeleteEndedAgent={async (agentId) => {
+                            try {
+                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/ended`, { method: "DELETE" });
+                                if(selectedAgentId === agentId) {
+                                    setSelectedAgentId(null);
+                                    setAgentDetail(null);
+                                }
+                                showToast("종료 카드를 삭제했습니다.");
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`삭제하지 못했습니다: ${(err as Error).message}`);
+                            }
+                        }}
+                        onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
+                        onDeleteTask={(taskId) => {
+                            setConfirmModal({
+                                title: "작업 삭제",
+                                message: `작업 #${taskId}와 진행 기록을 모두 삭제합니다.`,
+                                confirmLabel: "삭제",
+                                danger: true,
+                                onConfirm: async () => {
+                                    await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
+                                    if(selectedTaskId === taskId) {
+                                        setSelectedTaskId(null);
+                                        setTaskDetail(null);
+                                        setInspectorMode("agent");
+                                    }
+                                    showToast(`작업 #${taskId}를 삭제했습니다.`);
+                                    await refreshData();
+                                },
+                            });
+                        }}
+                        onSelectMessage={(id) => { void handleSelectMessage(id); }}
+                        onReplyMessage={(id, fromName) => {
+                            setReplyTo({ id, fromName });
+                            setActiveTab("messages");
+                            window.setTimeout(() => composeRef.current?.focus(), 0);
+                        }}
+                        onDeleteMessage={async (id) => {
+                            try {
+                                await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
+                                if(selectedMessageId === id) {
+                                    setSelectedMessageId(null);
+                                    setMessageDetail(null);
+                                    setInspectorMode("agent");
+                                }
+                                showToast(`메시지 #${id}를 삭제했습니다.`);
+                                await refreshData();
+                            }
+                            catch(err) {
+                                setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
+                            }
+                        }}
+                        onGotoMessages={() => setActiveTab("messages")}
+                    />
+                </div>
+
+                <AppModals
+                    secretModalOpen={secretModalOpen}
+                    pendingSecrets={pendingSecrets}
+                    onCloseSecretModal={() => setSecretModalOpen(false)}
+                    onSubmitSecret={async (id, value) => {
+                        try {
+                            const saved = await apiRequest<{ wokeAgentId?: string | null }>("/api/secrets/submit", { method: "POST", body: { id, value } });
+                            showToast(saved.wokeAgentId ? "비밀 값을 파일에 저장했습니다. 요청한 에이전트에 알림을 보냈습니다." : "비밀 값을 파일에 저장했습니다.");
+                            await refreshPendingSecrets();
+                        }
+                        catch(err) {
+                            setErrorMessage(`비밀 값을 저장하지 못했습니다: ${(err as Error).message}`);
+                        }
+                    }}
+                    onDismissSecret={async (id) => {
+                        try {
+                            await apiRequest("/api/secrets/dismiss", { method: "POST", body: { id } });
+                            showToast("비밀 입력 요청을 무시했습니다.");
+                            await refreshPendingSecrets();
+                        }
+                        catch(err) {
+                            setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                        }
+                    }}
+                    waitingModal={waitingModal}
+                    onCloseWaitingModal={() => setWaitingModal(null)}
+                    onConfirmWaiting={async (taskId, waitingOn) => {
+                        try {
+                            await apiRequest(`/api/tasks/${taskId}/status`, { method: "PATCH", body: { status: "waiting", waitingOn } });
+                            setWaitingModal(null);
+                            showToast(`작업 #${taskId}를 대기 중 상태로 전환했습니다.`);
+                            await refreshData();
+                        }
+                        catch(err) {
+                            setErrorMessage(`상태를 변경하지 못했습니다: ${(err as Error).message}`);
+                        }
+                    }}
+                    previewModal={previewModal}
+                    onClosePreviewModal={() => setPreviewModal(null)}
+                    onConfirmClientApply={async () => {
+                        if(!previewModal) return;
+                        const { host, label, action } = previewModal;
+                        setPreviewModal(null);
+                        try {
+                            const res = await apiRequest<{ applied: number }>(`/api/clients/${encodeURIComponent(host)}/apply`, {
+                                method: "POST",
+                                body: { action },
+                            });
+                            showToast(`${label} ${ACTION_LABELS[action] || action}을 적용했습니다 (${res.applied}개 파일).`);
+                            await refreshSettingsData();
+                        }
+                        catch(err) {
+                            setErrorMessage(`설정을 적용하지 못했습니다: ${(err as Error).message}`);
+                        }
+                    }}
+                    confirmModal={confirmModal}
+                    onCloseConfirmModal={() => setConfirmModal(null)}
+                    onConfirmDanger={async () => {
+                        if(!confirmModal) return;
+                        const handler = confirmModal.onConfirm;
+                        setConfirmModal(null);
+                        try {
+                            await handler();
+                        }
+                        catch(err) {
+                            setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                        }
+                    }}
+                />
+
+                {toastMessage && (
+                    <div className={styles.toast} role="status" aria-live="polite">
+                        <Icon icon={ICONS.check} width={16} height={16} className={styles.toast_icon} />
+                        <span>{toastMessage}</span>
+                    </div>
+                )}
+            </div>
+        </UIMenuPanel.Provider>
+    );
+}

@@ -1,0 +1,38 @@
+@use "./_variable-colors" as *;
+@use "./_functions" as *;
+
+$font-family: "Pretendard Variable", Pretendard, system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+$font-mono: ui-monospace, Consolas, "Cascadia Mono", monospace;
+
+// 4px grid spacing scale
+$space-1: rem(4);
+$space-2: rem(8);
+$space-3: rem(12);
+$space-4: rem(16);
+$space-5: rem(20);
+$space-6: rem(24);
+$space-8: rem(32);
+
+// Radii
+$radius-sm: rem(6);
+$radius-md: rem(8);
+$radius-lg: rem(12);
+$radius-xl: rem(16);
+$radius-pill: 9999px;
+
+// Typography scale
+$text-xs: rem(11);
+$text-sm: rem(12);
+$text-base: rem(13);
+$text-md: rem(14);
+$text-lg: rem(16);
+
+// Semantic aliases
+$color-font: $color-fg;
+$color-font-sub: $color-muted;
+$color-state-hover: $color-fg-a05;
+$color-state-selected: $color-primary-soft;
+
+// Layout dimensions
+$topbar-height: rem(52);
+$inspector-width: rem(372);

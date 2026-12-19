@@ -1,0 +1,281 @@
+@use "@/_styles/imports" as *;
+
+.tasks_kanban {
+    padding: $space-4 $space-5 $space-8;
+
+    @include mobile {
+        padding: $space-3;
+    }
+}
+
+.new_task_card {
+    margin-bottom: $space-4;
+    border: 1px solid $color-border;
+}
+
+.card_header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.new_form {
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+}
+
+.field_group {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
+.form_actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: $space-2;
+}
+
+.board {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: $space-3;
+    align-items: start;
+
+    @include content-medium {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.column {
+    background: $color-background;
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    min-height: rem(420);
+    display: flex;
+    flex-direction: column;
+    transition: outline-color 0.14s ease, background-color 0.14s ease;
+
+    &.drag_over {
+        outline: 2px dashed $color-primary;
+        outline-offset: -2px;
+        background: $color-primary-a10;
+    }
+
+    @include content-medium {
+        min-height: auto;
+    }
+}
+
+.col_head {
+    padding: $space-3;
+    border-bottom: 1px solid $color-border;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    font-size: $text-base;
+    font-weight: 600;
+}
+
+.col_title {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
+}
+
+.dot {
+    width: rem(8);
+    height: rem(8);
+    border-radius: $radius-pill;
+    display: inline-block;
+}
+
+.dot_open {
+    background: $color-primary;
+}
+
+.dot_waiting {
+    background: $color-warning;
+}
+
+.dot_done {
+    background: $color-success;
+}
+
+.count_chip {
+    padding: rem(2) rem(8);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    font-weight: 600;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+}
+
+.col_list {
+    padding: $space-2;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    flex: 1;
+}
+
+.col_empty {
+    padding: $space-6 $space-3;
+    text-align: center;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}
+
+.card {
+    @include surface(2);
+    border-radius: rem(10);
+    padding: $space-3;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    cursor: pointer;
+
+    &.dragging {
+        opacity: 0.4;
+    }
+
+    &.selected {
+        border-color: $color-primary;
+        box-shadow: 0 0 0 1px $color-primary;
+    }
+}
+
+.overlay_card {
+    box-shadow: var(--overlay-shadow);
+    cursor: grabbing;
+}
+
+.card_top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.card_top_left {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
+    min-width: 0;
+}
+
+.drag_handle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: rem(20);
+    height: rem(20);
+    border-radius: rem(4);
+    border: 0;
+    background: transparent;
+    color: $color-font-sub;
+    cursor: grab;
+    padding: 0;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: rem(-6);
+    }
+
+    &:hover {
+        color: $color-font;
+        background: $color-surface-secondary;
+    }
+
+    &:active {
+        cursor: grabbing;
+    }
+}
+
+.task_id {
+    font-weight: 600;
+}
+
+.project_chip {
+    padding: rem(1) rem(6);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.updated {
+    white-space: nowrap;
+}
+
+.title {
+    font-size: $text-base;
+    font-weight: 600;
+    line-height: 1.45;
+    color: $color-font;
+    word-break: keep-all;
+}
+
+.wait_box {
+    padding: rem(6) $space-2;
+    border-radius: $radius-md;
+    background: $color-warning-soft;
+    color: $color-warning-soft-fg;
+    font-size: $text-sm;
+    line-height: 1.45;
+    word-break: keep-all;
+}
+
+.foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    padding-top: $space-2;
+    border-top: 1px solid $color-divider;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.people {
+    min-width: 0;
+    @include truncate(1);
+}
+
+.moves {
+    display: inline-flex;
+    gap: $space-1;
+    flex-shrink: 0;
+}
+
+.move_btn {
+    border: 0;
+    padding: rem(2) rem(8);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    background: $color-surface-secondary;
+    color: $color-font;
+
+    &:hover {
+        background: $color-primary;
+        color: $color-primary-fg;
+    }
+}
+
+.empty_loading {
+    padding: $space-8;
+    text-align: center;
+    color: $color-font-sub;
+}

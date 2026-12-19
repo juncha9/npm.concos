@@ -1,0 +1,218 @@
+@use "@/_styles/imports" as *;
+
+.inspector_pane {
+    width: $inspector-width;
+    flex-shrink: 0;
+    background: $color-background;
+    border-left: 1px solid $color-border;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    position: sticky;
+    top: 0;
+    overflow: hidden;
+
+    @include tablet {
+        width: 100%;
+        position: static;
+        height: auto;
+        border-left: 0;
+        border-top: 1px solid $color-border;
+    }
+}
+
+.head {
+    height: $topbar-height;
+    padding: 0 $space-4;
+    border-bottom: 1px solid $color-border;
+    background: $color-surface;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    flex-shrink: 0;
+
+    strong {
+        font-size: $text-md;
+        font-weight: 600;
+        @include truncate(1);
+    }
+}
+
+.body {
+    flex: 1;
+    overflow-y: auto;
+    padding: $space-3 $space-4 $space-6;
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+    overscroll-behavior: contain;
+}
+
+.card {
+    @include surface(1);
+    border-radius: rem(10);
+    padding: $space-3;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+
+    h4 {
+        margin: 0;
+        font-size: $text-xs;
+        font-weight: 600;
+        color: $color-font-sub;
+        letter-spacing: 0.03em;
+    }
+}
+
+.card_top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+}
+
+.chip_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: rem(6);
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    padding: rem(2) rem(8);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.mono_small {
+    font-size: $text-xs;
+    color: $color-font-sub;
+    overflow-wrap: anywhere;
+}
+
+.blocker_box {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+    font-size: $text-sm;
+    word-break: keep-all;
+}
+
+.wait_box {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-warning-soft;
+    color: $color-warning-soft-fg;
+    font-size: $text-sm;
+    word-break: keep-all;
+}
+
+.kv_dl {
+    margin: 0;
+
+    > div {
+        display: flex;
+        justify-content: space-between;
+        gap: $space-3;
+        padding: $space-2 0;
+        border-top: 1px solid $color-divider;
+        font-size: $text-sm;
+
+        &:first-child {
+            border-top: 0;
+        }
+    }
+
+    dt {
+        color: $color-font-sub;
+        white-space: nowrap;
+    }
+
+    dd {
+        margin: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+}
+
+.inline_form {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+}
+
+.flex_input {
+    flex: 1;
+    min-width: 0;
+}
+
+.stack_form {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+}
+
+.msg_area {
+    width: 100%;
+    min-height: rem(68);
+}
+
+.between_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+}
+
+.end_row {
+    display: flex;
+    justify-content: flex-end;
+    gap: $space-2;
+}
+
+.stream_item,
+.static_item {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-surface-secondary;
+    font-size: $text-sm;
+}
+
+.stream_item {
+    cursor: pointer;
+
+    &:hover {
+        background: $color-default;
+    }
+}
+
+.stream_head {
+    display: flex;
+    justify-content: space-between;
+    gap: $space-2;
+    font-size: $text-xs;
+    color: $color-font-sub;
+    margin-bottom: $space-1;
+}
+
+.pre_wrap {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    font-size: $text-sm;
+    color: $color-font;
+}
+
+.muted {
+    color: $color-font-sub;
+    font-size: $text-sm;
+}

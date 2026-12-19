@@ -1,0 +1,48 @@
+@use "./_variable-colors" as *;
+@use "./_variables" as *;
+@use "./_functions" as *;
+
+@mixin mobile {
+    @media (max-width: 767px) {
+        @content;
+    }
+}
+
+@mixin tablet {
+    @media (max-width: 1180px) {
+        @content;
+    }
+}
+
+@mixin content-narrow {
+    @container mainpane (max-width: 640px) {
+        @content;
+    }
+}
+
+@mixin content-medium {
+    @container mainpane (max-width: 680px) {
+        @content;
+    }
+}
+
+@mixin truncate($lines: 1) {
+    overflow: hidden;
+    @if $lines == 1 {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    } @else {
+        display: -webkit-box;
+        -webkit-line-clamp: $lines;
+        -webkit-box-orient: vertical;
+    }
+}
+
+@mixin surface($level: 1) {
+    background: $color-surface;
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    @if $level >= 2 {
+        box-shadow: var(--surface-shadow);
+    }
+}

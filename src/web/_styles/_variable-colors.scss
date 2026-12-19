@@ -1,0 +1,38 @@
+// HeroUI v3 bare token bridge — never hardcode hex/oklch values here.
+$color-background: var(--background);
+$color-surface: var(--surface);
+$color-surface-secondary: var(--surface-secondary);
+$color-overlay: var(--overlay);
+$color-default: var(--default);
+$color-default-fg: var(--default-foreground);
+$color-fg: var(--foreground);
+$color-muted: var(--muted);
+$color-border: var(--border);
+$color-divider: var(--separator);
+$color-field-bg: var(--field-background);
+
+$color-primary: var(--accent);
+$color-primary-fg: var(--accent-foreground);
+$color-primary-soft: var(--accent-soft);
+$color-primary-soft-fg: var(--accent-soft-foreground);
+
+$color-success: var(--success);
+$color-success-soft: var(--success-soft);
+$color-success-soft-fg: var(--success-soft-foreground);
+
+$color-warning: var(--warning);
+$color-warning-soft: var(--warning-soft);
+$color-warning-soft-fg: var(--warning-soft-foreground);
+
+$color-danger: var(--danger);
+$color-danger-soft: var(--danger-soft);
+$color-danger-soft-fg: var(--danger-soft-foreground);
+
+// Alpha helpers via color-mix (safe with CSS custom properties)
+$color-fg-a05: color-mix(in oklab, var(--foreground) 5%, transparent);
+$color-fg-a08: color-mix(in oklab, var(--foreground) 8%, transparent);
+$color-primary-a10: color-mix(in oklab, var(--accent) 10%, transparent);
+$color-danger-a08: color-mix(in oklab, var(--danger) 8%, transparent);
+$color-danger-a35: color-mix(in oklab, var(--danger) 35%, var(--border));
+$color-warning-a10: color-mix(in oklab, var(--warning) 10%, var(--surface));
+$color-warning-a30: color-mix(in oklab, var(--warning) 30%, var(--border));

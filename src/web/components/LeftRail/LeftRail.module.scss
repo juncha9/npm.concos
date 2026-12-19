@@ -1,0 +1,202 @@
+@use "@/_styles/imports" as *;
+
+.left_rail {
+    flex-shrink: 0;
+    border-right: 1px solid $color-border;
+    background: $color-background;
+
+    @media (min-width: 768px) {
+        height: 100vh;
+        position: sticky;
+        top: 0;
+    }
+}
+
+.brand_wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    width: 100%;
+    min-width: 0;
+}
+
+.brand_left {
+    display: inline-flex;
+    align-items: center;
+    gap: $space-2;
+    min-width: 0;
+}
+
+.brand_badge {
+    width: rem(24);
+    height: rem(24);
+    border-radius: rem(7);
+    background: $color-primary;
+    color: $color-primary-fg;
+    display: grid;
+    place-items: center;
+    font-size: $text-sm;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.brand_name {
+    font-size: $text-md;
+    font-weight: 700;
+    color: $color-font;
+    white-space: nowrap;
+}
+
+.brand_ver {
+    font-size: $text-xs;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.conn_status {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(5);
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.conn_dot {
+    width: rem(6);
+    height: rem(6);
+    border-radius: $radius-pill;
+    display: inline-block;
+}
+
+.dot_connected {
+    background: $color-success;
+}
+
+.dot_connecting {
+    background: $color-warning;
+}
+
+.dot_disconnected {
+    background: $color-danger;
+}
+
+.first_label {
+    &::before {
+        display: none;
+    }
+}
+
+.row_end {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
+    padding-right: $space-1;
+}
+
+.row_cnt {
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.dot_err {
+    width: rem(6);
+    height: rem(6);
+    border-radius: $radius-pill;
+    background: $color-danger;
+    flex-shrink: 0;
+}
+
+.unread_pill {
+    padding: rem(1) rem(6);
+    border-radius: $radius-pill;
+    font-size: $text-xs;
+    font-weight: 600;
+    background: $color-warning-soft;
+    color: $color-warning-soft-fg;
+}
+
+.footer_stack {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    width: 100%;
+    padding: $space-2 0;
+}
+
+.collapsed_footer {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $space-1;
+    padding: $space-2 0;
+}
+
+.secret_card {
+    padding: $space-3;
+    border-radius: $radius-md;
+    background: $color-warning-a10;
+    border: 1px solid $color-warning-a30;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+}
+
+.secret_head {
+    display: flex;
+    align-items: center;
+    gap: rem(6);
+    font-size: $text-sm;
+    font-weight: 600;
+    color: $color-warning-soft-fg;
+}
+
+.secret_meta {
+    font-size: $text-sm;
+    color: $color-font;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+}
+
+.inline_code {
+    background: $color-fg-a08;
+    padding: rem(1) rem(5);
+    border-radius: $radius-sm;
+}
+
+.activity_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.activity_chart {
+    width: rem(108);
+    height: rem(18);
+    color: $color-primary;
+
+    svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+    }
+}
+
+.theme_tabs {
+    width: 100%;
+}
+
+.theme_list {
+    width: 100%;
+}
+
+.theme_tab {
+    flex: 1;
+    font-size: $text-xs;
+    white-space: nowrap;
+}

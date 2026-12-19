@@ -1,0 +1,164 @@
+@use "@/_styles/imports" as *;
+
+.top_bar {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    background: $color-surface;
+}
+
+.header_row {
+    min-height: $topbar-height;
+    padding: $space-2 $space-5;
+    border-bottom: 1px solid $color-border;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+
+    @include mobile {
+        padding: $space-2 $space-3;
+        flex-wrap: wrap;
+    }
+}
+
+.crumb_wrap {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-width: 0;
+}
+
+.crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
+    font-size: $text-md;
+    font-weight: 600;
+    min-width: 0;
+    @include truncate(1);
+}
+
+.crumb_muted,
+.crumb_sep {
+    color: $color-font-sub;
+    font-weight: 400;
+}
+
+.actions_row {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    flex-shrink: 0;
+
+    @include mobile {
+        width: 100%;
+        justify-content: space-between;
+    }
+}
+
+.search_input {
+    width: rem(216);
+
+    @include mobile {
+        flex: 1;
+        width: auto;
+    }
+}
+
+.metrics_strip {
+    min-height: rem(44);
+    padding: $space-2 $space-5;
+    border-bottom: 1px solid $color-border;
+    background: $color-background;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+    font-size: $text-sm;
+
+    @include mobile {
+        padding: $space-2 $space-3;
+        gap: $space-2;
+    }
+}
+
+.metric {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(5);
+    color: $color-font-sub;
+    white-space: nowrap;
+
+    b {
+        color: $color-font;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .ok {
+        color: $color-success;
+    }
+
+    .err {
+        color: $color-danger;
+    }
+
+    .warn {
+        color: $color-warning-soft-fg;
+    }
+}
+
+.metrics_right {
+    margin-left: auto;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    padding: rem(2) rem(8);
+    border-radius: $radius-sm;
+    font-size: $text-xs;
+    font-weight: 500;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.hint {
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.banner {
+    padding: $space-2 $space-5;
+    border-bottom: 1px solid $color-border;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    font-size: $text-sm;
+
+    @include mobile {
+        padding: $space-2 $space-3;
+    }
+}
+
+.banner_text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.banner_warn {
+    background: $color-warning-a10;
+    color: $color-warning-soft-fg;
+}
+
+.banner_error {
+    background: $color-danger-a08;
+    color: $color-danger;
+}

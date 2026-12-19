@@ -1,0 +1,168 @@
+@use "@/_styles/imports" as *;
+
+.agents_table {
+    background: $color-surface;
+}
+
+.head,
+.row {
+    display: grid;
+    grid-template-columns: minmax(rem(168), 1.15fr) rem(92) minmax(rem(180), 1.75fr) rem(92) rem(68);
+    gap: $space-3;
+    align-items: center;
+    padding: 0 $space-5;
+}
+
+.head {
+    height: rem(36);
+    border-bottom: 1px solid $color-border;
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+    letter-spacing: 0.03em;
+
+    @include content-narrow {
+        display: none;
+    }
+}
+
+.align_right {
+    text-align: right;
+}
+
+.row {
+    min-height: rem(56);
+    padding-top: $space-2;
+    padding-bottom: $space-2;
+    border-bottom: 1px solid $color-divider;
+    cursor: pointer;
+
+    &:hover {
+        background: $color-state-hover;
+    }
+
+    &.selected {
+        background: $color-state-selected;
+    }
+
+    @include content-narrow {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: $space-2;
+        padding: $space-3 $space-4;
+    }
+}
+
+.name_cell {
+    min-width: 0;
+
+    strong {
+        display: block;
+        font-size: $text-base;
+        font-weight: 600;
+        color: $color-font;
+        @include truncate(1);
+    }
+
+    small {
+        display: block;
+        font-size: $text-xs;
+        color: $color-font-sub;
+        @include truncate(1);
+    }
+}
+
+.task_cell {
+    min-width: 0;
+
+    @include content-narrow {
+        grid-column: 1 / -1;
+    }
+
+    .task_primary {
+        display: block;
+        font-size: $text-base;
+        color: $color-font;
+        @include truncate(1);
+    }
+
+    small {
+        display: block;
+        font-size: $text-xs;
+        color: $color-font-sub;
+        @include truncate(1);
+    }
+
+    .err_text {
+        color: $color-danger;
+        font-weight: 500;
+    }
+}
+
+.ctx_cell {
+    font-size: $text-xs;
+    color: $color-font-sub;
+
+    @include content-narrow {
+        grid-column: 1 / -1;
+    }
+}
+
+.ctx_bar {
+    height: rem(4);
+    border-radius: $radius-pill;
+    background: $color-surface-secondary;
+    overflow: hidden;
+    margin-top: $space-1;
+}
+
+.ctx_fill {
+    height: 100%;
+    border-radius: $radius-pill;
+    background: $color-primary;
+
+    &.high {
+        background: $color-warning;
+    }
+}
+
+.ago_cell {
+    font-size: $text-sm;
+    color: $color-font-sub;
+    white-space: nowrap;
+    text-align: right;
+
+    @include content-narrow {
+        text-align: left;
+    }
+}
+
+.empty {
+    padding: rem(48) $space-5;
+    text-align: center;
+
+    h3 {
+        margin: 0 0 $space-1;
+        font-size: rem(15);
+        font-weight: 600;
+        color: $color-font;
+    }
+
+    p {
+        margin: 0 auto $space-4;
+        max-width: 26rem;
+        font-size: $text-base;
+        color: $color-font-sub;
+        word-break: keep-all;
+    }
+}
+
+.empty_icon {
+    display: grid;
+    place-items: center;
+    width: rem(48);
+    height: rem(48);
+    margin: 0 auto $space-3;
+    border-radius: $radius-lg;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+}
