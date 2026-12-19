@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Concos — Waiting Room</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-title">concos</span>
+        <span id="server-version" class="badge badge-muted">v-</span>
+        <span id="ws-indicator" class="ws-pill ws-connecting" title="WebSocket 상태">연결 중</span>
+      </div>
+      <div id="status-counts" class="status-counts"></div>
+      <div class="topbar-right">
+        <div class="activity-box" title="최근 30분 활동">
+          <span class="activity-label">30m</span>
+          <div id="activity-chart" class="activity-chart"></div>
+        </div>
+        <button id="btn-wake-all" class="btn btn-secondary" type="button">모두 깨우기</button>
+        <button id="btn-theme" class="btn btn-ghost" type="button" title="테마 전환">라이트</button>
+      </div>
+    </header>
+
+    <div id="alert-banner" class="alert-banner hidden"></div>
+
+    <nav class="tabbar" aria-label="보드 탭">
+      <button class="tab-btn active" data-tab="agents" type="button">Agents <span id="tab-count-agents" class="tab-count">0</span></button>
+      <button class="tab-btn" data-tab="tasks" type="button">Tasks <span id="tab-count-tasks" class="tab-count">0</span></button>
+      <button class="tab-btn" data-tab="messages" type="button">Messages <span id="tab-count-messages" class="tab-count">0</span></button>
+      <div class="tabbar-spacer"></div>
+      <span id="toast-area" class="toast-area" role="status" aria-live="polite"></span>
+    </nav>
+
+    <main class="workspace">
+      <section id="panel-agents" class="panel active"></section>
+      <section id="panel-tasks" class="panel"></section>
+      <section id="panel-messages" class="panel"></section>
+      <aside id="detail-drawer" class="drawer hidden" aria-label="상세 패널"></aside>
+    </main>
+  </div>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
