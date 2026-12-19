@@ -1,6 +1,6 @@
 # concos 단일 서버 전환 및 선택형 웹 UI 설계
 
-상태: 1A·1B·1C(단일 서버 + IPC + Wake Hub + CLI 보드 개선 + 선택형 웹 UI 결합) `dev/main` 통합 완료(`79eb6b4`), 1D(Rust 초경량 심 + OS별 `optionalDependencies` 패키징) 병렬 구현 착수 · 2026-12-19 (Task `#122`, 목표 릴리스 버전 `1.0.0`).
+상태: 1A·1B·1C·1D 전체 구현 및 `dev/main` 통합·검증 완료 · 2026-12-19 (Task `#122`, 목표 릴리스 버전 `1.0.0`). `cargo test` 6/6, `tsc --noEmit` 0 오류, Vitest 25개 파일 643/643 통과. 실물 `shim/target/release/concos-shim.exe` 282 KB(288,768 B), 실행 중 Windows 전용 메모리 0.65 MB(Working Set 4.00 MB) 실측 완료. `1.0.0` 버전 커밋·`main` 병합·배포는 사용자 지시 대기.
 
 ## 1. 배경과 확정 원칙
 

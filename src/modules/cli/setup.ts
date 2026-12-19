@@ -13,7 +13,7 @@ import type { HookRegistration, HostAdapter } from "../hooks/types";
 import { writeRuntimeInfo } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
-import { isConcosShimBinary, resolveNativeShim } from "./shim-resolver";
+import { isConcosShimBinary, NO_NATIVE_SHIM_ENV, resolveNativeShim, SHIM_BIN_ENV } from "./shim-resolver";
 
 export interface SetupChange {
     path: string;
@@ -52,14 +52,21 @@ interface Launch {
  * which follows the active node), from a copy npx unpacked into its cache, or not as the CLI.
  */
 function currentLaunch(): Launch {
-    const nativeShim = resolveNativeShim();
-    if(nativeShim != null) {
-        return { command: nativeShim, args: [] };
+    if(process.env[NO_NATIVE_SHIM_ENV] !== "1") {
+        const explicitShim = process.env[SHIM_BIN_ENV]?.trim();
+        if(explicitShim != null && explicitShim !== "" && fs.existsSync(explicitShim) == true) {
+            return { command: path.resolve(explicitShim), args: [] };
+        }
     }
     const script = process.argv[1] ?? "";
     const builtCli = isConcosScript(script) && fs.existsSync(script);
     if(builtCli == false || script.split(/[\\/]/).includes("_npx")) {
         return { command: "concos", args: [] };
+    }
+    const packageRoot = path.resolve(path.dirname(script), "..");
+    const nativeShim = resolveNativeShim({ packageRoot });
+    if(nativeShim != null) {
+        return { command: nativeShim, args: [] };
     }
     return { command: process.execPath, args: [...NODE_FLAGS, path.resolve(script)] };
 }
@@ -1162,7 +1169,7 @@ export function applySetup(changes: SetupChange[]): void {
     }
     // only after every file is written: a failed apply keeps all backups for recovery
     pruneSettingsBackups(changes.map((change) => change.path));
-    if(changes.some((change) => change.additions.length > 0) == true && resolveNativeShim() != null) {
+    if(changes.some((change) => change.additions.length > 0) == true && isConcosShimBinary(currentLaunch().command) == true) {
         try {
             writeRuntimeInfo(resolveDataDirectory());
         }

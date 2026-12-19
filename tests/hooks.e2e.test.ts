@@ -5,9 +5,17 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { parse as parseToml } from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveNativeShim } from "../src/modules/cli/shim-resolver";
 import { stopServer } from "../src/modules/server/lifecycle";
 
 const CLI = path.resolve("dist/cli.js");
+const NATIVE_SHIM = resolveNativeShim();
+function expectedStart(...args: string[]): { command: string; args: string[] } {
+    if(NATIVE_SHIM != null) {
+        return { command: NATIVE_SHIM, args: args };
+    }
+    return { command: process.execPath, args: ["--max-semi-space-size=1", CLI, ...args] };
+}
 let directory: string;
 let environment: NodeJS.ProcessEnv;
 beforeEach(() => {
@@ -121,8 +129,8 @@ describe("hook CLI", () => {
         expect(fs.readFileSync(configFile, "utf8")).toBe(before);
         expect(fs.readdirSync(first)).toEqual([]);
         expect(fs.readdirSync(second)).toEqual([]);
-        // node starts on this cli.js directly, with no concos shim in front
-        expect(parseToml(before).mcp_servers).toEqual({ concos: { command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"], env: { CONCOS_HOME: environment.CONCOS_HOME } } });
+        // native shim when built, otherwise node directly on this cli.js
+        expect(parseToml(before).mcp_servers).toEqual({ concos: { ...expectedStart("mcp"), env: { CONCOS_HOME: environment.CONCOS_HOME } } });
     });
 
     it.each(["claude", "codex", "antigravity"])("continues a %s turn once with the questions sent to it, and points at the one it could not carry on the next prompt", (host) => {
@@ -179,7 +187,7 @@ describe("hook CLI", () => {
         expect(fs.existsSync(hooksFile)).toBe(false);
         expect(fs.existsSync(configFile)).toBe(false);
         expect(hooks("on", "--apply").stdout).toContain("Registered MCP and turned hooks on.");
-        expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: { command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"], env: { CONCOS_HOME: environment.CONCOS_HOME } } });
+        expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: { ...expectedStart("mcp"), env: { CONCOS_HOME: environment.CONCOS_HOME } } });
         // Codex runs hooks in the session's shell, where only the plain command reads the same
         expect(JSON.parse(fs.readFileSync(hooksFile, "utf8")).hooks.Stop[0].hooks[0].command).toBe("concos hook turn-end --host codex");
         expect(hooks("on").stdout).toContain("already on");
@@ -202,14 +210,14 @@ describe("hook CLI", () => {
         const claudeEnvironment = { ...environment, HOME: home, USERPROFILE: home };
         const setup = spawnSync(process.execPath, [CLI, "setup", "--host", "claude", "--wake", "on", "--apply"], { cwd: directory, env: claudeEnvironment, encoding: "utf8" });
         expect(setup.status, setup.stderr).toBe(0);
-        expect(JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).mcpServers.concos).toEqual({ command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"] });
+        expect(JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).mcpServers.concos).toEqual(expectedStart("mcp"));
         const hooks = JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")).hooks;
         const start = hooks.SessionStart[0].hooks[0];
-        expect(start).toEqual({ type: "command", command: process.execPath, args: ["--max-semi-space-size=1", CLI, "hook", "session-start", "--host", "claude"], timeout: 10 });
-        expect(hooks.Stop[1].hooks[0]).toMatchObject({ args: ["--max-semi-space-size=1", CLI, "hook", "watch", "--host", "claude"], asyncRewake: true });
+        expect(start).toEqual({ type: "command", ...expectedStart("hook", "session-start", "--host", "claude"), timeout: 10 });
+        expect(hooks.Stop[1].hooks[0]).toMatchObject({ ...expectedStart("hook", "watch", "--host", "claude"), asyncRewake: true });
         // exec form: no shell, the event on stdin; the first prompt makes the session's card
         const prompt = hooks.UserPromptSubmit[0].hooks[0];
-        expect(prompt.args).toEqual(["--max-semi-space-size=1", CLI, "hook", "prompt", "--host", "claude"]);
+        expect(prompt.args).toEqual(expectedStart("hook", "prompt", "--host", "claude").args);
         const output = JSON.parse(execFileSync(prompt.command, prompt.args, { env: environment, input: JSON.stringify({ session_id: "s", cwd: directory }), encoding: "utf8" }));
         expect(output.hookSpecificOutput.additionalContext).toContain("resume_handle=");
         // registered again: nothing to update
@@ -224,7 +232,7 @@ describe("hook CLI", () => {
         expect(setup().stdout).toContain("Add --apply to update the registration.");
         expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: { command: "concos", args: ["mcp"] } });
         expect(setup("--apply").stdout).toContain("Registration updated.");
-        expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: { command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"] } });
+        expect(parseToml(fs.readFileSync(configFile, "utf8")).mcp_servers).toEqual({ concos: expectedStart("mcp") });
         expect(setup().stdout).toContain("already registered");
     });
 
@@ -289,7 +297,7 @@ describe("hook CLI", () => {
         fs.writeFileSync(mcpFile, "");
         const setup = (...args: string[]) => spawnSync(process.execPath, [CLI, "setup", "--host", "antigravity", ...args], { cwd: directory, env: agyEnvironment, encoding: "utf8" });
         expect(setup("--hooks", "on", "--apply").stdout).toContain("Registered MCP and turned hooks on.");
-        expect(JSON.parse(fs.readFileSync(mcpFile, "utf8")).mcpServers.concos).toEqual({ command: process.execPath, args: ["--max-semi-space-size=1", CLI, "mcp"] });
+        expect(JSON.parse(fs.readFileSync(mcpFile, "utf8")).mcpServers.concos).toEqual(expectedStart("mcp"));
         const hooks = JSON.parse(fs.readFileSync(hooksFile, "utf8"));
         expect(hooks.concos.SessionStart).toEqual([{ type: "command", command: "concos hook session-start --host antigravity", timeout: 10 }]);
         expect(hooks.concos.PreInvocation).toEqual([{ type: "command", command: "concos hook prompt --host antigravity", timeout: 10 }]);
