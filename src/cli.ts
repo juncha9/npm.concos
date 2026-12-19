@@ -10,10 +10,10 @@ const HELP_TEXT = `concos ${CONCOS_VERSION} — Agent waiting room
 Copyright (C) 2026 juncha9 · AGPL-3.0-or-later · https://github.com/juncha9/npm.concos
 
 Usage
-  concos                                    Open concos (CLI UI by default, or Web UI when enabled)
+  concos                                    Open the interactive CLI menu and board
   concos web [--off] [--port <0|1024-65535>] [--no-open]
-                                            Open Web UI in browser (auto-enables; --off returns to CLI)
-  concos cli | ui                           Open the terminal CLI menu and board
+                                            Open Web UI in browser right away (--off closes TCP port)
+  concos cli | ui                           Open the interactive CLI menu and board
   concos config [--host <client>]            Open MCP registration and settings in terminal
   concos setup                              Open the same registration form
   concos setup --host <client> [--apply]     Preview user settings; --apply writes them
@@ -44,19 +44,7 @@ function writeOutput(text: string): void {
 async function main(): Promise<void> {
     const [command, ...rest] = process.argv.slice(2);
 
-    if(command == null && process.stdin.isTTY && process.stdout.isTTY) {
-        const { isWebUiEnabled, runWebCommand } = await import("./modules/cli/web-command");
-        if(isWebUiEnabled() == true) {
-            const output = await runWebCommand([], { fromBareCommand: true });
-            writeOutput(output);
-            return;
-        }
-        const { runMenu } = await import("./modules/cli/menu");
-        await runMenu({ input: process.stdin, output: process.stdout });
-        return;
-    }
-
-    if(command == "cli" || command == "ui" || command == "config") {
+    if((command == null && process.stdin.isTTY && process.stdout.isTTY) || command == "cli" || command == "ui" || command == "config") {
         const { values } = parseArgs({ args: rest, options: {
             host: { type: "string" }, room: { type: "string" }, scope: { type: "string" },
         } });

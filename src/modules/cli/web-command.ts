@@ -111,7 +111,7 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
         if(values.json == true) {
             return JSON.stringify({ settings: next, server: info }, null, 2);
         }
-        return "Web UI turned off (no TCP port is open; `concos` now opens the CLI UI).";
+        return "Web UI turned off (no TCP port is open).";
     }
 
     const nextPort = values.port != null ? parsePortValue(values.port) : current.webUi.port;
@@ -184,7 +184,7 @@ export async function showWebSettings(
         items.push({ value: "back", label: "Back" });
 
         prompter.write(`${prompter.paint.bold("Web UI")}  ${prompter.paint.dim(statusText)}\n`);
-        prompter.write(`${prompter.paint.dim("When on, running `concos` opens Web UI in your browser (`concos cli` or `concos config` returns here).")}\n\n`);
+        prompter.write(`${prompter.paint.dim("Optional browser dashboard. Open anytime with `concos web` or Open Web UI in the main menu.")}\n\n`);
 
         let choice: WebMenuAction;
         try {
@@ -211,10 +211,10 @@ export async function showWebSettings(
             const info = await applySettingsAndReload(dataDirectory, next, nextEnabled);
             if(nextEnabled == true) {
                 const urlText = info?.webUi.url ?? "127.0.0.1";
-                prompter.write(`\nWeb UI enabled on ${urlText}. Running \`concos\` will now open it directly (\`concos cli\` / \`concos config\` for this menu).\n\n`);
+                prompter.write(`\nWeb UI enabled on ${urlText}. Open it anytime with \`concos web\` or Open Web UI.\n\n`);
             }
             else {
-                prompter.write("\nWeb UI turned off. No TCP port is open; `concos` opens the CLI menu.\n\n");
+                prompter.write("\nWeb UI turned off. No TCP port is open.\n\n");
             }
             await prompter.pause();
             continue;
