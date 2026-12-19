@@ -76,6 +76,11 @@ async function applySettingsAndReload(dataDirectory: string, next: ConcosSetting
 export interface WebCommandOptions {
     dataDirectory?: string;
     openBrowser?: (url: string) => boolean;
+    fromBareCommand?: boolean;
+}
+
+export function isWebUiEnabled(dataDirectory: string = resolveDataDirectory()): boolean {
+    return loadSettings(dataDirectory).webUi.enabled == true;
 }
 
 export async function runWebCommand(args: string[], options: WebCommandOptions = {}): Promise<string> {
@@ -84,19 +89,21 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
         options: {
             enable: { type: "boolean" },
             disable: { type: "boolean" },
+            off: { type: "boolean" },
             port: { type: "string" },
             "no-open": { type: "boolean" },
             json: { type: "boolean" },
         },
     });
-    if(values.enable == true && values.disable == true) {
-        throw new RoomError("Use either --enable or --disable, not both.");
+    const turnOff = values.disable == true || values.off == true;
+    if(values.enable == true && turnOff == true) {
+        throw new RoomError("Use either --enable or --off/--disable, not both.");
     }
 
     const dataDirectory = options.dataDirectory ?? resolveDataDirectory();
     const current = loadSettings(dataDirectory);
 
-    if(values.disable == true) {
+    if(turnOff == true) {
         const next: ConcosSettings = {
             webUi: { enabled: false, port: current.webUi.port },
         };
@@ -104,32 +111,21 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
         if(values.json == true) {
             return JSON.stringify({ settings: next, server: info }, null, 2);
         }
-        return "Web UI disabled (no TCP port is open).";
+        return "Web UI turned off (no TCP port is open; `concos` now opens the CLI UI).";
     }
 
-    if(values.enable == true || values.port != null) {
-        const nextPort = values.port != null ? parsePortValue(values.port) : current.webUi.port;
-        const nextEnabled = values.enable == true ? true : current.webUi.enabled;
+    const nextPort = values.port != null ? parsePortValue(values.port) : current.webUi.port;
+    const needsSettingsUpdate = current.webUi.enabled == false || nextPort != current.webUi.port;
+    if(needsSettingsUpdate == true) {
         const next: ConcosSettings = {
-            webUi: { enabled: nextEnabled, port: nextPort },
+            webUi: { enabled: true, port: nextPort },
         };
-        const info = await applySettingsAndReload(dataDirectory, next, nextEnabled);
-        if(values.json == true) {
-            return JSON.stringify({ settings: next, server: info }, null, 2);
-        }
-        if(nextEnabled == false) {
-            const portText = nextPort == 0 ? "auto" : String(nextPort);
-            return `Web UI port saved (${portText}). Web UI is still disabled; run \`concos web --enable\` to turn it on.`;
-        }
-        const urlText = info?.webUi.url ?? "pending";
-        return `Web UI enabled on ${urlText}. Run \`concos web\` to open it with a one-time ticket.`;
+        await applySettingsAndReload(dataDirectory, next, true);
+    }
+    else {
+        await ensureServerRunning({ dataDirectory });
     }
 
-    if(current.webUi.enabled == false) {
-        throw new RoomError("Web UI is disabled (default: no TCP port). Run `concos web --enable` or enable Web UI in `concos`.");
-    }
-
-    await ensureServerRunning({ dataDirectory });
     const issued = await requestOnce<IssuedTicketResult>("web.issue_ticket", undefined, { dataDirectory, timeoutMs: 5000 });
     const opener = options.openBrowser ?? openUrlInBrowser;
     const opened = values["no-open"] == true ? false : opener(issued.url);
@@ -137,10 +133,13 @@ export async function runWebCommand(args: string[], options: WebCommandOptions =
     if(values.json == true) {
         return JSON.stringify({ ...issued, opened: opened }, null, 2);
     }
+    const hint = options.fromBareCommand == true
+        ? "\nUse `concos cli` or `concos config` for the terminal menu, or `concos web --off` to switch back to CLI."
+        : "";
     if(opened == true) {
-        return `Opened Web UI in browser (one-time ticket valid until ${issued.expiresAt}).`;
+        return `Opened Web UI in browser (one-time ticket valid until ${issued.expiresAt}).${hint}`;
     }
-    return `Open this one-time URL in your browser (expires ${issued.expiresAt}):\n${issued.url}`;
+    return `Open this one-time URL in your browser (expires ${issued.expiresAt}):\n${issued.url}${hint}`;
 }
 
 export function webUiMenuHint(dataDirectory: string = resolveDataDirectory()): { hint: string; hintStatus?: "success" } {
@@ -185,7 +184,7 @@ export async function showWebSettings(
         items.push({ value: "back", label: "Back" });
 
         prompter.write(`${prompter.paint.bold("Web UI")}  ${prompter.paint.dim(statusText)}\n`);
-        prompter.write(`${prompter.paint.dim("Optional browser dashboard. Off by default; agents always use the local pipe/socket.")}\n\n`);
+        prompter.write(`${prompter.paint.dim("When on, running `concos` opens Web UI in your browser (`concos cli` or `concos config` returns here).")}\n\n`);
 
         let choice: WebMenuAction;
         try {
@@ -212,10 +211,10 @@ export async function showWebSettings(
             const info = await applySettingsAndReload(dataDirectory, next, nextEnabled);
             if(nextEnabled == true) {
                 const urlText = info?.webUi.url ?? "127.0.0.1";
-                prompter.write(`\nWeb UI enabled on ${urlText}.\n\n`);
+                prompter.write(`\nWeb UI enabled on ${urlText}. Running \`concos\` will now open it directly (\`concos cli\` / \`concos config\` for this menu).\n\n`);
             }
             else {
-                prompter.write("\nWeb UI disabled. No TCP port is open.\n\n");
+                prompter.write("\nWeb UI turned off. No TCP port is open; `concos` opens the CLI menu.\n\n");
             }
             await prompter.pause();
             continue;

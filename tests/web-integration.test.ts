@@ -5,6 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { isWebUiEnabled, runWebCommand } from "../src/modules/cli/web-command";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { IpcClient } from "../src/modules/server/ipc-client";
@@ -263,5 +264,38 @@ describe("single server + opt-in Web UI integration", () => {
         expect(disabledInfo.webUi.enabled).toBe(false);
         expect(disabledInfo.webUi.url).toBeNull();
         await expect(httpRequest({ url: `${baseUrl}/api/overview`, headers: { Cookie: sessionCookie } })).rejects.toThrow();
+    });
+
+    it("enables and opens Web UI in one step with `concos web`, and turns it off cleanly with `--off`", async () => {
+        const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-web-oneshot-"));
+        tempDirs.push(dataDirectory);
+
+        const daemon = await startServerDaemon({ dataDirectory });
+        daemons.push(daemon);
+
+        expect(isWebUiEnabled(dataDirectory)).toBe(false);
+
+        const openedUrls: string[] = [];
+        const openOutput = await runWebCommand([], {
+            dataDirectory: dataDirectory,
+            openBrowser: (url) => {
+                openedUrls.push(url);
+                return true;
+            },
+        });
+        expect(openOutput).toContain("Opened Web UI in browser");
+        expect(isWebUiEnabled(dataDirectory)).toBe(true);
+        expect(openedUrls).toHaveLength(1);
+        expect(openedUrls[0]).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/auth\?ticket=[0-9a-f]{64}$/);
+
+        const authResponse = await httpRequest({ url: openedUrls[0] });
+        expect(authResponse.statusCode).toBe(302);
+
+        const offOutput = await runWebCommand(["--off"], { dataDirectory });
+        expect(offOutput).toContain("no TCP port is open");
+        expect(isWebUiEnabled(dataDirectory)).toBe(false);
+        const info = await requestOnce<ServerInfo>("server.ping", undefined, { dataDirectory });
+        expect(info.webUi.enabled).toBe(false);
+        expect(info.webUi.url).toBeNull();
     });
 });
