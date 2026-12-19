@@ -343,7 +343,8 @@ export function App() {
         const waitingCount = scopedLive.filter((a) => a.status === "waiting" && !a.blocker).length;
         const blockedCount = scopedLive.filter((a) => Boolean(a.blocker)).length;
         const idleCount = scopedLive.filter((a) => (a.status === "idle" || a.status === "finished") && !a.blocker).length;
-        const flaggedCount = scopedLive.filter((a) => (a.issues?.length ?? 0) > 0).length;
+        const flaggedAgents = scopedLive.filter((a) => (a.issues?.length ?? 0) > 0);
+        const flaggedCount = flaggedAgents.length;
 
         const q = searchQuery.trim().toLowerCase();
         const agentCandidates = agentStatusFilter === "ended" ? scopedEnded : scopedLive;
@@ -430,6 +431,7 @@ export function App() {
             anyBlocked: allLive.some((a) => Boolean(a.blocker)),
             scopedLive,
             scopedEnded,
+            flaggedAgents,
             scopedTasks,
             visibleAgents,
             visibleTasks,
@@ -563,6 +565,8 @@ export function App() {
                                 showToast("설정과 런타임 상태를 새로고침했습니다.");
                             }}
                             agentMetrics={derived.agentMetrics}
+                            flaggedAgents={derived.flaggedAgents}
+                            endedAgents={derived.scopedEnded}
                             taskMetrics={derived.taskMetrics}
                             messageMetrics={derived.messageMetrics}
                             settingsMetrics={{

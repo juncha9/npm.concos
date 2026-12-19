@@ -1,10 +1,91 @@
+import { useState } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Button, Input } from "@heroui/react";
+import { Button, Input, Popover } from "@heroui/react";
 import { TAB_TITLES } from "@/_defs/labels";
-import type { TabKey } from "@/_defs/types";
+import type { AgentSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import styles from "./TopBar.module.scss";
+
+function ActionConfirmPopover({
+    triggerLabel,
+    title,
+    description,
+    items,
+    confirmLabel,
+    danger = true,
+    onConfirm,
+}: {
+    triggerLabel: string;
+    title: string;
+    description: string;
+    items?: Array<{ id: string; title: string; detail?: string; detailTone?: "danger" | "muted" }>;
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => Promise<void> | void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    const handleConfirm = async () => {
+        if(busy) return;
+        setBusy(true);
+        try {
+            await onConfirm();
+            setOpen(false);
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+
+    const previewItems = (items ?? []).slice(0, 5);
+    const hiddenCount = Math.max(0, (items?.length ?? 0) - previewItems.length);
+
+    return (
+        <Popover isOpen={open} onOpenChange={setOpen}>
+            <Button variant="secondary" size="sm">
+                {triggerLabel}
+            </Button>
+            <Popover.Content placement="bottom end">
+                <Popover.Dialog className={styles.confirm_dialog}>
+                    <strong className={styles.confirm_title}>{title}</strong>
+                    <p className={styles.confirm_desc}>{description}</p>
+                    {previewItems.length > 0 && (
+                        <ul className={styles.confirm_list}>
+                            {previewItems.map((item) => (
+                                <li key={item.id}>
+                                    <span className={styles.confirm_item_name}>{item.title}</span>
+                                    {item.detail && (
+                                        <span className={item.detailTone === "muted" ? styles.confirm_item_muted : styles.confirm_item_detail}>
+                                            {item.detail}
+                                        </span>
+                                    )}
+                                </li>
+                            ))}
+                            {hiddenCount > 0 && (
+                                <li className={styles.confirm_more}>외 {hiddenCount}개</li>
+                            )}
+                        </ul>
+                    )}
+                    <div className={styles.confirm_actions}>
+                        <Button variant="secondary" size="sm" isDisabled={busy} onPress={() => setOpen(false)}>
+                            취소
+                        </Button>
+                        <Button
+                            variant={danger ? "danger" : "primary"}
+                            size="sm"
+                            isDisabled={busy}
+                            onPress={() => { void handleConfirm(); }}
+                        >
+                            {confirmLabel}
+                        </Button>
+                    </div>
+                </Popover.Dialog>
+            </Popover.Content>
+        </Popover>
+    );
+}
 
 interface TopBarProps {
     selectedProject: string;
@@ -25,6 +106,8 @@ interface TopBarProps {
         ended: number;
         flagged: number;
     };
+    flaggedAgents: AgentSummary[];
+    endedAgents: AgentSummary[];
     taskMetrics: { open: number; waiting: number; done: number };
     messageMetrics: { visible: number; unread: number };
     settingsMetrics: { version: string; pid?: number; workspaceCount: number; shimActive: boolean };
@@ -35,10 +118,10 @@ interface TopBarProps {
     messageKindFilter: string | null;
     messageKindOptions: UIFilterChipOption[];
     onMessageKindChange: (value: string | null) => void;
-    onRetireFlagged: () => void;
-    onClearEnded: () => void;
-    onDeleteRead: () => void;
-    onTidyNotices: () => void;
+    onRetireFlagged: () => Promise<void>;
+    onClearEnded: () => Promise<void>;
+    onDeleteRead: () => Promise<void>;
+    onTidyNotices: () => Promise<void>;
     errorMessage: string | null;
     onDismissError: () => void;
     roomWarnings: string[];
@@ -56,6 +139,8 @@ export function TopBar({
     onFocusCompose,
     onRefreshSettings,
     agentMetrics,
+    flaggedAgents,
+    endedAgents,
     taskMetrics,
     messageMetrics,
     settingsMetrics,
@@ -160,14 +245,35 @@ export function TopBar({
                                 onChange={onAgentStatusChange}
                             />
                             {agentMetrics.flagged > 0 && (
-                                <Button variant="secondary" size="sm" onPress={onRetireFlagged}>
-                                    문제 카드 정리 ({agentMetrics.flagged})
-                                </Button>
+                                <ActionConfirmPopover
+                                    triggerLabel={`문제 카드 정리 (${agentMetrics.flagged})`}
+                                    title="문제 카드 정리"
+                                    description="연결 끊김·중복 등 점검이 필요한 에이전트 카드를 대기실에서 내립니다."
+                                    items={flaggedAgents.map((agent) => ({
+                                        id: agent.agent_id,
+                                        title: agent.name,
+                                        detail: (agent.issues ?? []).map((issue) => issue.kind).join(", "),
+                                    }))}
+                                    confirmLabel="정리"
+                                    danger
+                                    onConfirm={onRetireFlagged}
+                                />
                             )}
                             {agentMetrics.ended > 0 && (
-                                <Button variant="secondary" size="sm" onPress={onClearEnded}>
-                                    종료 정리 ({agentMetrics.ended})
-                                </Button>
+                                <ActionConfirmPopover
+                                    triggerLabel={`종료 정리 (${agentMetrics.ended})`}
+                                    title="종료 카드 정리"
+                                    description="종료된 에이전트 카드를 대기실 기록에서 삭제합니다."
+                                    items={endedAgents.map((agent) => ({
+                                        id: agent.agent_id,
+                                        title: agent.name,
+                                        detail: agent.client,
+                                        detailTone: "muted",
+                                    }))}
+                                    confirmLabel="정리"
+                                    danger
+                                    onConfirm={onClearEnded}
+                                />
                             )}
                         </div>
                     </>
@@ -195,8 +301,22 @@ export function TopBar({
                                 value={messageKindFilter}
                                 onChange={onMessageKindChange}
                             />
-                            <Button variant="secondary" size="sm" onPress={onDeleteRead}>읽은 메시지 정리</Button>
-                            <Button variant="secondary" size="sm" onPress={onTidyNotices}>공지 정리 요청</Button>
+                            <ActionConfirmPopover
+                                triggerLabel="읽은 메시지 정리"
+                                title="읽은 메시지 정리"
+                                description="수신자가 모두 읽은 일반 메시지를 기록에서 삭제합니다."
+                                confirmLabel="정리"
+                                danger
+                                onConfirm={onDeleteRead}
+                            />
+                            <ActionConfirmPopover
+                                triggerLabel="공지 정리 요청"
+                                title="공지 정리 요청"
+                                description="오래된 공지를 정리하도록 참여 에이전트들에게 요청을 보냅니다."
+                                confirmLabel="요청"
+                                danger={false}
+                                onConfirm={onTidyNotices}
+                            />
                         </div>
                     </>
                 )}
