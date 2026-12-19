@@ -11,10 +11,13 @@ import type { MessageKind } from "../src/_defs";
 import { issueText, renderAgentDetail, renderRoomStatus } from "../src/modules/cli/status-renderer";
 import { displayWidth } from "../src/modules/cli/prompter";
 import { runMenu } from "../src/modules/cli/menu";
+import { startServerDaemon } from "../src/modules/server/daemon";
+import type { ServerDaemon } from "../src/modules/server/daemon";
 
 let directory: string;
 let database: DatabaseSync;
 let store: RoomStore;
+let daemon: ServerDaemon;
 let reader: string;
 let reporter: string;
 const SESSION = "pending-reader";
@@ -34,6 +37,7 @@ beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-pending-"));
     vi.stubEnv("CONCOS_HOME", directory);
     vi.stubEnv("CODEX_HOME", path.join(directory, "user", ".codex"));
+    daemon = await startServerDaemon({ dataDirectory: directory });
     database = await openDatabase(directory);
     store = new RoomStore(database);
     reader = store.applyHookEvent({ ...event("session-start"), client: "Claude Code" })!.joined!.agent_id;
@@ -43,8 +47,9 @@ beforeEach(async () => {
     database.prepare("UPDATE agent SET watch_seen_at = ? WHERE id = ?").run(ago(0), reader);
     reporter = join("Reporter");
 });
-afterEach(() => {
+afterEach(async () => {
     database.close();
+    await daemon.close();
     vi.useRealTimers();
     vi.unstubAllEnvs();
     fs.rmSync(directory, { recursive: true, force: true });

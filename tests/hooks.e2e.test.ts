@@ -5,6 +5,7 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { parse as parseToml } from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stopServer } from "../src/modules/server/lifecycle";
 
 const CLI = path.resolve("dist/cli.js");
 let directory: string;
@@ -13,7 +14,12 @@ beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-hook-e2e-"));
     environment = { ...process.env, CONCOS_HOME: path.join(directory, "data"), CONCOS_LOG_LEVEL: "error", CODEX_HOME: path.join(directory, "user", ".codex") };
 });
-afterEach(() => { fs.rmSync(directory, { recursive: true, force: true }); });
+afterEach(async () => {
+    if(environment.CONCOS_HOME != null) {
+        await stopServer(environment.CONCOS_HOME);
+    }
+    fs.rmSync(directory, { recursive: true, force: true });
+});
 
 function invoke(kind: string, host: string, payload: unknown) {
     return JSON.parse(execFileSync(process.execPath, [CLI, "hook", kind, "--host", host, "--room", "dev"], {

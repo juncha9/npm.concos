@@ -1,0 +1,183 @@
+import type { MessageKind, TaskStatus } from "../../_defs";
+import type { HookEventKind } from "../hooks/types";
+import type {
+    BoardTask,
+    MessageSearchResult,
+    PendingMessage,
+    RoomOverviewAgent,
+    RoomOverviewMessage,
+    TaskDetail,
+    TaskSummary,
+} from "../store/room-store";
+
+export interface ConcosSettings {
+    webUi: {
+        /** Default false: no TCP port is opened. */
+        enabled: boolean;
+        /** Default 0: ephemeral loopback port. 1024..65535 pins a port. */
+        port: number;
+    };
+}
+
+export const DEFAULT_SETTINGS: ConcosSettings = {
+    webUi: { enabled: false, port: 0 },
+};
+
+export interface ServerInfo {
+    version: string;
+    pid: number;
+    startedAt: string;
+    dataDirectory: string;
+    ipcEndpoint: string;
+    webUi: { enabled: boolean; url: string | null };
+}
+
+export interface ServerPidRecord {
+    pid: number;
+    version: string;
+    startedAt: string;
+    endpoint: string;
+}
+
+export type BoardChangeKind = "agents" | "messages" | "tasks" | "settings";
+
+export interface BoardChangeEvent {
+    seq: number;
+    kind: BoardChangeKind;
+    at: string;
+}
+
+export interface WebBoardBackend {
+    getServerInfo(): ServerInfo;
+    getOverview(messageLimit?: number): {
+        agents: RoomOverviewAgent[];
+        messages: RoomOverviewMessage[];
+        message_count: number;
+        tasks: BoardTask[];
+        activity: { events_per_minute: number[]; active_agent_count: number };
+        unread_for_person: number;
+    };
+    getAgentDetail(agentId: string): {
+        agent: RoomOverviewAgent;
+        pending: PendingMessage[];
+        checkpoints: { id: number; body: string; created_at: string; workspace_path: string | null }[];
+    } | null;
+    getMessageDetail(messageId: number): RoomOverviewMessage | null;
+    searchMessages(input: { query?: string; topic?: string; sender?: string; limit?: number }): MessageSearchResult;
+    getTaskDetail(taskId: number, progressLimit?: number, beforeEntryId?: number | null): TaskDetail;
+    editAgentName(agentId: string, displayName: string): { changed: boolean };
+    editAgentRole(agentId: string, role: string): { updated: true };
+    sendMessage(input: { to: string[] | "all"; text: string; kind?: MessageKind; topics?: string[]; replyTo?: number | null }): { id: number };
+    deleteMessage(messageId: number): { removed: number[] };
+    deleteReadMessages(): { removed: number };
+    askTidyNotices(): { sent: number };
+    retireAgent(agentId: string): { moved_to: string | null };
+    retireFlagged(): { retired: number };
+    deleteEndedAgent(agentId: string): { removed: number; kept: number };
+    clearEndedAgents(): { removed: number; kept: number };
+    updateTaskStatus(taskId: number, status: TaskStatus, waitingOn?: string | null): TaskSummary;
+    deleteTask(taskId: number): { deleted: number; title: string };
+    wakeAll(): Promise<{ queued: number; noted: number; failed: number }> | { queued: number; noted: number; failed: number };
+    subscribe(listener: (event: BoardChangeEvent) => void): () => void;
+}
+
+export type BoardActionName =
+    | "getServerInfo"
+    | "getOverview"
+    | "getAgentDetail"
+    | "getMessageDetail"
+    | "searchMessages"
+    | "getTaskDetail"
+    | "editAgentName"
+    | "editAgentRole"
+    | "sendMessage"
+    | "deleteMessage"
+    | "deleteReadMessages"
+    | "askTidyNotices"
+    | "retireAgent"
+    | "retireFlagged"
+    | "deleteEndedAgent"
+    | "clearEndedAgents"
+    | "updateTaskStatus"
+    | "deleteTask"
+    | "wakeAll"
+    | "livePosters"
+    | "readMessageIds"
+    | "wakeTargets"
+    | "heldEndedAgentIds"
+    | "inspectAgent"
+    | "pendingFor"
+    | "clearEndedAgentsForIds"
+    | "acknowledgeForPerson"
+    | "messageSender"
+    | "cleanUp";
+
+export type IpcRequestType =
+    | "server.ping"
+    | "server.shutdown"
+    | "server.reload_settings"
+    | "mcp.open"
+    | "mcp.request"
+    | "mcp.close"
+    | "hook.event"
+    | "wake.wait"
+    | "board.subscribe"
+    | "board.unsubscribe"
+    | "board.call"
+    | "web.issue_ticket";
+
+export interface IpcRequest {
+    id: string;
+    type: IpcRequestType;
+    payload?: unknown;
+}
+
+export interface IpcResponse {
+    id: string;
+    ok: boolean;
+    result?: unknown;
+    error?: { code: string; message: string };
+}
+
+export interface IpcPush {
+    type: "push";
+    channel: "board" | "mcp";
+    event: unknown;
+}
+
+export type IpcFrame = IpcRequest | IpcResponse | IpcPush;
+
+export interface HookEventPayload {
+    host: string;
+    kind: HookEventKind;
+    raw: unknown;
+    clientPid?: number;
+}
+
+export interface HookEventResponse {
+    output: Record<string, unknown>;
+    continueReason?: string;
+}
+
+export interface WakeWaitPayload {
+    host: string;
+    raw: unknown;
+    clientPid?: number;
+    idleMs?: number;
+    watchMs?: number;
+}
+
+export type WakeWaitResponse =
+    | { action: "wake"; text: string }
+    | { action: "stop" };
+
+export interface WebUiHandle {
+    url: string;
+    issueTicket(): { ticket: string; url: string; expiresAt: string };
+    stop(): Promise<void>;
+}
+
+/** Optional plug-in slot for 1C to attach the opt-in web UI HTTP/WS server inside daemon.ts. */
+export interface WebUiRuntime {
+    start(backend: WebBoardBackend, settings: ConcosSettings): Promise<WebUiHandle>;
+}

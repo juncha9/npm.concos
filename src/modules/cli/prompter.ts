@@ -104,7 +104,14 @@ export interface SelectOptions<T extends string> {
      * TTY only: reloads the question, items and tabs every `intervalMs` while the list is open.
      * The cursor stays on the same value, and the list redraws only when its lines change.
      */
-    refresh?: { intervalMs: number; load: () => { question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] } };
+    /** Reloads the list on push events (`subscribe`) and/or a slow timer (`intervalMs`). TTY only. */
+    refresh?: {
+        intervalMs?: number;
+        subscribe?: (onUpdate: () => void) => () => void;
+        load: () =>
+            | { question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] }
+            | Promise<{ question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] }>;
+    };
     /** Styled lines under the question, such as status bars; their plain text off a TTY. */
     banner?: LinePart[][];
     /**
@@ -120,7 +127,7 @@ export interface SelectOptions<T extends string> {
      */
     tabs?: SelectTabs<T>;
     /** Repaints cached visual state between refreshes; it must not reload data. TTY only. */
-    animation?: { intervalMs: number; frame: () => { question?: string; tabs?: SelectTabs<T>; preface?: string[] } };
+    animation?: { intervalMs: number; isActive?: () => boolean; frame: () => { question?: string; tabs?: SelectTabs<T>; preface?: string[] } };
     /** TTY actions on the selected value; an undefined result leaves the list open. */
     shortcuts?: { keys: string[]; hint: string; value: (selected: T) => T | undefined }[];
 }
@@ -1572,32 +1579,31 @@ export class Prompter {
             else placeCursor();
         };
 
-        /** Keeps the cursor on the value it was on; a row that disappeared moves it to the nearest row. */
-        const reload = (): void => {
-            const activeValue = (items[active] as SelectChoice<T>).value;
-            const activePosition = selectableIndexes.indexOf(active);
-            const refreshOffset = scrollTop - (bounds.get(active)?.start ?? scrollTop);
-            try {
-                const next = refresh!.load();
-                question = next.question;
-                if(next.banner != null) {
-                    banner = next.banner;
-                }
-                items = next.items;
-                if(next.tabs != null) {
-                    tabs = next.tabs;
-                }
-                if(next.preface != null) {
-                    preface = next.preface;
-                }
-                refreshError = null;
+        let finished = false;
+        let reloadInFlight = false;
+        let reloadQueued = false;
+
+        const applyLoaded = (
+            next: { question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] },
+            activeValue: T,
+            activePosition: number,
+            refreshOffset: number,
+        ): void => {
+            if(finished == true) {
+                return;
             }
-            catch(error) {
-                refreshError = String(error);
-                if(error instanceof Error) {
-                    refreshError = error.message;
-                }
+            question = next.question;
+            if(next.banner != null) {
+                banner = next.banner;
             }
+            items = next.items;
+            if(next.tabs != null) {
+                tabs = next.tabs;
+            }
+            if(next.preface != null) {
+                preface = next.preface;
+            }
+            refreshError = null;
             layout();
             const sameValue = items.findIndex((item) => "value" in item && item.value === activeValue);
             if(sameValue >= 0) {
@@ -1611,6 +1617,50 @@ export class Prompter {
             redraw(animation != null);
         };
 
+        /** Keeps the cursor on the value it was on; a row that disappeared moves it to the nearest row. */
+        const reload = (): void => {
+            if(finished == true || refresh == null) {
+                return;
+            }
+            if(reloadInFlight == true) {
+                reloadQueued = true;
+                return;
+            }
+            const activeValue = (items[active] as SelectChoice<T>).value;
+            const activePosition = selectableIndexes.indexOf(active);
+            const refreshOffset = scrollTop - (bounds.get(active)?.start ?? scrollTop);
+
+            const handleError = (error: unknown): void => {
+                if(finished == true) {
+                    return;
+                }
+                refreshError = error instanceof Error ? error.message : String(error);
+                layout();
+                redraw(animation != null);
+            };
+
+            try {
+                const loaded = refresh.load();
+                if(loaded != null && typeof (loaded as Promise<unknown>).then == "function") {
+                    reloadInFlight = true;
+                    void (loaded as Promise<{ question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] }>)
+                        .then((next) => applyLoaded(next, activeValue, activePosition, refreshOffset), handleError)
+                        .finally(() => {
+                            reloadInFlight = false;
+                            if(reloadQueued == true && finished == false) {
+                                reloadQueued = false;
+                                reload();
+                            }
+                        });
+                    return;
+                }
+                applyLoaded(loaded as { question: string; banner?: LinePart[][]; items: SelectItem<T>[]; tabs?: SelectTabs<T>; preface?: string[] }, activeValue, activePosition, refreshOffset);
+            }
+            catch(error) {
+                handleError(error);
+            }
+        };
+
         const move = (step: number): void => {
             const position = selectableIndexes.indexOf(active);
             const next = (position + step + selectableIndexes.length) % selectableIndexes.length;
@@ -1621,6 +1671,7 @@ export class Prompter {
         return new Promise<T>((resolve, reject) => {
             let timer: NodeJS.Timeout | null = null;
             let animationTimer: NodeJS.Timeout | null = null;
+            let unsubscribeRefresh: (() => void) | null = null;
             const onResize = (): void => {
                 trace({ event: "resize", rows: this.rows(), columns: this.columns() });
                 followSelection = true;
@@ -1628,17 +1679,32 @@ export class Prompter {
             };
             this.output.on("resize", onResize);
             if(refresh != null) {
-                timer = setInterval(reload, refresh.intervalMs);
-                this.timers.add(timer);
-                timer.unref();
+                if(refresh.subscribe != null) {
+                    unsubscribeRefresh = refresh.subscribe(() => reload());
+                }
+                if(refresh.intervalMs != null && refresh.intervalMs > 0) {
+                    timer = setInterval(reload, refresh.intervalMs);
+                    this.timers.add(timer);
+                    timer.unref();
+                }
             }
             if(animation != null && this.motionEnabled) {
-                animationTimer = setInterval(() => redraw(true), Math.max(40, animation.intervalMs));
+                animationTimer = setInterval(() => {
+                    if(animation.isActive != null && animation.isActive() == false) {
+                        return;
+                    }
+                    redraw(true);
+                }, Math.max(40, animation.intervalMs));
                 this.timers.add(animationTimer);
                 animationTimer.unref();
             }
 
             const finish = (): void => {
+                finished = true;
+                if(unsubscribeRefresh != null) {
+                    unsubscribeRefresh();
+                    unsubscribeRefresh = null;
+                }
                 if(timer != null) {
                     clearInterval(timer);
                     this.timers.delete(timer);

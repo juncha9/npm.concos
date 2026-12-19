@@ -25,6 +25,32 @@ export class RoomActivity {
 
     tick(now: number): void { this.now = now; }
 
+    /** True only while a pulse/notice is active or a live agent is actively working. */
+    isAnimating(now: number = Date.now()): boolean {
+        if(this.enabled == false || this.motion == false) {
+            return false;
+        }
+        if(this.notice != null && now - this.notice.at < PULSE_MS) {
+            return true;
+        }
+        for(const pulse of this.pulses.values()) {
+            if(now - pulse.at < PULSE_MS) {
+                return true;
+            }
+        }
+        for(const at of this.folderPulses.values()) {
+            if(now - at < PULSE_MS) {
+                return true;
+            }
+        }
+        for(const agent of this.agents.values()) {
+            if(agent.left == false && agent.ended == false && agent.human == false && agent.status == "working" && agent.blocker == "") {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private mark(key: string, kind: Change, tab: ActivityTab, activeTab: string, visible = true): void {
         this.pulses.set(key, { kind, at: this.now });
         this.changedAt[tab] = this.now;

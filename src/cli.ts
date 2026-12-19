@@ -22,6 +22,8 @@ Usage
   concos setup --host <client> --remove [--apply]
                                             Unregister: remove the concos MCP entry and hooks only
   concos mcp                                Run the MCP bridge over stdio
+  concos server start|stop|status|restart|run
+                                            Manage the single concos background server
   concos status [--json]                     Show participants and recent messages
   concos say <to[,to...]|all> <text> [--kind note|question|notice] [--topic <key>]... [--as <name>]
   concos tool [<name> [--<field> <value>]...]
@@ -58,9 +60,68 @@ async function main(): Promise<void> {
 
     if(command == "mcp") {
         const { runBridge } = await import("./modules/mcp/bridge");
-        const { values } = parseArgs({ args: rest, options: { room: { type: "string" } } });
+        parseArgs({ args: rest, options: { room: { type: "string" } } });
         await runBridge();
         return;
+    }
+
+    if(command == "server") {
+        const [action, ...serverRest] = rest;
+        const { values } = parseArgs({ args: serverRest, options: { json: { type: "boolean" } } });
+        if(action == "run") {
+            const { runServerForeground } = await import("./modules/server/daemon");
+            await runServerForeground();
+            return;
+        }
+        const { ensureServerRunning, getServerStatus, restartServer, stopServer } = await import("./modules/server/lifecycle");
+        if(action == "start") {
+            const info = await ensureServerRunning();
+            if(values.json == true) {
+                writeOutput(JSON.stringify(info, null, 2));
+                return;
+            }
+            writeOutput(`concos server ${info.version} running (pid ${info.pid}) on ${info.ipcEndpoint}`);
+            return;
+        }
+        if(action == "stop") {
+            const result = await stopServer();
+            if(values.json == true) {
+                writeOutput(JSON.stringify(result, null, 2));
+                return;
+            }
+            if(result.stopped == true) {
+                writeOutput(`concos server stopped (pid ${result.pid ?? "unknown"})`);
+                return;
+            }
+            writeOutput("concos server is not running.");
+            return;
+        }
+        if(action == "restart") {
+            const info = await restartServer();
+            if(values.json == true) {
+                writeOutput(JSON.stringify(info, null, 2));
+                return;
+            }
+            writeOutput(`concos server ${info.version} restarted (pid ${info.pid}) on ${info.ipcEndpoint}`);
+            return;
+        }
+        if(action == "status" || action == null) {
+            const status = await getServerStatus();
+            if(values.json == true) {
+                writeOutput(JSON.stringify(status, null, 2));
+                return;
+            }
+            if(status.running == true && status.info != null) {
+                const web = status.info.webUi.enabled == true && status.info.webUi.url != null
+                    ? ` · web UI ${status.info.webUi.url}`
+                    : " · web UI disabled";
+                writeOutput(`concos server ${status.info.version} running (pid ${status.info.pid}) on ${status.info.ipcEndpoint}${web}`);
+                return;
+            }
+            writeOutput("concos server is not running.");
+            return;
+        }
+        throw new RoomError("server: expected start, stop, status, restart or run");
     }
 
     if(command == "setup") {

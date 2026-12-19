@@ -10,16 +10,30 @@ import { applySetup, inspectHooks, inspectSetup, inspectWake, planHooks, planReg
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
 import { codex } from "../src/modules/hooks/adapters/codex";
+import { startServerDaemon } from "../src/modules/server/daemon";
+import type { ServerDaemon } from "../src/modules/server/daemon";
 import { TerminalScreen } from "./terminal-screen";
 
 let directory: string;
+let daemon: ServerDaemon | null = null;
 const cli = path.resolve("dist/cli.js");
+
+async function ensureTestDaemon(): Promise<void> {
+    if(daemon == null) {
+        daemon = await startServerDaemon({ dataDirectory: path.join(directory, "data") });
+    }
+}
+
 beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-menu-"));
     vi.stubEnv("CONCOS_HOME", path.join(directory, "data"));
     vi.stubEnv("CODEX_HOME", path.join(directory, "user", ".codex"));
 });
-afterEach(() => {
+afterEach(async () => {
+    if(daemon != null) {
+        await daemon.close();
+        daemon = null;
+    }
     vi.unstubAllEnvs();
     fs.rmSync(directory, { recursive: true, force: true });
 });
@@ -203,6 +217,9 @@ describe("registration menu", () => {
 });
 
 describe("room menu", () => {
+    beforeEach(async () => {
+        await ensureTestDaemon();
+    });
     it("lists agents one per line, opens an agent's card and returns to the menu", async () => {
         const agent = await seedRoom();
         const database = await openDatabase(path.join(directory, "data"));
@@ -455,7 +472,7 @@ describe("room menu", () => {
         const visible = () => screen.visible().join("\n");
         const key = async (value: string) => {
             input.write(value);
-            await new Promise<void>((resolve) => setImmediate(resolve));
+            await new Promise<void>((resolve) => setTimeout(resolve, 25));
         };
         try {
             await vi.waitFor(() => expect(visible()).toContain("Enter concos"));
@@ -650,6 +667,9 @@ describe("room menu", () => {
 });
 
 describe("ended sessions on the board", () => {
+    beforeEach(async () => {
+        await ensureTestDaemon();
+    });
     async function seedWithEnded() {
         const database = await openDatabase(path.join(directory, "data"));
         const store = new RoomStore(database);
@@ -769,6 +789,9 @@ describe("ended sessions on the board", () => {
 });
 
 describe("message groups on the board", () => {
+    beforeEach(async () => {
+        await ensureTestDaemon();
+    });
     /** Sends `[sender name, topics, text]` in order, all to one reader; the text defaults to `message <index>`. */
     async function seedMessages(sent: [string, string[], string?][]) {
         const database = await openDatabase(path.join(directory, "data"));

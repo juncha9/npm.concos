@@ -1,17 +1,19 @@
-import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { NODE_FLAGS, SHARED_ROOM } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
-import { openDatabase } from "../store/database";
+import type { HookEventResponse, WakeWaitResponse } from "../server/contracts";
+import { IpcClient } from "../server/ipc-client";
+import { resolveIpcEndpoint } from "../server/ipc-protocol";
+import { ensureServerRunning, requestOnce } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
-import { RoomStore } from "../store/room-store";
+import type { RoomStore } from "../store/room-store";
 import { clientPidFromEnvironment, getHostAdapter } from "./adapters";
 import { describeContinue, describeNotices, describeTasks } from "./notices";
 import { HOOK_EVENTS } from "./types";
 import type { HookEvent, HookEventKind, HookResult, HostAdapter } from "./types";
-import { WAKE_TIMINGS, watchForWake } from "./watch";
-import type { WakeLiveness } from "./watch";
+
+const HOOK_IPC_TIMEOUT_MS = 2000;
 
 export function processHook(store: RoomStore, event: HookEvent, room = SHARED_ROOM): HookResult | undefined {
     const outcome = store.applyHookEvent(event, room);
@@ -76,65 +78,6 @@ async function readPayload(): Promise<unknown> {
     });
 }
 
-/** Set on a watch that goes on in a node of its own: the hook event it watches, as JSON. */
-const WATCH_EVENT_VARIABLE = "CONCOS_WATCH_EVENT";
-/** How long a hook waits for the PowerShell that starts its watch on Windows; it takes about half a second. */
-const WATCH_LAUNCH_TIMEOUT_MS = 5000;
-
-/**
- * Starts the watch for `event` in a node of its own. Waking from outside needs nothing back from
- * the hook, so the shell Codex runs hooks in (PowerShell, about 64 MB) does not stay for the
- * watch's day. The watch still ends when the session does, through its end hook. Resolves once
- * the watch is on its way: at once, or on Windows when the PowerShell starting it has ended.
- */
-function startDetachedWatch(adapter: HostAdapter, event: HookEvent): Promise<void> {
-    const args = [...NODE_FLAGS, process.argv[1], "hook", "watch", "--host", adapter.id];
-    // database logging stays off the watch's stderr unless the user set a level
-    const env = { ...process.env, CONCOS_LOG_LEVEL: process.env.CONCOS_LOG_LEVEL ?? "none", [WATCH_EVENT_VARIABLE]: JSON.stringify(event) };
-    if(process.platform != "win32") {
-        const watch = spawn(process.execPath, args, { detached: true, stdio: "ignore", env: env });
-        // a watch that cannot start is left for the next turn end; the hook still ends quietly
-        watch.on("error", (error) => $logger.error(error, "idle-wake watch did not start"));
-        watch.unref();
-        return Promise.resolve();
-    }
-    // On Windows a child started from a hook that a shell ran holds the hook's output pipe open, and
-    // a host that waits for that pipe (Codex, for its session-start hook) waited out the whole watch:
-    // "hook timed out after 10s", and the session lost its join context (2026-10-28 report; node
-    // spawn and cmd start both held it). Start-Process starts the watch without handing it any
-    // handle. PowerShell needs a console for that and ends with the hook's, so the hook waits for
-    // it, about half a second.
-    const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
-    const argumentList = args.map((arg) => quote(/\s/.test(arg) ? `"${arg}"` : arg)).join(",");
-    const script = `Start-Process -FilePath ${quote(process.execPath)} -ArgumentList ${argumentList} -WindowStyle Hidden`;
-    const launcher = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
-        stdio: "ignore", windowsHide: true, env: env,
-    });
-    return new Promise((resolve) => {
-        const timer = setTimeout(resolve, WATCH_LAUNCH_TIMEOUT_MS);
-        launcher.on("exit", () => {
-            clearTimeout(timer);
-            resolve();
-        });
-        launcher.on("error", (error) => {
-            $logger.error(error, "idle-wake watch did not start");
-            clearTimeout(timer);
-            resolve();
-        });
-    });
-}
-
-/** Whether the user's settings have this host's idle wake on; read when a session starts, never on later hooks. */
-async function wakeRegistered(adapter: HostAdapter): Promise<boolean> {
-    try {
-        const { inspectWake } = await import("../cli/setup");
-        return inspectWake({ host: adapter.id });
-    }
-    catch {
-        return false;
-    }
-}
-
 /**
  * The client process this hook runs under, when it is cheap to know: the id the client names in
  * its environment, or the parent of a hook started in exec form, with no shell between them.
@@ -152,55 +95,49 @@ export function hookClientPid(adapter: HostAdapter): number | undefined {
 }
 
 /**
- * The idle-wake hook. A host that wakes a session from outside (Codex) gets the line from
- * `deliverWake`. Otherwise exit code 2 wakes the Claude Code session with stderr as its message,
- * so stderr carries that one line and nothing else. Every other ending is a quiet exit 0.
+ * The idle-wake hook over IPC:
+ * - Claude Code: waits on `wake.wait` over IPC; exits 2 with stderr on wake, or 0 with `{}` on stop.
+ * - Codex: registers an in-server direct watch via `wake.wait` and exits 0 immediately (no detached PowerShell/Node).
  */
-async function runWatch(adapter: HostAdapter, event: HookEvent | null): Promise<void> {
-    // child loggers read the level when created, so database logging stays off stderr from here
+async function runWatch(adapter: HostAdapter, rawPayload: unknown): Promise<void> {
     process.env.CONCOS_LOG_LEVEL ??= "none";
-    if(event != null && adapter.wake != null && adapter.deliverWake != null && process.env[WATCH_EVENT_VARIABLE] == null) {
-        await startDetachedWatch(adapter, event);
+    if(adapter.wake == null) {
         process.stdout.write("{}\n");
         return;
     }
-    let reason: string | null = null;
-    if(event != null && adapter.wake != null) {
-        const database = await openDatabase(resolveDataDirectory(), { busyTimeoutMs: 100 });
-        try {
-            let liveness: WakeLiveness = { keepOnline: true };
-            if(adapter.deliverWake == null) {
-                // Claude Code starts a watch registered in exec form (node with concos's flags) itself, so
-                // its parent is the client. Through the `concos` command the parent is a shell, which
-                // outlives a killed client (checked on 2.1.310): such a watch only wakes.
-                if(process.execArgv.includes(NODE_FLAGS[0])) {
-                    liveness = { keepOnline: true, parentPid: process.ppid };
-                }
-                else {
-                    liveness = { keepOnline: false };
-                }
-            }
-            const deliverWake = adapter.deliverWake;
-            // Claude Code runs the watch from a session's start beside the hook that makes its card; a
-            // watch woken from outside (Codex) starts after its hook, so it looks once
-            const timings = deliverWake == null ? { ...WAKE_TIMINGS, startTries: 5 } : WAKE_TIMINGS;
-            reason = await watchForWake(new RoomStore(database), event, timings, liveness, {
-                carries: adapter.wakeCarries,
-                deliver: deliverWake == null ? undefined : (text) => deliverWake(event.sessionId, text),
-            });
+    const event = adapter.normalize("watch", rawPayload);
+    if(event == null) {
+        process.stdout.write("{}\n");
+        return;
+    }
+
+    const dataDirectory = resolveDataDirectory();
+    await ensureServerRunning({ dataDirectory: dataDirectory });
+    const client = new IpcClient(resolveIpcEndpoint(dataDirectory));
+    try {
+        await client.connect(3000);
+        let clientPid: number | undefined = undefined;
+        if(adapter.deliverWake == null && process.execArgv.includes(NODE_FLAGS[0]) == true) {
+            clientPid = process.ppid;
         }
-        finally { database.close(); }
-        if(reason != null && adapter.deliverWake != null) {
-            process.stdout.write("{}\n");
+        const response = await client.call<WakeWaitResponse>("wake.wait", {
+            host: adapter.id,
+            raw: rawPayload,
+            clientPid: clientPid,
+        });
+        if(response.action == "wake" && adapter.deliverWake == null) {
+            process.exitCode = 2;
+            process.stderr.write(`${response.text}\n`);
             return;
         }
     }
-    if(reason == null) {
-        process.stdout.write("{}\n");
-        return;
+    catch {
+        // server unavailable or closed during wait: exit quietly
     }
-    process.exitCode = 2;
-    process.stderr.write(`${reason}\n`);
+    finally {
+        client.close();
+    }
+    process.stdout.write("{}\n");
 }
 
 /** Every failure emits neutral JSON and exits successfully, including argument and input errors. */
@@ -214,61 +151,30 @@ export async function runHook(args: string[]): Promise<void> {
             options: { host: { type: "string" }, room: { type: "string" }, "room-base64": { type: "string" } },
         });
         adapter = getHostAdapter(values.host);
-        if(positionals.length != 1 || !(HOOK_EVENTS as readonly string[]).includes(positionals[0])) throw new RoomError("invalid hook event");
+        if(positionals.length != 1 || !(HOOK_EVENTS as readonly string[]).includes(positionals[0])) {
+            throw new RoomError("invalid hook event");
+        }
         kind = positionals[0] as HookEventKind;
-        // a watch started by `runWatch` has no stdin; its event comes along in the environment
-        const watchEvent = process.env[WATCH_EVENT_VARIABLE];
-        // Accept old registered commands, but never use their former room selectors.
-        const event = kind == "watch" && watchEvent != null ? JSON.parse(watchEvent) as HookEvent : adapter.normalize(kind, await readPayload());
+        const rawPayload = await readPayload();
         if(kind == "watch") {
-            await runWatch(adapter, event);
+            await runWatch(adapter, rawPayload);
             return;
         }
+        const event = adapter.normalize(kind, rawPayload);
         if(event != null) {
-            const hookEvent: HookEvent = { ...event, client: adapter.label };
-            // where a prompt starts a watch too, that watch replaces the one before: ending watches here
-            // could end the new one, which the client runs beside this hook
-            const promptEvent = adapter.registrations.find((item) => item.kind == "prompt")?.event;
-            if(kind == "prompt" && adapter.wake?.some((item) => item.event == promptEvent) == true) {
-                hookEvent.keepsWatch = true;
-            }
-            if(kind == "session-start" && adapter.cardAtFirstPrompt == true) {
-                hookEvent.defersCard = true;
-            }
-            const clientPid = hookClientPid(adapter);
-            if(clientPid != null) {
-                hookEvent.clientPid = clientPid;
-            }
-            // the board shows how much each call of the session rereads (2026-10-29 user decision)
-            if(kind == "turn-end" && adapter.contextSize != null) {
-                const size = adapter.contextSize(hookEvent);
-                if(size != null) {
-                    hookEvent.context = size;
-                }
-            }
-            const database = await openDatabase(resolveDataDirectory(), { busyTimeoutMs: 100 });
-            try {
-                const store = new RoomStore(database);
-                const result = processHook(store, hookEvent);
-                if(result?.continueReason != null && adapter.continueTurn != null) {
-                    output = adapter.continueTurn(result.continueReason);
-                    if(result.delivered != null) {
-                        store.markDelivered(result.delivered.agentId, result.delivered.messageIds);
-                    }
-                }
-                else {
-                    output = adapter.output(kind, result?.context);
-                }
-            }
-            finally { database.close(); }
-            // A session given no work never calls concos and went offline at once (2026-10-28
-            // report). A host woken from outside watches from its start, as after each turn,
-            // when its idle wake is on: the card stays online and a message can start its first turn.
-            if(kind == "session-start" && adapter.wake != null && adapter.deliverWake != null && await wakeRegistered(adapter) == true) {
-                await startDetachedWatch(adapter, event);
-            }
+            const dataDirectory = resolveDataDirectory();
+            await ensureServerRunning({ dataDirectory: dataDirectory, timeoutMs: HOOK_IPC_TIMEOUT_MS });
+            const response = await requestOnce<HookEventResponse>("hook.event", {
+                host: adapter.id,
+                kind: kind,
+                raw: rawPayload,
+                clientPid: hookClientPid(adapter),
+            }, { dataDirectory: dataDirectory, timeoutMs: HOOK_IPC_TIMEOUT_MS });
+            output = response.output;
         }
-        else output = adapter.output(kind);
+        else {
+            output = adapter.output(kind);
+        }
     }
     catch(ex) {
         $logger.error(ex, "hook skipped; host may continue");

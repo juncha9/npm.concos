@@ -1,0 +1,363 @@
+import { HEARTBEAT_INTERVAL_MS } from "../../_defs";
+import { $logger } from "../../_libs/logger";
+import { resolveDataDirectory } from "../../_libs/paths";
+import { CONCOS_VERSION } from "../../_libs/version";
+import { getHostAdapter, HOST_ADAPTERS } from "../hooks/adapters";
+import { processHook } from "../hooks/handler";
+import type { HookEvent, HostAdapter } from "../hooks/types";
+import { openDatabase } from "../store/database";
+import { RoomStore } from "../store/room-store";
+import { BoardService } from "./board-service";
+import type {
+    BoardActionName,
+    ConcosSettings,
+    HookEventPayload,
+    HookEventResponse,
+    IpcRequest,
+    ServerInfo,
+    WakeWaitPayload,
+    WebUiHandle,
+    WebUiRuntime,
+} from "./contracts";
+import { EventBus } from "./event-bus";
+import { IpcServer } from "./ipc-server";
+import type { IpcConnectionContext } from "./ipc-server";
+import { removeServerPid, writeServerPid } from "./lifecycle";
+import { McpRouter } from "./mcp-router";
+import type { McpOpenInput, McpRequestInput } from "./mcp-router";
+import { resolveIpcEndpoint } from "./ipc-protocol";
+import { loadSettings } from "./settings";
+import { WakeHub } from "./wake-hub";
+
+const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
+
+async function wakeRegistered(adapter: HostAdapter): Promise<boolean> {
+    try {
+        const { inspectWake } = await import("../cli/setup");
+        return inspectWake({ host: adapter.id });
+    }
+    catch {
+        return false;
+    }
+}
+
+function makeCodedError(code: string, message: string): Error & { code: string } {
+    const error = new Error(message) as Error & { code: string };
+    error.code = code;
+    return error;
+}
+
+export interface ServerDaemonOptions {
+    dataDirectory?: string;
+    webUiRuntime?: WebUiRuntime;
+    wakeIdleMs?: number;
+    wakeWatchMs?: number;
+    wakeKeepAliveMs?: number;
+    heartbeatMs?: number;
+    onShutdown?: () => void;
+}
+
+export interface ServerDaemon {
+    readonly endpoint: string;
+    readonly dataDirectory: string;
+    readonly eventBus: EventBus;
+    readonly wakeHub: WakeHub;
+    readonly mcpRouter: McpRouter;
+    readonly boardService: BoardService;
+    getServerInfo(): ServerInfo;
+    reloadSettings(): Promise<ServerInfo>;
+    close(): Promise<void>;
+}
+
+/**
+ * Starts the single concos server in the current process:
+ * - Owns the single SQLite connection (`RoomStore`)
+ * - Listens on Named Pipe (Windows) or Unix Domain Socket (POSIX); zero TCP ports by default
+ * - Hosts `McpRouter`, `WakeHub`, `BoardService`, and an optional `WebUiRuntime` slot
+ */
+export async function startServerDaemon(options: ServerDaemonOptions = {}): Promise<ServerDaemon> {
+    const dataDirectory = options.dataDirectory ?? resolveDataDirectory();
+    const endpoint = resolveIpcEndpoint(dataDirectory);
+    const startedAt = new Date().toISOString();
+    const logger = $logger.child({ context: "server", pid: process.pid, data_directory: dataDirectory });
+
+    const database = await openDatabase(dataDirectory);
+    const store = new RoomStore(database);
+    store.outsideWakeHosts = DIRECT_WAKE_HOSTS.map((adapter) => adapter.id);
+
+    let settings: ConcosSettings = loadSettings(dataDirectory);
+    let webUiHandle: WebUiHandle | null = null;
+    let closed = false;
+
+    const getServerInfo = (): ServerInfo => ({
+        version: CONCOS_VERSION,
+        pid: process.pid,
+        startedAt: startedAt,
+        dataDirectory: dataDirectory,
+        ipcEndpoint: endpoint,
+        webUi: {
+            enabled: settings.webUi.enabled && webUiHandle != null,
+            url: webUiHandle?.url ?? null,
+        },
+    });
+
+    const eventBus = new EventBus();
+    const wakeHub = new WakeHub(store, eventBus, {
+        idleMs: options.wakeIdleMs,
+        watchMs: options.wakeWatchMs,
+        keepAliveMs: options.wakeKeepAliveMs,
+    });
+    const mcpRouter = new McpRouter(store, eventBus);
+    const boardService = new BoardService(store, eventBus, getServerInfo);
+
+    const applyWebUiSettings = async (next: ConcosSettings): Promise<void> => {
+        const runtime = options.webUiRuntime;
+        const shouldRun = next.webUi.enabled == true && runtime != null;
+        if(shouldRun == false) {
+            if(webUiHandle != null) {
+                const old = webUiHandle;
+                webUiHandle = null;
+                await old.stop();
+            }
+            return;
+        }
+        const portChanged = settings.webUi.port != next.webUi.port;
+        if(webUiHandle != null && portChanged == false) {
+            return;
+        }
+        if(webUiHandle != null) {
+            const old = webUiHandle;
+            webUiHandle = null;
+            await old.stop();
+        }
+        webUiHandle = await runtime.start(boardService, next);
+    };
+
+    const handleHookEvent = async (payload: HookEventPayload): Promise<HookEventResponse> => {
+        const adapter = getHostAdapter(payload.host);
+        const kind = payload.kind;
+        const normalized = adapter.normalize(kind, payload.raw);
+        if(normalized == null) {
+            return { output: adapter.output(kind) };
+        }
+
+        const hookEvent: HookEvent = { ...normalized, client: adapter.label };
+        const promptEvent = adapter.registrations.find((item) => item.kind == "prompt")?.event;
+        if(kind == "prompt" && adapter.wake?.some((item) => item.event == promptEvent) == true) {
+            hookEvent.keepsWatch = true;
+        }
+        if(kind == "session-start" && adapter.cardAtFirstPrompt == true) {
+            hookEvent.defersCard = true;
+        }
+        if(payload.clientPid != null) {
+            hookEvent.clientPid = payload.clientPid;
+        }
+        if(kind == "turn-end" && adapter.contextSize != null) {
+            const size = adapter.contextSize(hookEvent);
+            if(size != null) {
+                hookEvent.context = size;
+            }
+        }
+
+        const result = processHook(store, hookEvent);
+        let output: Record<string, unknown>;
+        if(result?.continueReason != null && adapter.continueTurn != null) {
+            output = adapter.continueTurn(result.continueReason);
+            if(result.delivered != null) {
+                store.markDelivered(result.delivered.agentId, result.delivered.messageIds);
+            }
+        }
+        else {
+            output = adapter.output(kind, result?.context);
+        }
+
+        eventBus.emit("agents");
+        if(result?.delivered != null) {
+            eventBus.emit("messages");
+        }
+
+        // Direct-wake hosts (Codex) are watched inside the server without spawning any child process
+        if(adapter.wake != null && adapter.deliverWake != null) {
+            if(kind == "turn-end") {
+                wakeHub.scheduleDirectWake(adapter, normalized);
+            }
+            else if(kind == "session-start" && await wakeRegistered(adapter) == true) {
+                wakeHub.scheduleDirectWake(adapter, normalized);
+            }
+        }
+
+        return { output: output, continueReason: result?.continueReason };
+    };
+
+    let closeDaemon: () => Promise<void> = async () => undefined;
+
+    const handleRequest = async (request: IpcRequest, context: IpcConnectionContext): Promise<unknown> => {
+        switch(request.type) {
+            case "server.ping":
+                return getServerInfo();
+            case "server.shutdown": {
+                setImmediate(() => {
+                    void closeDaemon();
+                });
+                return { stopping: true };
+            }
+            case "server.reload_settings":
+                return reloadSettings();
+            case "mcp.open": {
+                const input = (request.payload ?? {}) as McpOpenInput;
+                const opened = mcpRouter.openSession(input);
+                context.onClose(() => {
+                    mcpRouter.closeSession(opened.sessionId);
+                });
+                return opened;
+            }
+            case "mcp.request": {
+                const input = request.payload as McpRequestInput;
+                return mcpRouter.handleRequest(input);
+            }
+            case "mcp.close": {
+                const payload = request.payload as { sessionId?: string } | undefined;
+                if(payload?.sessionId != null) {
+                    mcpRouter.closeSession(payload.sessionId);
+                }
+                return { closed: true };
+            }
+            case "hook.event":
+                return handleHookEvent(request.payload as HookEventPayload);
+            case "wake.wait":
+                return wakeHub.waitForWake(request.payload as WakeWaitPayload, context.abortSignal);
+            case "board.subscribe": {
+                context.boardSubscribed = true;
+                return { subscribed: true, seq: eventBus.currentSeq };
+            }
+            case "board.unsubscribe": {
+                context.boardSubscribed = false;
+                return { subscribed: false };
+            }
+            case "board.call": {
+                const payload = (request.payload ?? {}) as { action: BoardActionName; params?: Record<string, unknown> };
+                return boardService.handleCall(payload.action, payload.params ?? {});
+            }
+            case "web.issue_ticket": {
+                if(webUiHandle == null) {
+                    throw makeCodedError("WEB_UI_DISABLED", "Web UI is disabled in concos settings");
+                }
+                return webUiHandle.issueTicket();
+            }
+            default:
+                throw makeCodedError("UNKNOWN_REQUEST", `Unknown IPC request type: ${String(request.type)}`);
+        }
+    };
+
+    const ipcServer = new IpcServer(endpoint, handleRequest);
+    const unsubscribeBroadcast = eventBus.subscribe((event) => {
+        ipcServer.broadcastBoardEvent(event);
+    });
+
+    const reloadSettings = async (): Promise<ServerInfo> => {
+        const next = loadSettings(dataDirectory);
+        await applyWebUiSettings(next);
+        settings = next;
+        eventBus.emit("settings");
+        return getServerInfo();
+    };
+
+    try {
+        await ipcServer.listen();
+        await applyWebUiSettings(settings);
+    }
+    catch(ex) {
+        unsubscribeBroadcast();
+        wakeHub.close();
+        await ipcServer.close().catch(() => undefined);
+        database.close();
+        throw ex;
+    }
+
+    writeServerPid(dataDirectory, {
+        pid: process.pid,
+        version: CONCOS_VERSION,
+        startedAt: startedAt,
+        endpoint: endpoint,
+    });
+
+    const heartbeatTimer = setInterval(() => {
+        mcpRouter.heartbeatAll();
+        wakeHub.sweepFallbackWakes();
+    }, options.heartbeatMs ?? HEARTBEAT_INTERVAL_MS);
+    heartbeatTimer.unref();
+
+    closeDaemon = async (): Promise<void> => {
+        if(closed == true) {
+            return;
+        }
+        closed = true;
+        clearInterval(heartbeatTimer);
+        unsubscribeBroadcast();
+        wakeHub.close();
+        if(webUiHandle != null) {
+            const handle = webUiHandle;
+            webUiHandle = null;
+            await handle.stop().catch((ex) => {
+                logger.error(ex, "stopping web UI failed");
+            });
+        }
+        await ipcServer.close().catch((ex) => {
+            logger.error(ex, "closing IPC server failed");
+        });
+        removeServerPid(dataDirectory, process.pid);
+        try {
+            database.close();
+        }
+        catch(ex) {
+            logger.error(ex, "closing database failed");
+        }
+        options.onShutdown?.();
+    };
+
+    logger.info(`concos server ${CONCOS_VERSION} listening on ${endpoint}`);
+
+    return {
+        endpoint: endpoint,
+        dataDirectory: dataDirectory,
+        eventBus: eventBus,
+        wakeHub: wakeHub,
+        mcpRouter: mcpRouter,
+        boardService: boardService,
+        getServerInfo: getServerInfo,
+        reloadSettings: reloadSettings,
+        close: closeDaemon,
+    };
+}
+
+/**
+ * Runs the concos server in the foreground until `server.shutdown`, SIGINT, or SIGTERM.
+ */
+export async function runServerForeground(options: ServerDaemonOptions = {}): Promise<void> {
+    let resolveExit: (() => void) | null = null;
+    const exited = new Promise<void>((resolve) => {
+        resolveExit = resolve;
+    });
+
+    const daemon = await startServerDaemon({
+        ...options,
+        onShutdown: () => {
+            options.onShutdown?.();
+            resolveExit?.();
+        },
+    });
+
+    const shutdown = (): void => {
+        void daemon.close();
+    };
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+
+    try {
+        await exited;
+    }
+    finally {
+        process.off("SIGINT", shutdown);
+        process.off("SIGTERM", shutdown);
+    }
+}

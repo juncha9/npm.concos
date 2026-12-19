@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stopServer } from "../src/modules/server/lifecycle";
 
 // runs the built bundle the way an MCP host does; `npm test` builds it first
 const CLI_PATH = path.resolve("dist/cli.js");
@@ -63,6 +64,7 @@ afterEach(async () => {
     for(const client of openClients.splice(0)) {
         await client.close();
     }
+    await stopServer(dataDirectory);
     fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 

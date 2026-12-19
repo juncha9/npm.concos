@@ -1,15 +1,12 @@
 import os from "node:os";
 import path from "node:path";
-import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH, SHARED_ROOM } from "../../_defs";
+import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH } from "../../_defs";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { resolveDataDirectory } from "../../_libs/paths";
-import { openDatabase } from "../store/database";
 import { RoomError } from "../store/room-error";
-import { RoomStore } from "../store/room-store";
 import type { BoardTask, RoomOverviewAgent, RoomOverviewMessage } from "../store/room-store";
-import { HOST_ADAPTERS } from "../hooks/adapters";
-import { describeWake } from "../hooks/notices";
-import { recordWakeFailure } from "../hooks/wake-failures";
+import { IpcBoardClient } from "./board-client";
+import type { BoardPoster } from "./board-client";
 import { displayWidth, padToWidth, PromptBackError } from "./prompter";
 import type { LinePart, Prompter, SelectChoice, SelectInput, SelectItem, SelectOptions, SelectTabs, Style } from "./prompter";
 import { age, blockerAge, issueText, plain, renderAgentDetailHeader, renderAgentDetailBody, recentFolderLines, renderMessageDetail, renderTaskDetail, pendingMessageLines, stateLabel, stateOf, agentLocation, shortenPath, wrap, wrapMessageText, participantName, messageRecipientNames, previewText } from "./status-renderer";
@@ -18,7 +15,8 @@ import { showMessageSearch } from "./message-search";
 import { RoomActivity } from "./room-activity";
 import type { ActivityTab } from "./room-activity";
 
-const BOARD_REFRESH_MS = 1000;
+/** Slow fallback tick for relative age labels ("2m ago"); real data changes arrive via IPC push. */
+const BOARD_AGE_REFRESH_MS = 30000;
 const ANIMATION_FRAME_MS = 140;
 /** Recent messages read for the Messages tab; open and resolved ones are shown in one list. */
 const BOARD_MESSAGE_LIMIT = 50;
@@ -54,7 +52,7 @@ const TASK_DETAIL_PROGRESS = 10;
 /** Object rows carry a prefix so an agent id or a message id can never collide with an action value. */
 type BoardValue = `agent:${string}` | `edit:name:${string}` | `edit:role:${string}` | `message:${number}` | `task:${number}` | BoardTab | "open:ended" | "toggle:compact" | "tidy:posts" | "clear:read" | "search:messages" | "retire:flagged" | "wake:all" | "back";
 
-type Poster = ReturnType<RoomStore["livePosters"]>[number];
+type Poster = BoardPoster;
 
 /** Left or ended: still on record, folded away on the board. */
 function isInactive(agent: RoomOverviewAgent): boolean {
@@ -693,17 +691,17 @@ function buildMessageItems(
  * One read of the shared database for the open tab. Called again on every refresh tick, so it
  * must stay a pure read.
  */
-function buildView(
-    store: RoomStore,
+async function buildView(
+    client: IpcBoardClient,
     style: Style,
     options: StatusRenderOptions,
     tab: BoardTab,
     toggles: { compact: boolean },
     activity: RoomActivity,
     searchField: { text: string; placeholder?: string },
-): BoardView {
+): Promise<BoardView> {
     const english = options.language == "en";
-    const overview = store.getRoomOverview(SHARED_ROOM, BOARD_MESSAGE_LIMIT);
+    const overview = await client.getOverview(BOARD_MESSAGE_LIMIT);
     const nowMs = Date.now();
     activity.update(overview.agents, overview.messages, tab, nowMs);
     // the summary and the tab count describe who is around now; ended sessions have their own screen
@@ -712,14 +710,15 @@ function buildView(
     let items: SelectItem<BoardValue>[];
     let defaultValue: BoardValue | undefined;
     let posters: Poster[] = [];
-    const tasks = store.boardTasks(nowMs);
+    const tasks = overview.tasks;
     if(tab == "tab:tasks") {
         const taskItems = buildTaskItems(tasks, style, english, nowMs, options.unicode ?? true);
         defaultValue = taskItems.find((item): item is SelectChoice<BoardValue> => "value" in item)?.value;
         items = [{ value: "back", label: english ? "Back" : "뒤로" }, { separator: true }, ...taskItems];
     }
     else if(tab == "tab:messages") {
-        posters = store.livePosters(nowMs);
+        const [livePosters, readIds] = await Promise.all([client.livePosters(), client.readMessageIds()]);
+        posters = livePosters;
         // the actions sit above the list, which can run long (2026-10-26 user decision); the list opens with its own heading
         items = [
             // typing on the row searches message text at once (2026-10-26 user request)
@@ -733,7 +732,7 @@ function buildView(
                 hint: english ? `${posters.length} agent${posters.length == 1 ? "" : "s"}` : `에이전트 ${posters.length}명`,
             });
         }
-        const readCount = store.readMessageIds().length;
+        const readCount = readIds.length;
         if(readCount > 0) {
             items.push({
                 value: "clear:read",
@@ -773,7 +772,7 @@ function buildView(
                 hint: flagged.map((agent) => agent.name).join(", "),
             });
         }
-        const wakeCount = store.wakeTargets(nowMs).length;
+        const wakeCount = (await client.wakeTargets()).length;
         items.push({
             value: "wake:all", key: "wake",
             label: english ? "Wake all sessions" : "모든 세션 깨우기",
@@ -881,8 +880,8 @@ async function selectInPlace<T extends string>(
     }
 }
 
-async function setName(options: { prompter: Prompter; store: RoomStore; agent: RoomOverviewAgent; english: boolean; value?: string }): Promise<boolean> {
-    const { prompter, store, agent, english } = options;
+async function setName(options: { prompter: Prompter; client: IpcBoardClient; agent: RoomOverviewAgent; english: boolean; value?: string }): Promise<boolean> {
+    const { prompter, client, agent, english } = options;
     const previous = prompter.transient;
     prompter.transient = true;
     let name: string;
@@ -910,7 +909,8 @@ async function setName(options: { prompter: Prompter; store: RoomStore; agent: R
         await reportInPlace(prompter, report);
         return false;
     }
-    if(store.setNameFromBoard(agent.agent_id, name) == false) {
+    const edited = await client.editAgentName(agent.agent_id, name);
+    if(edited.changed == false) {
         let report = "같은 방의 다른 활동 중인 카드가 사용 중인 이름입니다. 바꾸지 않았습니다.";
         if(english == true) {
             report = "Another active card in this room already uses that name; it was not changed.";
@@ -920,7 +920,7 @@ async function setName(options: { prompter: Prompter; store: RoomStore; agent: R
     }
     const renamed = name.trim();
     if(renamed != agent.name) {
-        tellAgentOfBoardEdit(store, agent, `The person at the board renamed your card from "${agent.name}" to "${renamed}". Use "${renamed}" as your display_name from now on; if the user renames this session later, follow that.`);
+        await tellAgentOfBoardEdit(client, agent, `The person at the board renamed your card from "${agent.name}" to "${renamed}". Use "${renamed}" as your display_name from now on; if the user renames this session later, follow that.`);
     }
     return true;
 }
@@ -930,16 +930,21 @@ async function setName(options: { prompter: Prompter; store: RoomStore; agent: R
  * so it did not know, and its next check_in or join could put the old one back (2026-10-28 user
  * report). A note: a waiting session with a running watch reads it now, any other on its next call.
  */
-function tellAgentOfBoardEdit(store: RoomStore, agent: RoomOverviewAgent, text: string): void {
+async function tellAgentOfBoardEdit(client: IpcBoardClient, agent: RoomOverviewAgent, text: string): Promise<void> {
     if(agent.human == true || agent.left == true) {
         return;
     }
-    const person = store.ensureHumanParticipant(SHARED_ROOM, os.userInfo().username);
-    store.sendMessage(person, { to: agent.agent_id, kind: "note", text: text, replyTo: null, requestId: null });
+    await client.sendMessage({
+        to: [agent.agent_id],
+        kind: "note",
+        text: text,
+        replyTo: null,
+        senderName: os.userInfo().username,
+    });
 }
 
 /** The role entered in the card form; an empty value or `-` clears it, Esc keeps the saved value. */
-async function setRole(prompter: Prompter, store: RoomStore, agent: RoomOverviewAgent, english: boolean, value?: string): Promise<boolean> {
+async function setRole(prompter: Prompter, client: IpcBoardClient, agent: RoomOverviewAgent, english: boolean, value?: string): Promise<boolean> {
     const previous = prompter.transient;
     prompter.transient = true;
     let typed: string;
@@ -967,7 +972,7 @@ async function setRole(prompter: Prompter, store: RoomStore, agent: RoomOverview
         await reportInPlace(prompter, english ? `A role holds at most ${MAX_ROLE_LENGTH} characters; it was not changed.` : `역할은 ${MAX_ROLE_LENGTH}자까지입니다. 바꾸지 않았습니다.`);
         return false;
     }
-    store.setRoleFromBoard(agent.agent_id, role);
+    await client.editAgentRole(agent.agent_id, role);
     const saved = role.trim();
     if(saved != agent.role) {
         let text = `The person at the board set your role to "${saved}". Report it as your role; change it only when the user asks.`;
@@ -977,12 +982,12 @@ async function setRole(prompter: Prompter, store: RoomStore, agent: RoomOverview
         if(saved == "") {
             text = `The person at the board removed your role (it was "${agent.role}"). Do not set one again unless the user gives you one.`;
         }
-        tellAgentOfBoardEdit(store, agent, text);
+        await tellAgentOfBoardEdit(client, agent, text);
     }
     return true;
 }
 
-async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOverviewAgent, options: RoomBoardOptions, activity: RoomActivity, initialAction: "name" | "role" = "name"): Promise<void> {
+async function showAgent(prompter: Prompter, client: IpcBoardClient, agent: RoomOverviewAgent, options: RoomBoardOptions, activity: RoomActivity, initialAction: "name" | "role" = "name"): Promise<void> {
     const english = options.language == "en";
     type AgentAction = `message:${number}` | "say" | "name" | "role" | "retire" | "delete" | "back";
     let selected: AgentAction = initialAction;
@@ -998,20 +1003,19 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
         }
     };
     for(;;) {
-        const found = store.getRoomOverview(SHARED_ROOM, 0).agents.find((candidate) => candidate.agent_id == agent.agent_id);
+        const overview = await client.getOverview(0);
+        const found = overview.agents.find((candidate) => candidate.agent_id == agent.agent_id);
         if(found == null) {
             return;
         }
         let current = found;
         syncInputs(current);
-        // the agent itself is the viewer: inspectAgent only requires both to be in the same room
-        let detail = store.inspectAgent(current.agent_id, {
-            agentId: current.agent_id,
-            checkpointLimit: DETAIL_CHECKPOINT_LIMIT,
-            beforeCheckpointId: null,
-        });
-        let pending = store.pendingFor(current.agent_id);
-        let held = store.heldEndedAgentIds().has(current.agent_id);
+        let [detail, pending, heldIds] = await Promise.all([
+            client.inspectAgent(current.agent_id, DETAIL_CHECKPOINT_LIMIT),
+            client.pendingFor(current.agent_id),
+            client.heldEndedAgentIds(),
+        ]);
+        let held = heldIds.has(current.agent_id);
         let rendered: { header: string; body: string } | null = null;
         let renderedWidth = 0;
         const sections = (width: number) => {
@@ -1101,19 +1105,25 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
         };
         const action: AgentAction = await selectInPlace(prompter, participantName(current.name, current.client, current.human), detailItems(), {
             cancelValue: "back", defaultValue: selected, ...frame(),
-            animation: { intervalMs: ANIMATION_FRAME_MS, frame },
+            animation: { intervalMs: ANIMATION_FRAME_MS, isActive: () => activity.isAnimating(), frame },
             refresh: {
-                intervalMs: BOARD_REFRESH_MS,
-                load: () => {
-                    const overview = store.getRoomOverview(SHARED_ROOM, BOARD_MESSAGE_LIMIT);
-                    activity.update(overview.agents, overview.messages, "tab:agents", Date.now());
-                    const refreshed = overview.agents.find((candidate) => candidate.agent_id == current.agent_id);
+                intervalMs: BOARD_AGE_REFRESH_MS,
+                subscribe: (onUpdate) => client.onBoardEvent(onUpdate),
+                load: async () => {
+                    const nextOverview = await client.getOverview(BOARD_MESSAGE_LIMIT);
+                    activity.update(nextOverview.agents, nextOverview.messages, "tab:agents", Date.now());
+                    const refreshed = nextOverview.agents.find((candidate) => candidate.agent_id == current.agent_id);
                     if(refreshed != null) {
                         current = refreshed;
                         syncInputs(current);
-                        detail = store.inspectAgent(current.agent_id, { agentId: current.agent_id, checkpointLimit: DETAIL_CHECKPOINT_LIMIT, beforeCheckpointId: null });
-                        pending = store.pendingFor(current.agent_id);
-                        held = store.heldEndedAgentIds().has(current.agent_id);
+                        const [nextDetail, nextPending, nextHeldIds] = await Promise.all([
+                            client.inspectAgent(current.agent_id, DETAIL_CHECKPOINT_LIMIT),
+                            client.pendingFor(current.agent_id),
+                            client.heldEndedAgentIds(),
+                        ]);
+                        detail = nextDetail;
+                        pending = nextPending;
+                        held = nextHeldIds.has(current.agent_id);
                     }
                     return { question: participantName(current.name, current.client, current.human), items: detailItems(), ...frame() };
                 },
@@ -1124,13 +1134,13 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
         }
         if(action.startsWith("message:")) {
             selected = action;
-            const message = store.messageForBoard(Number(action.slice("message:".length)));
-            if(message != null) await showMessage(prompter, store, message, options);
+            const message = await client.getMessageDetail(Number(action.slice("message:".length)));
+            if(message != null) await showMessage(prompter, client, message, options);
             continue;
         }
         if(action == "name") {
             selected = "name";
-            if(await setName({ prompter, store, agent: current, english, value: prompter.isInteractive ? nameInput.text : undefined }) == true) {
+            if(await setName({ prompter, client, agent: current, english, value: prompter.isInteractive ? nameInput.text : undefined }) == true) {
                 if(prompter.isInteractive == true) {
                     nameInput.text = nameInput.text.trim();
                     nameInput.savedText = nameInput.text;
@@ -1142,7 +1152,7 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
         }
         if(action == "role") {
             selected = "role";
-            if(await setRole(prompter, store, current, english, prompter.isInteractive ? roleInput.text : undefined) == true) {
+            if(await setRole(prompter, client, current, english, prompter.isInteractive ? roleInput.text : undefined) == true) {
                 if(prompter.isInteractive == true) {
                     roleInput.text = roleInput.text.trim();
                     if(roleInput.text == "-") roleInput.text = "";
@@ -1154,7 +1164,7 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
             continue;
         }
         if(action == "retire") {
-            await takeDownCards(prompter, store, [current], english);
+            await takeDownCards(prompter, client, [current], english);
             return;
         }
         if(action == "delete") {
@@ -1167,7 +1177,7 @@ async function showAgent(prompter: Prompter, store: RoomStore, agent: RoomOvervi
                 continue;
             }
             // the list it came from shows it gone; only a refusal needs words
-            if(store.clearEndedAgents(Date.now(), [current.agent_id]).removed == 1) {
+            if((await client.clearEndedAgentsForIds([current.agent_id])).removed == 1) {
                 return;
             }
             await reportInPlace(prompter, english
@@ -1214,7 +1224,7 @@ async function confirmInPlace(prompter: Prompter, question: string): Promise<boo
  * The person at the board takes cards down after one question (Enter is no: they leave the
  * room), each as `retireAgent` does, and is told where their unread messages went.
  */
-async function takeDownCards(prompter: Prompter, store: RoomStore, cards: RoomOverviewAgent[], english: boolean): Promise<void> {
+async function takeDownCards(prompter: Prompter, client: IpcBoardClient, cards: RoomOverviewAgent[], english: boolean): Promise<void> {
     const names = cards.map((card) => participantName(card.name, card.client, false)).join(", ");
     const question = english
         ? `Take down ${names}? ${cards.length == 1 ? "It leaves" : "They leave"} the room; a session still using one can join again.`
@@ -1224,7 +1234,7 @@ async function takeDownCards(prompter: Prompter, store: RoomStore, cards: RoomOv
     }
     let handedOver = false;
     for(const card of cards) {
-        if(store.retireAgent(card.agent_id).moved_to != null) {
+        if((await client.retireAgent(card.agent_id)).moved_to != null) {
             handedOver = true;
         }
     }
@@ -1242,17 +1252,17 @@ async function takeDownCards(prompter: Prompter, store: RoomStore, cards: RoomOv
  * it; "Delete all" deletes those listed that no kept message names, after naming them. Sessions a
  * message keeps are marked. Returns when the person goes back or none are left.
  */
-async function showEndedSessions(prompter: Prompter, store: RoomStore, options: RoomBoardOptions, activity: RoomActivity): Promise<void> {
+async function showEndedSessions(prompter: Prompter, client: IpcBoardClient, options: RoomBoardOptions, activity: RoomActivity): Promise<void> {
     const english = options.language == "en";
     const unicode = options.unicode ?? true;
     const style = prompter.paint;
     type EndedValue = `agent:${string}` | "clear" | "back";
     const keptText = english ? "messages remain" : "메시지 남음";
 
-    const load = () => {
+    const load = async () => {
         const nowMs = Date.now();
-        const ended = store.getRoomOverview(SHARED_ROOM, 0).agents.filter((agent) => agent.human == false && isInactive(agent));
-        const held = store.heldEndedAgentIds(nowMs);
+        const [overview, held] = await Promise.all([client.getOverview(0), client.heldEndedAgentIds()]);
+        const ended = overview.agents.filter((agent) => agent.human == false && isInactive(agent));
         const removable = ended.filter((agent) => held.has(agent.agent_id) == false);
         const groups = new Map<string, RoomOverviewAgent[]>();
         for(const agent of ended) {
@@ -1313,7 +1323,7 @@ async function showEndedSessions(prompter: Prompter, store: RoomStore, options: 
     let selected: EndedValue | undefined;
     let previousOrder: EndedValue[] = [];
     for(;;) {
-        let view = load();
+        let view = await load();
         if(view.ended.length == 0) {
             return;
         }
@@ -1327,9 +1337,10 @@ async function showEndedSessions(prompter: Prompter, store: RoomStore, options: 
         const picked: EndedValue = await selectInPlace(prompter, view.question, view.items, {
             cancelValue: "back", defaultValue: selected ?? view.order[0], banner: view.banner,
             refresh: {
-                intervalMs: BOARD_REFRESH_MS,
-                load: () => {
-                    view = load();
+                intervalMs: BOARD_AGE_REFRESH_MS,
+                subscribe: (onUpdate) => client.onBoardEvent(onUpdate),
+                load: async () => {
+                    view = await load();
                     previousOrder = view.order;
                     return { question: view.question, banner: view.banner, items: view.items };
                 },
@@ -1340,12 +1351,12 @@ async function showEndedSessions(prompter: Prompter, store: RoomStore, options: 
         }
         selected = picked;
         if(picked == "clear") {
-            await deleteEndedSessions(prompter, store, view.removable, english);
+            await deleteEndedSessions(prompter, client, view.removable, english);
             continue;
         }
         const agent = view.ended.find((candidate) => `agent:${candidate.agent_id}` == picked);
         if(agent != null) {
-            await showAgent(prompter, store, agent, options, activity);
+            await showAgent(prompter, client, agent, options, activity);
         }
     }
 }
@@ -1355,7 +1366,7 @@ async function showEndedSessions(prompter: Prompter, store: RoomStore, options: 
  * last summaries go). Only these go: one that ended meanwhile was not shown, and one that came
  * back or a message now names stays, which the report says.
  */
-async function deleteEndedSessions(prompter: Prompter, store: RoomStore, sessions: RoomOverviewAgent[], english: boolean): Promise<void> {
+async function deleteEndedSessions(prompter: Prompter, client: IpcBoardClient, sessions: RoomOverviewAgent[], english: boolean): Promise<void> {
     // names alone: the list sits in parentheses, and "Name (Client)" would nest them
     const names = sessions.map((agent) => oneLine(agent.name));
     let listed = names.join(", ");
@@ -1370,7 +1381,7 @@ async function deleteEndedSessions(prompter: Prompter, store: RoomStore, session
     if(await confirmInPlace(prompter, question) == false) {
         return;
     }
-    const { removed } = store.clearEndedAgents(Date.now(), sessions.map((agent) => agent.agent_id));
+    const { removed } = await client.clearEndedAgentsForIds(sessions.map((agent) => agent.agent_id));
     if(removed < count) {
         const stayed = count - removed;
         await reportInPlace(prompter, english
@@ -1394,53 +1405,15 @@ async function reportInPlace(prompter: Prompter, report: string): Promise<void> 
 }
 
 /** The person explicitly wakes even silent sessions; one failed host must not stop the rest. */
-async function wakeAllSessions(prompter: Prompter, store: RoomStore, options: RoomBoardOptions): Promise<void> {
+async function wakeAllSessions(prompter: Prompter, client: IpcBoardClient, options: RoomBoardOptions): Promise<void> {
     const english = options.language == "en";
-    const targets = store.wakeTargets();
+    const targets = await client.wakeTargets();
     const question = english
         ? `Wake all ${targets.length} session${targets.length == 1 ? "" : "s"}?`
         : `세션 ${targets.length}개를 모두 깨울까요?`;
     if(await confirmInPlace(prompter, question) == false) return;
 
-    const hosts = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null).map((adapter) => adapter.id);
-    const queueTargets = new Set<string>();
-    let person: string | undefined;
-    const results = await Promise.allSettled(targets.map(async (target) => {
-        const adapter = HOST_ADAPTERS.find((item) => item.id == target.host);
-        if(adapter?.deliverWake != null && target.session_id != null) {
-            queueTargets.add(target.agent_id);
-            const wake = store.fallbackWake(target.agent_id, hosts, Date.now(), { force: true });
-            try {
-                if(wake == null) {
-                    await adapter.deliverWake(target.session_id, MANUAL_WAKE);
-                    return "queue";
-                }
-                const line = describeWake(wake.notices, wake.unread, adapter.wakeCarries);
-                await adapter.deliverWake(target.session_id, line.text);
-                store.markDelivered(target.agent_id, line.delivered);
-                return "queue";
-            }
-            catch(ex) {
-                recordWakeFailure("board", target.agent_id, ex);
-                if(wake != null) {
-                    store.undoWake(target.agent_id, wake.notices);
-                }
-                throw ex;
-            }
-        }
-        person ??= store.ensureHumanParticipant(SHARED_ROOM, os.userInfo().username);
-        store.sendMessage(person, { to: target.agent_id, kind: "note", text: CHECK_IN_REQUEST, replyTo: null, requestId: null });
-        return "note";
-    }));
-    let queued = 0, queueFailed = 0, notes = 0, notesFailed = 0;
-    results.forEach((result, index) => {
-        if(result.status == "fulfilled") {
-            if(result.value == "queue") queued += 1;
-            else notes += 1;
-        }
-        else if(queueTargets.has(targets[index].agent_id)) queueFailed += 1;
-        else notesFailed += 1;
-    });
+    const { queued, noted: notes, failed: queueFailed, notesFailed = 0 } = await client.wakeAll(os.userInfo().username);
     const report = english ? [
         `Codex queued: ${queued} (failed: ${queueFailed}).`,
         `Notes sent: ${notes}${notesFailed > 0 ? ` (failed: ${notesFailed})` : ""}.`,
@@ -1460,16 +1433,22 @@ async function wakeAllSessions(prompter: Prompter, store: RoomStore, options: Ro
  * Claude Code and Codex continue a turn for it and their idle wake rouses a waiting
  * session (user decision 2026-10-25).
  */
-async function askToTidyPosts(prompter: Prompter, store: RoomStore, posters: Poster[], english: boolean): Promise<void> {
+async function askToTidyPosts(prompter: Prompter, client: IpcBoardClient, posters: Poster[], english: boolean): Promise<void> {
     const names = posters.map((poster) => participantName(poster.name, poster.client, false)).join(", ");
     const question = english ? `Ask ${names} to tidy their notices?` : `${names}에게 공지 정리를 요청할까요?`;
     if(await confirmInPlace(prompter, question) == false) {
         return;
     }
-    const sender = store.ensureHumanParticipant(SHARED_ROOM, os.userInfo().username);
+    const senderName = os.userInfo().username;
     for(const poster of posters) {
         const list = poster.posts.map((post) => `#${post.id} ${previewText(post.text, TIDY_PREVIEW_WIDTH, 1)[0] ?? ""}`);
-        store.sendMessage(sender, { to: poster.agent_id, kind: "question", text: [TIDY_REQUEST, ...list].join("\n"), replyTo: null, requestId: null });
+        await client.sendMessage({
+            to: [poster.agent_id],
+            kind: "question",
+            text: [TIDY_REQUEST, ...list].join("\n"),
+            replyTo: null,
+            senderName: senderName,
+        });
     }
     let report = english ? `Asked ${posters.length} agents to tidy their notices.` : `에이전트 ${posters.length}명에게 공지 정리를 요청했습니다.`;
     if(english == true && posters.length == 1) {
@@ -1478,13 +1457,11 @@ async function askToTidyPosts(prompter: Prompter, store: RoomStore, posters: Pos
     await reportInPlace(prompter, report);
 }
 
-async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOverviewMessage, options: RoomBoardOptions): Promise<void> {
+async function showMessage(prompter: Prompter, client: IpcBoardClient, message: RoomOverviewMessage, options: RoomBoardOptions): Promise<void> {
     const english = options.language == "en";
-    // a person has no check_in: opening a message that names them, alone or in a group, is their
-    // acknowledgement. The viewer is the same OS user the menu sends as.
     const person = os.userInfo().username;
-    store.acknowledgeForPerson(person, message.id);
-    const sender = store.messageSender(message.id);
+    await client.acknowledgeForPerson(person, message.id);
+    const sender = await client.messageSender(message.id);
     const canReply = message.posted || message.recipients.some((recipient) => recipient.human && recipient.name == person);
     const items: SelectItem<"back" | "send" | "remove">[] = [
         { value: "back", label: english ? "Back" : "뒤로" },
@@ -1528,7 +1505,7 @@ async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOv
             done = english ? `Deleted message #${message.id}.` : `메시지 #${message.id}를 삭제했습니다.`;
         }
         if(await confirmInPlace(prompter, question) == true) {
-            store.removeMessages(null, [message.id]);
+            await client.deleteMessage(message.id);
             await reportInPlace(prompter, done);
         }
     }
@@ -1538,11 +1515,11 @@ async function showMessage(prompter: Prompter, store: RoomStore, message: RoomOv
  * One task with its record. The person at the board can close it or put it back in work, which
  * goes on its record under their name; opening a task is for the session given the work.
  */
-async function showTask(prompter: Prompter, store: RoomStore, taskId: number, options: RoomBoardOptions): Promise<void> {
+async function showTask(prompter: Prompter, client: IpcBoardClient, taskId: number, options: RoomBoardOptions): Promise<void> {
     const english = options.language == "en";
     let task;
     try {
-        task = store.readTask(null, { taskId: taskId, progressLimit: TASK_DETAIL_PROGRESS });
+        task = await client.getTaskDetail(taskId, TASK_DETAIL_PROGRESS);
     }
     catch(error) {
         // done long enough to have gone between the list and this read
@@ -1573,7 +1550,7 @@ async function showTask(prompter: Prompter, store: RoomStore, taskId: number, op
             ? `Delete task #${task.id} with its ${entries} record entr${entries == 1 ? "y" : "ies"}? This cannot be undone.${on}`
             : `task #${task.id}와 기록 ${entries}개를 삭제할까요? 되돌릴 수 없습니다.${on}`;
         if(await confirmInPlace(prompter, question) == true) {
-            store.deleteTask(null, task.id);
+            await client.deleteTask(task.id);
             await reportInPlace(prompter, english ? `Deleted task #${task.id}.` : `task #${task.id}를 삭제했습니다.`);
         }
         return;
@@ -1585,25 +1562,19 @@ async function showTask(prompter: Prompter, store: RoomStore, taskId: number, op
             return;
         }
     }
-    // the person is a participant of the room: the task's record then tells their change from a session's work
-    store.ensureHumanParticipant(SHARED_ROOM, os.userInfo().username);
-    store.updateTask({ name: os.userInfo().username }, { taskId: task.id, status: action });
+    await client.updateTaskStatus(task.id, action, null, os.userInfo().username);
 }
 
 /**
- * The waiting room board: Agents and Messages tabs switched with Tab or ←/→, both updating
- * live. An agent opens its detail card with send actions, a message its whole text, each shown
- * in place of the list. Holds one database connection while open, because opening the database
- * records provenance and would write on every refresh.
+ * The waiting room board: Agents, Messages and Tasks tabs switched with Tab or ←/→, updating via
+ * server IPC push (`board.subscribe`) instead of opening SQLite or polling every 1 second.
  */
 export async function showRoomBoard(prompter: Prompter, options: RoomBoardOptions): Promise<void> {
     const english = options.language == "en";
-    const database = await openDatabase(resolveDataDirectory());
+    const client = new IpcBoardClient(resolveDataDirectory());
     try {
-        const store = new RoomStore(database);
-        store.outsideWakeHosts = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null).map((adapter) => adapter.id);
-        // opening the board sweeps too, so residue goes even when no agent bridge is running
-        store.cleanUp();
+        await client.connect();
+        await client.cleanUp();
         let tab: BoardTab = "tab:agents";
         const toggles = { compact: false };
         const activity = new RoomActivity(prompter.isInteractive, prompter.motionEnabled, options.unicode ?? true, english);
@@ -1612,8 +1583,8 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             text: "",
             placeholder: english ? "type text · Enter: topic/sender" : "본문 입력 · Enter: 주제/보낸 이",
         };
-        const loadView = () => buildView(store, prompter.paint, options, tab, toggles, activity, searchField);
-        let view = loadView();
+        const loadView = () => buildView(client, prompter.paint, options, tab, toggles, activity, searchField);
+        let view = await loadView();
         const frame = () => {
             activity.tick(Date.now());
             return { question: activity.heading(view.question), tabs: activity.tabs(view.tabs) };
@@ -1642,11 +1613,12 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
                     { keys: ["\u001bOQ", "\u001b[12~", "\u001b[1;1Q"], hint: english ? "F2 name" : "F2 이름", value: (value) => editShortcut("name", value) },
                     { keys: ["\u0012"], hint: english ? "Ctrl+R role" : "Ctrl+R 역할", value: (value) => editShortcut("role", value) },
                 ] : undefined,
-                animation: { intervalMs: ANIMATION_FRAME_MS, frame },
+                animation: { intervalMs: ANIMATION_FRAME_MS, isActive: () => activity.isAnimating(), frame },
                 refresh: {
-                    intervalMs: BOARD_REFRESH_MS,
-                    load: () => {
-                        view = loadView();
+                    intervalMs: BOARD_AGE_REFRESH_MS,
+                    subscribe: (onUpdate) => client.onBoardEvent(onUpdate),
+                    load: async () => {
+                        view = await loadView();
                         return { ...view, ...frame() };
                     },
                 },
@@ -1657,13 +1629,13 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             if(picked == "tab:agents" || picked == "tab:messages" || picked == "tab:tasks") {
                 tab = picked;
                 delete selected[tab];
-                view = loadView();
+                view = await loadView();
                 continue;
             }
             if(picked == "open:ended") {
                 selected[tab] = picked;
-                await showEndedSessions(prompter, store, options, activity);
-                view = loadView();
+                await showEndedSessions(prompter, client, options, activity);
+                view = await loadView();
                 // with every ended session deleted the row is gone; start on the cards again
                 if(view.items.some((item) => "value" in item && item.value == picked) == false) {
                     delete selected[tab];
@@ -1673,47 +1645,47 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             if(picked == "toggle:compact") {
                 toggles.compact = toggles.compact == false;
                 selected[tab] = picked;
-                view = loadView();
+                view = await loadView();
                 continue;
             }
             if(picked == "tidy:posts") {
                 selected[tab] = picked;
-                await askToTidyPosts(prompter, store, view.posters, english);
-                view = loadView();
+                await askToTidyPosts(prompter, client, view.posters, english);
+                view = await loadView();
                 continue;
             }
             if(picked == "clear:read") {
                 selected[tab] = picked;
                 // counted again at the question: messages are read and expire while the board is open
-                const ids = store.readMessageIds();
+                const ids = await client.readMessageIds();
                 const question = english
                     ? `Delete ${ids.length} message${ids.length == 1 ? "" : "s"} every recipient has read? Unread messages and posts stay.`
                     : `받는 쪽이 모두 읽은 메시지 ${ids.length}개를 삭제할까요? 안 읽힌 메시지와 공지는 남습니다.`;
                 if(ids.length > 0 && await confirmInPlace(prompter, question) == true) {
-                    store.removeMessages(null, ids);
+                    await client.deleteReadMessages();
                     await reportInPlace(prompter, english ? `Deleted ${ids.length} message${ids.length == 1 ? "" : "s"}.` : `메시지 ${ids.length}개를 삭제했습니다.`);
                 }
-                view = loadView();
+                view = await loadView();
                 continue;
             }
             if(picked == "search:messages") {
                 selected[tab] = picked;
                 // text typed on the row shows its results at once; nothing typed asks how to search
                 const typed = searchField.text;
-                await showMessageSearch(prompter, store, { ...options, text: typed, openMessage: (message) => showMessage(prompter, store, message, options) });
-                view = loadView();
+                await showMessageSearch(prompter, client, { ...options, text: typed, openMessage: (message) => showMessage(prompter, client, message, options) });
+                view = await loadView();
                 continue;
             }
             if(picked == "retire:flagged") {
                 const flagged = view.agents.filter(canTakeDownFlagged);
-                await takeDownCards(prompter, store, flagged, english);
-                view = loadView();
+                await takeDownCards(prompter, client, flagged, english);
+                view = await loadView();
                 continue;
             }
             if(picked == "wake:all") {
                 selected[tab] = picked;
-                await wakeAllSessions(prompter, store, options);
-                view = loadView();
+                await wakeAllSessions(prompter, client, options);
+                view = await loadView();
                 continue;
             }
 
@@ -1726,24 +1698,24 @@ export async function showRoomBoard(prompter: Prompter, options: RoomBoardOption
             }
             selected[tab] = cardValue;
             if(picked.startsWith("task:") == true) {
-                await showTask(prompter, store, Number(picked.slice("task:".length)), options);
+                await showTask(prompter, client, Number(picked.slice("task:".length)), options);
             }
             else if(picked.startsWith("message:") == true) {
                 const message = view.messages.find((candidate) => `message:${candidate.id}` == picked);
                 if(message != null) {
-                    await showMessage(prompter, store, message, options);
+                    await showMessage(prompter, client, message, options);
                 }
             }
             else {
                 const agent = view.agents.find((candidate) => `agent:${candidate.agent_id}` == cardValue);
                 if(agent != null) {
-                    await showAgent(prompter, store, agent, options, activity, initialAction);
+                    await showAgent(prompter, client, agent, options, activity, initialAction);
                 }
             }
-            view = loadView();
+            view = await loadView();
         }
     }
     finally {
-        database.close();
+        client.close();
     }
 }

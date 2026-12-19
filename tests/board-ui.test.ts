@@ -6,6 +6,8 @@ import { PassThrough, Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { showRoomBoard } from "../src/modules/cli/room-board";
 import type { RoomBoardOptions } from "../src/modules/cli/room-board";
+import { startServerDaemon } from "../src/modules/server/daemon";
+import type { ServerDaemon } from "../src/modules/server/daemon";
 import { showMessageSearch } from "../src/modules/cli/message-search";
 import { Prompter, PromptBackError, PromptClosedError } from "../src/modules/cli/prompter";
 import { openDatabase } from "../src/modules/store/database";
@@ -19,6 +21,7 @@ import { codex } from "../src/modules/hooks/adapters/codex";
 let directory: string;
 let database: DatabaseSync;
 let store: RoomStore;
+let daemon: ServerDaemon;
 
 beforeEach(async () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-board-ui-"));
@@ -28,13 +31,15 @@ beforeEach(async () => {
     vi.stubEnv("CONCOS_LOG_LEVEL", "none");
     vi.spyOn(os, "userInfo").mockReturnValue({ username: "Board reviewer", uid: -1, gid: -1, shell: null, homedir: directory });
     vi.spyOn(codex, "deliverWake").mockResolvedValue(undefined);
+    daemon = await startServerDaemon({ dataDirectory: directory });
     database = await openDatabase(directory);
     store = new RoomStore(database);
 });
 
-afterEach(() => {
+afterEach(async () => {
     vi.restoreAllMocks();
     database.close();
+    await daemon.close();
     vi.unstubAllEnvs();
     fs.rmSync(directory, { recursive: true, force: true });
 });
@@ -45,10 +50,13 @@ function agent(name: string, project = "project"): string {
 
 function update(id: string, fields: Parameters<RoomStore["checkIn"]>[1]["update"]): void {
     store.checkIn(id, { update: fields, receivedMessageIds: [], checkpoint: null, cursor: null, expectedRevision: null });
+    daemon.eventBus.emit("agents");
 }
 
 function send(from: string, to: string | string[], text = "First preview\nFull second line", topics = ["concos_dev"]): number {
-    return store.sendMessage(from, { to, text, topics, kind: "question", replyTo: null, requestId: null }).message_id;
+    const id = store.sendMessage(from, { to, text, topics, kind: "question", replyTo: null, requestId: null }).message_id;
+    daemon.eventBus.emit("messages");
+    return id;
 }
 
 async function board(answers: string, sendMessage: RoomBoardOptions["send"] = async () => undefined, options: Partial<Omit<RoomBoardOptions, "send">> = {}): Promise<string> {
@@ -72,8 +80,17 @@ function terminal(columns = 80, rows = 24) {
     const output = Object.assign(new PassThrough(), { isTTY: true, columns, rows });
     const screen = new TerminalScreen(columns, rows);
     let written = "";
+    let readyResolve: (() => void) | null = null;
+    const ready = new Promise<void>((resolve) => { readyResolve = resolve; });
     screen.write("D:\\work>concos\n");
-    output.on("data", (chunk) => { written += chunk.toString(); screen.write(chunk.toString()); });
+    output.on("data", (chunk) => {
+        written += chunk.toString();
+        screen.write(chunk.toString());
+        if(readyResolve != null) {
+            readyResolve();
+            readyResolve = null;
+        }
+    });
     const prompter = new Prompter(input, output);
     const running = showRoomBoard(prompter, { language: "en", columns, send: async () => undefined });
     // Attach immediately, including when an assertion fails before the normal exit.
@@ -83,8 +100,9 @@ function terminal(columns = 80, rows = 24) {
         visible: () => screen.visible().join("\n"),
         written: () => written,
         key: async (key: string) => {
+            await ready;
             input.write(key);
-            await new Promise<void>((resolve) => setImmediate(resolve));
+            await new Promise<void>((resolve) => setTimeout(resolve, 25));
         },
         close: async () => {
             input.end();
@@ -971,6 +989,7 @@ describe("board views and navigation", () => {
             expect(tty.visible()).toMatch(/[>❯] Name/);
             database.prepare("UPDATE agent SET recent_folder_list = ?, editing_list = ? WHERE id = ?")
                 .run(JSON.stringify([{ path: "src/fresh", at: new Date().toISOString() }]), '["src/fresh/file.ts"]', target);
+            daemon.eventBus.emit("agents");
             await vi.waitFor(() => expect(tty.visible()).toMatch(/Target \(Codex\) \(1 unread\) +src\/fresh/), { timeout: 2000 });
             expect(tty.visible()).toMatch(/[>❯] Name/);
             expect(tty.visible()).not.toContain("UPDATED");

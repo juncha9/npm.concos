@@ -1,5 +1,5 @@
 import { RoomError } from "../store/room-error";
-import type { MessageSearchInput, MessageSearchResult, RoomOverviewMessage, RoomStore } from "../store/room-store";
+import type { MessageSearchInput, MessageSearchResult, RoomOverviewMessage } from "../store/room-store";
 import { PromptBackError } from "./prompter";
 import type { LinePart, Prompter, SelectItem } from "./prompter";
 import { messageRecipientNames, participantName, plain, previewText, renderMessageDetail, wrap } from "./status-renderer";
@@ -152,8 +152,12 @@ async function showResults(prompter: Prompter, result: MessageSearchResult, quer
     }
 }
 
+export interface MessageSearchSource {
+    searchMessages(input: MessageSearchInput): MessageSearchResult | Promise<MessageSearchResult>;
+}
+
 /** Field → query → results → detail; standalone search is read-only, the board supplies its actions. */
-export async function showMessageSearch(prompter: Prompter, store: RoomStore, options: MessageSearchOptions = {}): Promise<void> {
+export async function showMessageSearch(prompter: Prompter, store: MessageSearchSource, options: MessageSearchOptions = {}): Promise<void> {
     const labels = SEARCH_LABELS[options.language ?? "ko"];
     const mark = prompter.mark();
     const previousTransient = prompter.transient;
@@ -166,7 +170,7 @@ export async function showMessageSearch(prompter: Prompter, store: RoomStore, op
             queries.text = typed;
             let result: MessageSearchResult | null = null;
             try {
-                result = store.searchMessages({ text: typed, limit: options.limit });
+                result = await store.searchMessages({ text: typed, limit: options.limit });
             }
             catch(error) {
                 if((error instanceof RoomError) == false) {
@@ -210,7 +214,7 @@ export async function showMessageSearch(prompter: Prompter, store: RoomStore, op
                 const input: MessageSearchInput = { [field]: query, limit: options.limit };
                 let result: MessageSearchResult;
                 try {
-                    result = store.searchMessages(input);
+                    result = await store.searchMessages(input);
                 }
                 catch(error) {
                     if((error instanceof RoomError) == false) {
