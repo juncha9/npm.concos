@@ -386,6 +386,139 @@ export async function handleApiRequest(
             return true;
         }
 
+        if(method === "GET" && pathname === "/api/secrets/pending") {
+            sendJson(response, 200, { items: backend.listPendingSecrets() });
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/secrets/submit") {
+            const body = await readJsonBody(request);
+            if(typeof body.id !== "string" || body.id.trim() === "") {
+                throw new BadRequestError("id must be a non-empty string.");
+            }
+            if(typeof body.value !== "string" || body.value === "") {
+                throw new BadRequestError("value must be a non-empty string.");
+            }
+            const saved = await backend.submitSecret(body.id.trim(), body.value);
+            sendJson(response, 200, saved);
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/secrets/dismiss") {
+            const body = await readJsonBody(request);
+            if(typeof body.id !== "string" || body.id.trim() === "") {
+                throw new BadRequestError("id must be a non-empty string.");
+            }
+            const dismissed = await backend.dismissSecret(body.id.trim());
+            sendJson(response, 200, dismissed);
+            return true;
+        }
+
+        if(method === "PATCH" && pathname === "/api/settings/modules") {
+            const body = await readJsonBody(request);
+            if(body.docs !== undefined && typeof body.docs !== "boolean") {
+                throw new BadRequestError("docs must be a boolean.");
+            }
+            if(body.secrets !== undefined && typeof body.secrets !== "boolean") {
+                throw new BadRequestError("secrets must be a boolean.");
+            }
+            if(body.docs === undefined && body.secrets === undefined) {
+                throw new BadRequestError("Provide docs or secrets boolean.");
+            }
+            const updated = await backend.updateModuleSettings({
+                docs: body.docs as boolean | undefined,
+                secrets: body.secrets as boolean | undefined,
+            });
+            sendJson(response, 200, updated);
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/workspaces") {
+            sendJson(response, 200, backend.listWorkspaces());
+            return true;
+        }
+
+        if(method === "PUT" && pathname === "/api/workspaces/docs") {
+            const body = await readJsonBody(request);
+            const scope = body.scope === "shared" ? "shared" : body.scope === "workspace" ? "workspace" : null;
+            if(scope == null) {
+                throw new BadRequestError("scope must be workspace or shared.");
+            }
+            if(typeof body.name !== "string" || body.name.trim() === "") {
+                throw new BadRequestError("name must be a non-empty string.");
+            }
+            if(typeof body.root !== "string" || body.root.trim() === "") {
+                throw new BadRequestError("root must be a non-empty string.");
+            }
+            if(scope === "workspace" && (typeof body.workspacePath !== "string" || body.workspacePath.trim() === "")) {
+                throw new BadRequestError("workspacePath is required when scope is workspace.");
+            }
+            let exclude: string[] | undefined;
+            if(body.exclude !== undefined) {
+                if(Array.isArray(body.exclude) == false || body.exclude.every((item) => typeof item === "string") == false) {
+                    throw new BadRequestError("exclude must be an array of strings.");
+                }
+                exclude = body.exclude as string[];
+            }
+            let maxBytes: number | undefined;
+            if(body.maxBytes !== undefined) {
+                if(typeof body.maxBytes !== "number" || Number.isInteger(body.maxBytes) == false) {
+                    throw new BadRequestError("maxBytes must be an integer.");
+                }
+                maxBytes = body.maxBytes;
+            }
+            const updated = await backend.upsertWorkspaceDocs({
+                scope: scope,
+                workspacePath: typeof body.workspacePath === "string" ? body.workspacePath.trim() : undefined,
+                name: body.name.trim(),
+                root: body.root.trim(),
+                exclude: exclude,
+                maxBytes: maxBytes,
+            });
+            sendJson(response, 200, updated);
+            return true;
+        }
+
+        if(method === "DELETE" && pathname === "/api/workspaces/docs") {
+            const body = await readJsonBody(request);
+            const rawScope = body.scope ?? url.searchParams.get("scope");
+            const rawName = body.name ?? url.searchParams.get("name");
+            const rawWorkspacePath = body.workspacePath ?? url.searchParams.get("workspacePath");
+            const scope = rawScope === "shared" ? "shared" : rawScope === "workspace" ? "workspace" : null;
+            if(scope == null) {
+                throw new BadRequestError("scope must be workspace or shared.");
+            }
+            if(typeof rawName !== "string" || rawName.trim() === "") {
+                throw new BadRequestError("name must be a non-empty string.");
+            }
+            if(scope === "workspace" && (typeof rawWorkspacePath !== "string" || rawWorkspacePath.trim() === "")) {
+                throw new BadRequestError("workspacePath is required when scope is workspace.");
+            }
+            const updated = await backend.removeWorkspaceDocs({
+                scope: scope,
+                workspacePath: typeof rawWorkspacePath === "string" ? rawWorkspacePath.trim() : undefined,
+                name: rawName.trim(),
+            });
+            sendJson(response, 200, updated);
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/workspaces/docs/check") {
+            const body = await readJsonBody(request);
+            if(typeof body.root !== "string" || body.root.trim() === "") {
+                throw new BadRequestError("root must be a non-empty string.");
+            }
+            let exclude: string[] | undefined;
+            if(body.exclude !== undefined) {
+                if(Array.isArray(body.exclude) == false || body.exclude.every((item) => typeof item === "string") == false) {
+                    throw new BadRequestError("exclude must be an array of strings.");
+                }
+                exclude = body.exclude as string[];
+            }
+            sendJson(response, 200, backend.checkDocsFolder(body.root.trim(), exclude));
+            return true;
+        }
+
         sendJson(response, 404, { error: "Not found." });
         return true;
     }

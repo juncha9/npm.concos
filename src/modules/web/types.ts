@@ -47,6 +47,7 @@ export interface WebUiServer {
     readonly host: string;
     readonly port: number;
     readonly url: string;
+    readonly connectedClientCount: () => number;
     issueTicket(): IssuedTicket;
     close(): Promise<void>;
 }

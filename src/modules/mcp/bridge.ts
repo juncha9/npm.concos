@@ -32,7 +32,7 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
     let lastHandle: string | null = handoff?.lastHandle ?? null;
     let joinedAgentIds: string[] = [...(handoff?.joinedAgentIds ?? [])];
     let toldToRecord: string[] = [...(handoff?.toldToRecord ?? [])];
-    let seenInstructions: string | null = handoff != null ? (handoff.clientInstructions ?? null) : SERVER_INSTRUCTIONS;
+    let seenInstructions: string | null | undefined = handoff != null ? (handoff.clientInstructions ?? null) : undefined;
     const fromVersion: string | null = handoff?.fromVersion ?? null;
 
     let clientPid = handoff?.clientPid ?? process.ppid;
@@ -63,7 +63,7 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
             await ensureServerRunning({ dataDirectory: dataDirectory });
             const nextClient = new IpcClient(resolveIpcEndpoint(dataDirectory));
             await nextClient.connect(3000);
-            const opened = await nextClient.call<{ sessionId: string; version: string }>("mcp.open", {
+            const opened = await nextClient.call<{ sessionId: string; version: string; instructions?: string }>("mcp.open", {
                 clientPid: clientPid,
                 cwd: process.cwd(),
                 initializeParams: initializeParams,
@@ -77,7 +77,7 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
             ipcClient = nextClient;
             sessionId = opened.sessionId;
             // Once instructions have been synced on the first open, subsequent reconnects keep current instructions
-            seenInstructions = SERVER_INSTRUCTIONS;
+            seenInstructions = opened.instructions ?? SERVER_INSTRUCTIONS;
         })();
         try {
             await connectPromise;

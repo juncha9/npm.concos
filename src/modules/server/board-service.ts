@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { SHARED_ROOM } from "../../_defs";
 import type { MessageKind, TaskStatus } from "../../_defs";
 import { getMcpClient, HOOK_CLIENTS, MCP_CLIENTS } from "../cli/clients";
@@ -21,9 +23,13 @@ import {
 } from "../cli/setup";
 import type { SetupChange } from "../cli/setup";
 import { resolveNativeShim } from "../cli/shim-resolver";
+import { checkFolder as checkDocsFolderOnDisk } from "../docs/folder-check";
+import type { FolderCheck } from "../docs/folder-check";
+import type { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
+import type { SecretPromptHub } from "../secrets/prompt-hub";
 import { RoomError } from "../store/room-error";
 import type {
     BoardTask,
@@ -36,6 +42,15 @@ import type {
     TaskSummary,
     WakeTarget,
 } from "../store/room-store";
+import {
+    canonicalPathKey,
+    checkEntryName,
+    DEFAULT_DOCS_MAX_BYTES,
+    inspectWorkspace,
+    isForbiddenDocsFolder,
+    MIN_DOCS_MAX_BYTES,
+} from "../workspace/conventions";
+import type { ResolvedDocsLibrary, WorkspaceInspection } from "../workspace/conventions";
 import type {
     BoardActionName,
     BoardChangeEvent,
@@ -44,11 +59,18 @@ import type {
     ClientRegistrationStatus,
     ClientSetupAction,
     ConcosSettings,
+    DocsFolderConfig,
+    PendingSecretView,
     PreviewFileDiff,
+    RemoveDocsFolderInput,
     RuntimeInfoResponse,
+    SecretSubmitResponse,
     ServerInfo,
+    UpsertDocsFolderInput,
     WebBoardBackend,
     WebUiSettingsUpdateResult,
+    WorkspaceListResponse,
+    WorkspaceProfile,
 } from "./contracts";
 import type { EventBus } from "./event-bus";
 import { loadSettings, saveSettings } from "./settings";
@@ -84,6 +106,8 @@ function isUnreadForPerson(message: RoomOverviewMessage): boolean {
 
 export interface BoardServiceControls {
     homeDirectory?: string;
+    docsManager?: WorkspaceDocsManager;
+    secretPromptHub?: SecretPromptHub;
     reloadSettings?: () => Promise<ServerInfo>;
     restartServer?: () => Promise<void>;
     stopServer?: () => Promise<void>;
@@ -426,6 +450,271 @@ export class BoardService implements WebBoardBackend {
         };
     }
 
+    async updateModuleSettings(input: { docs?: boolean; secrets?: boolean }): Promise<{ settings: ConcosSettings }> {
+        const server = this.getServerInfo();
+        const current = loadSettings(server.dataDirectory);
+        const next: ConcosSettings = {
+            ...current,
+            modules: {
+                docs: { enabled: input.docs !== undefined ? input.docs : current.modules.docs.enabled },
+                secrets: { enabled: input.secrets !== undefined ? input.secrets : current.modules.secrets.enabled },
+            },
+        };
+        let saved: ConcosSettings;
+        try {
+            saved = saveSettings(server.dataDirectory, next);
+        }
+        catch(ex) {
+            throw new RoomError(ex instanceof Error ? ex.message : String(ex));
+        }
+        if(this.controls.reloadSettings != null) {
+            await this.controls.reloadSettings();
+        }
+        else {
+            this.eventBus.emit("settings");
+        }
+        return { settings: saved };
+    }
+
+    listPendingSecrets(): PendingSecretView[] {
+        return this.controls.secretPromptHub?.listPending() ?? [];
+    }
+
+    async submitSecret(id: string, value: string): Promise<SecretSubmitResponse> {
+        if(this.controls.secretPromptHub == null) {
+            throw new RoomError("Secrets prompt hub is not available on this server.");
+        }
+        if(typeof id != "string" || id.trim() == "") {
+            throw new RoomError("Secret request id is required.");
+        }
+        if(typeof value != "string" || value == "") {
+            throw new RoomError("Secret value must not be empty.");
+        }
+        let result;
+        try {
+            result = await this.controls.secretPromptHub.submit(id.trim(), value);
+        }
+        catch(ex) {
+            throw new RoomError(ex instanceof Error ? ex.message : "Failed to save secret.");
+        }
+        return {
+            saved: true,
+            id: result.id,
+            file: result.file,
+            key: result.key,
+            wokeAgentId: result.agentId,
+        };
+    }
+
+    async dismissSecret(id: string): Promise<{ dismissed: boolean; id: string }> {
+        if(this.controls.secretPromptHub == null) {
+            throw new RoomError("Secrets prompt hub is not available on this server.");
+        }
+        if(typeof id != "string" || id.trim() == "") {
+            throw new RoomError("Secret request id is required.");
+        }
+        const dismissed = await this.controls.secretPromptHub.dismiss(id.trim());
+        return { dismissed: dismissed, id: id.trim() };
+    }
+
+    listWorkspaces(): WorkspaceListResponse {
+        const server = this.getServerInfo();
+        const settings = loadSettings(server.dataDirectory);
+        const overview = this.store.getRoomOverview(SHARED_ROOM, 0);
+
+        const seenKeys = new Set<string>();
+        const workspacePaths: string[] = [];
+        const addWorkspacePath = (candidate: string | null | undefined): void => {
+            if(candidate == null || candidate.trim() == "") {
+                return;
+            }
+            const resolved = path.resolve(candidate.trim());
+            const key = canonicalPathKey(resolved);
+            if(seenKeys.has(key) == true) {
+                return;
+            }
+            seenKeys.add(key);
+            workspacePaths.push(resolved);
+        };
+
+        for(const agent of overview.agents) {
+            addWorkspacePath(agent.workspace_path);
+        }
+        for(const profile of settings.workspaces) {
+            addWorkspacePath(profile.workspacePath);
+        }
+
+        const workspaces: WorkspaceInspection[] = workspacePaths.map((workspacePath) => inspectWorkspace(workspacePath, settings));
+        const sharedDocs: ResolvedDocsLibrary[] = settings.sharedDocs.map((entry) => {
+            const resolvedRoot = path.resolve(entry.root);
+            const exclude = entry.exclude ?? [];
+            const maxBytes = entry.maxBytes ?? DEFAULT_DOCS_MAX_BYTES;
+            let available = false;
+            let fileCount: number | undefined;
+            if(isForbiddenDocsFolder(resolvedRoot) == false) {
+                try {
+                    available = fs.statSync(resolvedRoot).isDirectory();
+                }
+                catch {
+                    available = false;
+                }
+            }
+            if(available == true) {
+                const checked = this.checkDocsFolder(resolvedRoot, exclude);
+                if(checked.ok == true) {
+                    fileCount = checked.files;
+                }
+            }
+            return {
+                name: entry.name,
+                root: resolvedRoot,
+                source: "shared",
+                exclude: exclude,
+                maxBytes: maxBytes,
+                available: available,
+                fileCount: fileCount,
+            };
+        });
+
+        return { workspaces: workspaces, sharedDocs: sharedDocs };
+    }
+
+    async upsertWorkspaceDocs(input: UpsertDocsFolderInput): Promise<{ settings: ConcosSettings; inspection?: WorkspaceInspection }> {
+        const server = this.getServerInfo();
+        const current = loadSettings(server.dataDirectory);
+        const name = input.name.trim();
+        const nameError = checkEntryName(name);
+        if(nameError != null) {
+            throw new RoomError(nameError);
+        }
+        if(typeof input.root != "string" || input.root.trim() == "") {
+            throw new RoomError("Docs folder root path is required.");
+        }
+        const basePath = input.scope == "workspace" && input.workspacePath != null && input.workspacePath.trim() != ""
+            ? path.resolve(input.workspacePath.trim())
+            : process.cwd();
+        const resolvedRoot = path.isAbsolute(input.root.trim())
+            ? path.resolve(input.root.trim())
+            : path.resolve(basePath, input.root.trim());
+
+        if(isForbiddenDocsFolder(resolvedRoot) == true) {
+            throw new RoomError(`Docs folder path is not allowed for security reasons: ${resolvedRoot}`);
+        }
+        const exclude = (input.exclude ?? []).map((item) => item.trim()).filter((item) => item != "");
+        const maxBytes = input.maxBytes !== undefined ? input.maxBytes : undefined;
+        if(maxBytes !== undefined && (Number.isInteger(maxBytes) == false || maxBytes < MIN_DOCS_MAX_BYTES)) {
+            throw new RoomError(`maxBytes must be an integer of at least ${MIN_DOCS_MAX_BYTES}.`);
+        }
+
+        const entry: DocsFolderConfig = { name: name, root: resolvedRoot };
+        if(exclude.length > 0) {
+            entry.exclude = exclude;
+        }
+        if(maxBytes !== undefined) {
+            entry.maxBytes = maxBytes;
+        }
+
+        const next: ConcosSettings = {
+            ...current,
+            workspaces: current.workspaces.map((profile) => ({
+                ...profile,
+                docs: profile.docs != null ? [...profile.docs] : undefined,
+                docsExclude: profile.docsExclude != null ? [...profile.docsExclude] : undefined,
+            })),
+            sharedDocs: [...current.sharedDocs],
+        };
+
+        let targetWorkspace: string | null = null;
+        if(input.scope == "shared") {
+            const existingIndex = next.sharedDocs.findIndex((item) => item.name == name);
+            if(existingIndex >= 0) {
+                next.sharedDocs[existingIndex] = entry;
+            }
+            else {
+                next.sharedDocs.push(entry);
+            }
+        }
+        else {
+            if(input.workspacePath == null || input.workspacePath.trim() == "") {
+                throw new RoomError("workspacePath is required when scope is workspace.");
+            }
+            targetWorkspace = path.resolve(input.workspacePath.trim());
+            const targetKey = canonicalPathKey(targetWorkspace);
+            let profile = next.workspaces.find((item) => canonicalPathKey(item.workspacePath) == targetKey);
+            if(profile == null) {
+                profile = { workspacePath: targetWorkspace, docs: [] };
+                next.workspaces.push(profile);
+            }
+            const docs = [...(profile.docs ?? [])];
+            const existingIndex = docs.findIndex((item) => item.name == name);
+            if(existingIndex >= 0) {
+                docs[existingIndex] = entry;
+            }
+            else {
+                docs.push(entry);
+            }
+            profile.docs = docs;
+        }
+
+        const saved = saveSettings(server.dataDirectory, next);
+        if(this.controls.reloadSettings != null) {
+            await this.controls.reloadSettings();
+        }
+        this.eventBus.emit("workspaces");
+        return {
+            settings: saved,
+            inspection: targetWorkspace != null ? inspectWorkspace(targetWorkspace, saved) : undefined,
+        };
+    }
+
+    async removeWorkspaceDocs(input: RemoveDocsFolderInput): Promise<{ settings: ConcosSettings }> {
+        const server = this.getServerInfo();
+        const current = loadSettings(server.dataDirectory);
+        const name = input.name.trim();
+        if(name == "") {
+            throw new RoomError("Docs library name is required.");
+        }
+
+        const next: ConcosSettings = {
+            ...current,
+            workspaces: current.workspaces.map((profile) => ({
+                ...profile,
+                docs: profile.docs != null ? [...profile.docs] : undefined,
+                docsExclude: profile.docsExclude != null ? [...profile.docsExclude] : undefined,
+            })),
+            sharedDocs: [...current.sharedDocs],
+        };
+
+        if(input.scope == "shared") {
+            next.sharedDocs = next.sharedDocs.filter((item) => item.name != name);
+        }
+        else {
+            if(input.workspacePath == null || input.workspacePath.trim() == "") {
+                throw new RoomError("workspacePath is required when scope is workspace.");
+            }
+            const targetKey = canonicalPathKey(path.resolve(input.workspacePath.trim()));
+            const profile = next.workspaces.find((item) => canonicalPathKey(item.workspacePath) == targetKey);
+            if(profile != null && profile.docs != null) {
+                profile.docs = profile.docs.filter((item) => item.name != name);
+            }
+        }
+
+        const saved = saveSettings(server.dataDirectory, next);
+        if(this.controls.reloadSettings != null) {
+            await this.controls.reloadSettings();
+        }
+        this.eventBus.emit("workspaces");
+        return { settings: saved };
+    }
+
+    checkDocsFolder(root: string, exclude: string[] = []): FolderCheck {
+        const resolved = path.resolve(root.trim());
+        if(this.controls.docsManager != null) {
+            return this.controls.docsManager.checkFolder(resolved, exclude);
+        }
+        return checkDocsFolderOnDisk(resolved, exclude);
+    }
+
     requestServerRestart(): { restarting: true } {
         if(this.controls.restartServer != null) {
             setTimeout(() => {
@@ -717,6 +1006,39 @@ export class BoardService implements WebBoardBackend {
                 }
                 return removed;
             }
+            case "listPendingSecrets":
+                return this.listPendingSecrets();
+            case "submitSecret":
+                return this.submitSecret(String(params.id ?? ""), String(params.value ?? ""));
+            case "dismissSecret":
+                return this.dismissSecret(String(params.id ?? ""));
+            case "updateModuleSettings":
+                return this.updateModuleSettings({
+                    docs: typeof params.docs == "boolean" ? params.docs : undefined,
+                    secrets: typeof params.secrets == "boolean" ? params.secrets : undefined,
+                });
+            case "listWorkspaces":
+                return this.listWorkspaces();
+            case "upsertWorkspaceDocs":
+                return this.upsertWorkspaceDocs({
+                    scope: params.scope == "shared" ? "shared" : "workspace",
+                    workspacePath: typeof params.workspacePath == "string" ? params.workspacePath : undefined,
+                    name: String(params.name ?? ""),
+                    root: String(params.root ?? ""),
+                    exclude: Array.isArray(params.exclude) ? (params.exclude as string[]) : undefined,
+                    maxBytes: typeof params.maxBytes == "number" ? params.maxBytes : undefined,
+                });
+            case "removeWorkspaceDocs":
+                return this.removeWorkspaceDocs({
+                    scope: params.scope == "shared" ? "shared" : "workspace",
+                    workspacePath: typeof params.workspacePath == "string" ? params.workspacePath : undefined,
+                    name: String(params.name ?? ""),
+                });
+            case "checkDocsFolder":
+                return this.checkDocsFolder(
+                    String(params.root ?? ""),
+                    Array.isArray(params.exclude) ? (params.exclude as string[]) : undefined,
+                );
             default: {
                 const error = new Error(`Unknown board action: ${String(action)}`) as Error & { code: string };
                 error.code = "INVALID_ACTION";

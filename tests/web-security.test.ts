@@ -108,6 +108,35 @@ function createFakeBackend(): WebBoardBackend {
             closing: false,
             url: null,
         }),
+        updateModuleSettings: () => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        }),
+        listPendingSecrets: () => [],
+        submitSecret: (id: string) => ({ saved: true as const, id, file: ".env", key: "API_KEY", wokeAgentId: null }),
+        dismissSecret: (id: string) => ({ dismissed: true, id }),
+        listWorkspaces: () => ({ workspaces: [], sharedDocs: [] }),
+        upsertWorkspaceDocs: () => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        }),
+        removeWorkspaceDocs: () => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        }),
+        checkDocsFolder: () => ({ ok: true as const, files: 0, truncated: false, totalBytes: 0, largest: [] }),
         requestServerRestart: () => ({ restarting: true }),
         requestServerStop: () => ({ stopping: true }),
         subscribe: (_listener: (event: BoardChangeEvent) => void) => () => {},

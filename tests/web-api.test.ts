@@ -166,6 +166,35 @@ function createSpyBackend() {
             closing: false,
             url: null,
         })),
+        updateModuleSettings: vi.fn(() => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        })),
+        listPendingSecrets: vi.fn(() => []),
+        submitSecret: vi.fn((id: string) => ({ saved: true as const, id, file: ".env", key: "API_KEY", wokeAgentId: null })),
+        dismissSecret: vi.fn((id: string) => ({ dismissed: true, id })),
+        listWorkspaces: vi.fn(() => ({ workspaces: [], sharedDocs: [] })),
+        upsertWorkspaceDocs: vi.fn(() => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        })),
+        removeWorkspaceDocs: vi.fn(() => ({
+            settings: {
+                webUi: { enabled: true, port: 0 },
+                modules: { docs: { enabled: true }, secrets: { enabled: true } },
+                workspaces: [],
+                sharedDocs: [],
+            },
+        })),
+        checkDocsFolder: vi.fn(() => ({ ok: true as const, files: 0, truncated: false, totalBytes: 0, largest: [] })),
         requestServerRestart: vi.fn(() => ({ restarting: true as const })),
         requestServerStop: vi.fn(() => ({ stopping: true as const })),
         subscribe: vi.fn(() => () => {}),

@@ -1,5 +1,6 @@
 import type { MessageKind, TaskStatus } from "../../_defs";
 import type { RuntimeData } from "../cli/runtime-screen";
+import type { FolderCheck } from "../docs/folder-check";
 import type { HookEventKind } from "../hooks/types";
 import type {
     BoardTask,
@@ -10,6 +11,7 @@ import type {
     TaskDetail,
     TaskSummary,
 } from "../store/room-store";
+import type { ResolvedDocsLibrary, WorkspaceInspection } from "../workspace/conventions";
 
 export interface DocsFolderConfig {
     name: string;
@@ -154,6 +156,34 @@ export interface WebUiSettingsUpdateResult {
     url?: string | null;
 }
 
+export interface SecretSubmitResponse {
+    saved: true;
+    id: string;
+    file: string;
+    key: string;
+    wokeAgentId: string | null;
+}
+
+export interface WorkspaceListResponse {
+    workspaces: WorkspaceInspection[];
+    sharedDocs: ResolvedDocsLibrary[];
+}
+
+export interface UpsertDocsFolderInput {
+    scope: "workspace" | "shared";
+    workspacePath?: string;
+    name: string;
+    root: string;
+    exclude?: string[];
+    maxBytes?: number;
+}
+
+export interface RemoveDocsFolderInput {
+    scope: "workspace" | "shared";
+    workspacePath?: string;
+    name: string;
+}
+
 export interface WebBoardBackend {
     getServerInfo(): ServerInfo;
     getOverview(messageLimit?: number): {
@@ -191,6 +221,14 @@ export interface WebBoardBackend {
     applyClientSetup(host: string, action: ClientSetupAction): ClientApplyResult;
     getRuntimeInfo(): RuntimeInfoResponse;
     updateWebUiSettings(input: { enabled?: boolean; port?: number }): Promise<WebUiSettingsUpdateResult> | WebUiSettingsUpdateResult;
+    updateModuleSettings(input: { docs?: boolean; secrets?: boolean }): Promise<{ settings: ConcosSettings }> | { settings: ConcosSettings };
+    listPendingSecrets(): PendingSecretView[];
+    submitSecret(id: string, value: string): Promise<SecretSubmitResponse> | SecretSubmitResponse;
+    dismissSecret(id: string): Promise<{ dismissed: boolean; id: string }> | { dismissed: boolean; id: string };
+    listWorkspaces(): WorkspaceListResponse;
+    upsertWorkspaceDocs(input: UpsertDocsFolderInput): Promise<{ settings: ConcosSettings; inspection?: WorkspaceInspection }> | { settings: ConcosSettings; inspection?: WorkspaceInspection };
+    removeWorkspaceDocs(input: RemoveDocsFolderInput): Promise<{ settings: ConcosSettings }> | { settings: ConcosSettings };
+    checkDocsFolder(root: string, exclude?: string[]): FolderCheck;
     requestServerRestart(): { restarting: true };
     requestServerStop(): { stopping: true };
     subscribe(listener: (event: BoardChangeEvent) => void): () => void;
@@ -225,7 +263,15 @@ export type BoardActionName =
     | "clearEndedAgentsForIds"
     | "acknowledgeForPerson"
     | "messageSender"
-    | "cleanUp";
+    | "cleanUp"
+    | "listPendingSecrets"
+    | "submitSecret"
+    | "dismissSecret"
+    | "updateModuleSettings"
+    | "listWorkspaces"
+    | "upsertWorkspaceDocs"
+    | "removeWorkspaceDocs"
+    | "checkDocsFolder";
 
 export type IpcRequestType =
     | "server.ping"
@@ -288,6 +334,7 @@ export type WakeWaitResponse =
 
 export interface WebUiHandle {
     url: string;
+    connectedClientCount?(): number;
     issueTicket(): { ticket: string; url: string; expiresAt: string };
     stop(): Promise<void>;
 }

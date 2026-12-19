@@ -3,9 +3,15 @@ import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { inspectWake } from "../cli/setup";
+import { openUrlInBrowser } from "../cli/web-command";
+import { createDocsTools, DOCS_INSTRUCTIONS } from "../docs/docs-tools";
+import { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { getHostAdapter, HOST_ADAPTERS } from "../hooks/adapters";
 import { processHook } from "../hooks/handler";
 import type { HookEvent, HostAdapter } from "../hooks/types";
+import type { ToolDefinition } from "../mcp/stdio-server";
+import { SecretPromptHub } from "../secrets/prompt-hub";
+import { createSecretsTools, SECRETS_INSTRUCTIONS } from "../secrets/secrets-tools";
 import { openDatabase } from "../store/database";
 import { RoomStore } from "../store/room-store";
 import { createWebUiServer } from "../web/http-server";
@@ -26,7 +32,7 @@ import { IpcServer } from "./ipc-server";
 import type { IpcConnectionContext } from "./ipc-server";
 import { ensureServerRunning, removeServerPid, writeServerPid } from "./lifecycle";
 import { McpRouter } from "./mcp-router";
-import type { McpOpenInput, McpRequestInput } from "./mcp-router";
+import type { McpExtraModuleProvider, McpOpenInput, McpRequestInput, McpToolRunner } from "./mcp-router";
 import { resolveIpcEndpoint } from "./ipc-protocol";
 import { loadSettings } from "./settings";
 import { WakeHub } from "./wake-hub";
@@ -41,6 +47,7 @@ const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
         });
         return {
             url: server.url,
+            connectedClientCount: () => server.connectedClientCount(),
             issueTicket: () => server.issueTicket(),
             stop: () => server.close(),
         };
@@ -66,6 +73,8 @@ export interface ServerDaemonOptions {
     dataDirectory?: string;
     homeDirectory?: string;
     webUiRuntime?: WebUiRuntime;
+    openWebUiBrowser?: (url: string) => boolean;
+    openFallbackBrowser?: (url: string) => Promise<boolean>;
     wakeIdleMs?: number;
     wakeWatchMs?: number;
     wakeKeepAliveMs?: number;
@@ -81,6 +90,8 @@ export interface ServerDaemon {
     readonly wakeHub: WakeHub;
     readonly mcpRouter: McpRouter;
     readonly boardService: BoardService;
+    readonly docsManager: WorkspaceDocsManager;
+    readonly secretPromptHub: SecretPromptHub;
     getServerInfo(): ServerInfo;
     reloadSettings(): Promise<ServerInfo>;
     close(): Promise<void>;
@@ -124,12 +135,88 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         watchMs: options.wakeWatchMs,
         keepAliveMs: options.wakeKeepAliveMs,
     });
-    const mcpRouter = new McpRouter(store, eventBus);
+    const docsManager = new WorkspaceDocsManager(dataDirectory);
+    let boardServiceRef: BoardService | null = null;
+    const secretPromptHub = new SecretPromptHub({
+        eventBus: eventBus,
+        isWebUiActive: () => settings.webUi.enabled == true && webUiHandle != null,
+        hasConnectedWebClients: () => (webUiHandle?.connectedClientCount?.() ?? 0) > 0,
+        openWebUi: async () => {
+            if(webUiHandle == null) {
+                return { opened: false };
+            }
+            const issued = webUiHandle.issueTicket();
+            const opener = options.openWebUiBrowser ?? openUrlInBrowser;
+            const opened = opener(issued.url);
+            return { opened: opened, url: issued.url };
+        },
+        openFallbackBrowser: options.openFallbackBrowser,
+        onSaved: (saved) => {
+            if(saved.agentId == null || boardServiceRef == null) {
+                return;
+            }
+            try {
+                boardServiceRef.sendMessage({
+                    to: [saved.agentId],
+                    kind: "notice",
+                    text: `Secret saved: ${saved.file} · ${saved.key} (written directly to file; value is never shown in chat).`,
+                    topics: ["secret_saved"],
+                });
+            }
+            catch(ex) {
+                logger.warn(`wake-on-save notice failed for ${saved.agentId}: ${String(ex)}`);
+            }
+        },
+    });
+
+    const extraModules: McpExtraModuleProvider = {
+        getTools: (context) => {
+            const tools: ToolDefinition[] = [];
+            const runners = new Map<string, McpToolRunner>();
+            if(settings.modules.docs.enabled == true) {
+                const docsBundle = createDocsTools({
+                    manager: docsManager,
+                    resolveWorkspace: () => context.resolveWorkspaceRoot(),
+                    getSettings: () => settings,
+                });
+                tools.push(...docsBundle.tools);
+                for(const [name, runner] of docsBundle.runners) {
+                    runners.set(name, runner);
+                }
+            }
+            if(settings.modules.secrets.enabled == true) {
+                const secretsBundle = createSecretsTools({
+                    promptHub: secretPromptHub,
+                    resolveWorkspaceRoot: () => context.resolveWorkspaceRoot(),
+                    resolveRequester: () => context.resolveRequester(),
+                });
+                for(const entry of secretsBundle.tools) {
+                    tools.push(entry.definition);
+                    runners.set(entry.definition.name, entry.runner);
+                }
+            }
+            return { tools: tools, runners: runners };
+        },
+        getInstructions: () => {
+            const list: string[] = [];
+            if(settings.modules.docs.enabled == true) {
+                list.push(DOCS_INSTRUCTIONS);
+            }
+            if(settings.modules.secrets.enabled == true) {
+                list.push(SECRETS_INSTRUCTIONS);
+            }
+            return list;
+        },
+    };
+
+    const mcpRouter = new McpRouter(store, eventBus, extraModules);
     let closeDaemon: () => Promise<void> = async () => undefined;
     let reloadSettingsFn: () => Promise<ServerInfo> = async () => getServerInfo();
 
     const boardService = new BoardService(store, eventBus, getServerInfo, {
         homeDirectory: options.homeDirectory,
+        docsManager: docsManager,
+        secretPromptHub: secretPromptHub,
         reloadSettings: () => reloadSettingsFn(),
         stopServer: () => closeDaemon(),
         restartServer: async () => {
@@ -141,6 +228,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             await ensureServerRunning({ dataDirectory: dataDirectory });
         },
     });
+    boardServiceRef = boardService;
 
     const applyWebUiSettings = async (next: ConcosSettings): Promise<void> => {
         const runtime = options.webUiRuntime ?? DEFAULT_WEB_UI_RUNTIME;
@@ -300,6 +388,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     catch(ex) {
         unsubscribeBroadcast();
         wakeHub.close();
+        docsManager.close();
+        await secretPromptHub.close().catch(() => undefined);
         await ipcServer.close().catch(() => undefined);
         database.close();
         throw ex;
@@ -326,6 +416,10 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         clearInterval(heartbeatTimer);
         unsubscribeBroadcast();
         wakeHub.close();
+        docsManager.close();
+        await secretPromptHub.close().catch((ex) => {
+            logger.error(ex, "closing secret prompt hub failed");
+        });
         if(webUiHandle != null) {
             const handle = webUiHandle;
             webUiHandle = null;
@@ -355,6 +449,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         wakeHub: wakeHub,
         mcpRouter: mcpRouter,
         boardService: boardService,
+        docsManager: docsManager,
+        secretPromptHub: secretPromptHub,
         getServerInfo: getServerInfo,
         reloadSettings: reloadSettings,
         close: closeDaemon,

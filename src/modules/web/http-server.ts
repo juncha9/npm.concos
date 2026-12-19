@@ -220,6 +220,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         host: LOOPBACK_HOST,
         port: boundPort,
         url: baseUrl,
+        connectedClientCount: () => wsHub.clientCount,
         issueTicket() {
             return auth.issueTicket(baseUrl);
         },

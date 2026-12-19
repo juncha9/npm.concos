@@ -598,9 +598,30 @@ describe("concos mcp over stdio", () => {
         const codex = await connectBridge();
 
         const tools = await claude.listTools();
-        expect(tools.tools.map((tool) => tool.name).sort()).toEqual(
-            ["check_in", "inspect_agent", "join", "leave", "read_messages", "remove_messages", "send_message", "task"]
-        );
+        expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
+            "check_in",
+            "docs_changes",
+            "docs_list",
+            "docs_outline",
+            "docs_read",
+            "docs_search",
+            "env_comment",
+            "env_diff",
+            "env_files",
+            "env_get",
+            "env_list",
+            "env_rename",
+            "env_run",
+            "env_set",
+            "env_unset",
+            "inspect_agent",
+            "join",
+            "leave",
+            "read_messages",
+            "remove_messages",
+            "send_message",
+            "task",
+        ]);
         expect(claude.getInstructions()).toContain("check_in");
 
         const ui = await callTool(claude, "join", { display_name: "UI", client: "Claude Code", working_directory: workDirectory });
@@ -749,7 +770,30 @@ describe("concos mcp over stdio", () => {
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }));
         const tools = (await answerTo(2)).result.tools;
-        expect(tools.map((tool: any) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_messages", "leave"]);
+        expect(tools.map((tool: any) => tool.name)).toEqual([
+            "join",
+            "check_in",
+            "task",
+            "inspect_agent",
+            "send_message",
+            "read_messages",
+            "remove_messages",
+            "leave",
+            "docs_list",
+            "docs_outline",
+            "docs_read",
+            "docs_search",
+            "docs_changes",
+            "env_files",
+            "env_list",
+            "env_get",
+            "env_set",
+            "env_unset",
+            "env_rename",
+            "env_comment",
+            "env_diff",
+            "env_run",
+        ]);
         expect(tools.every((tool: any) => tool.inputSchema.type == "object" && tool.execution.taskSupport == "forbidden")).toBe(true);
 
         sendLine(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "resources/list", params: {} }));
@@ -760,11 +804,11 @@ describe("concos mcp over stdio", () => {
         const missing = await callTool(5, "join", { display_name: "", extra: true });
         expect(missing.isError).toBe(true);
         expect(missing.content[0].text).toBe("Invalid arguments for tool join: client is required; working_directory is required; display_name must not be empty; extra is not a join argument. join takes display_name, client, working_directory, workspace_root, resume_handle");
-        // one another tool takes names that tool: `role` belongs to check_in, `to` to send_message
+        // one another tool takes names that tool: `role` belongs to check_in, `to` to send_message / env_rename
         const misplaced = await callTool(8, "join", { display_name: "Dev", client: "raw", working_directory: process.cwd(), role: "owner" });
         expect(misplaced.content[0].text).toBe("Invalid arguments for tool join: role is not a join argument; check_in takes it. join takes display_name, client, working_directory, workspace_root, resume_handle");
         const wrongTypes = await callTool(6, "check_in", { status: "sleeping", received_message_ids: [1.5], to: 3 });
-        expect(wrongTypes.content[0].text).toMatch(/^Invalid arguments for tool check_in: status must be one of working, waiting, idle, finished; received_message_ids\[0\] must be an integer; to is not a check_in argument; send_message takes it\. check_in takes handle, display_name, status, role, /);
+        expect(wrongTypes.content[0].text).toMatch(/^Invalid arguments for tool check_in: status must be one of working, waiting, idle, finished; received_message_ids\[0\] must be an integer; to is not a check_in argument; send_message, env_rename take it\. check_in takes handle, display_name, status, role, /);
         const withoutArguments = await callTool(7, "read_messages");
         expect(withoutArguments).toEqual({ content: [{ type: "text", text: "call join first: this concos server has no join yet, as after a restart. Join with the resume_handle your session was given to keep your card, or pass handle" }], isError: true });
 

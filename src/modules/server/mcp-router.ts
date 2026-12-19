@@ -124,7 +124,7 @@ export class McpRouter {
         return { tools: tools, runners: runners };
     }
 
-    openSession(input: McpOpenInput = {}): { sessionId: string; version: string } {
+    openSession(input: McpOpenInput = {}): { sessionId: string; version: string; instructions: string } {
         const sessionId = input.resumeSessionId != null && input.resumeSessionId != ""
             ? input.resumeSessionId
             : `mcp_${crypto.randomBytes(8).toString("hex")}`;
@@ -137,7 +137,7 @@ export class McpRouter {
             if(input.cwd != null && input.cwd.trim() != "") {
                 existing.cwd = input.cwd.trim();
             }
-            return { sessionId: existing.sessionId, version: CONCOS_VERSION };
+            return { sessionId: existing.sessionId, version: CONCOS_VERSION, instructions: this.buildInstructions() };
         }
 
         const logger = $logger.child({ context: "mcp-router", session_id: sessionId });
@@ -234,7 +234,7 @@ export class McpRouter {
             }
         }
 
-        return { sessionId: sessionId, version: CONCOS_VERSION };
+        return { sessionId: sessionId, version: CONCOS_VERSION, instructions: instructions };
     }
 
     async handleRequest(input: McpRequestInput): Promise<McpRequestResult> {
