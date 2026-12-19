@@ -1,0 +1,9 @@
+export const DEFAULT_MAX_BYTES = 24 * 1024;
+export const MIN_MAX_BYTES = 1024;
+export const INTRO_MIN_BYTES = 200;
+export const TITLE_MAX_CHARS = 80;
+export const EXCERPT_BYTES = 160;
+export const SEARCH_LIMIT_DEFAULT = 20;
+export const SEARCH_LIMIT_MAX = 50;
+export const COUNT_MAX_FILES = 5000;
+export const COUNT_MAX_MS = 2000;
