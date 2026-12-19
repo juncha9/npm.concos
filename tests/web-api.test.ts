@@ -1,0 +1,298 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { RoomError } from "../src/modules/store/room-error";
+import { createWebUiServer } from "../src/modules/web";
+import type { WebBoardBackend, WebUiServer } from "../src/modules/web";
+
+function createSpyBackend() {
+    const backend: WebBoardBackend = {
+        getServerInfo: vi.fn(() => ({
+            version: "0.5.0",
+            pid: 12345,
+            startedAt: "2026-12-19T00:00:00.000Z",
+            dataDirectory: "C:\\data\\concos",
+            ipcEndpoint: "\\\\.\\pipe\\concos-1234",
+            webUi: { enabled: true, url: "http://127.0.0.1:4321" },
+        })),
+        getOverview: vi.fn((messageLimit?: number) => ({
+            agents: [],
+            messages: [],
+            message_count: messageLimit ?? 50,
+            tasks: [],
+            activity: { events_per_minute: [1, 2, 3], active_agent_count: 2 },
+            unread_for_person: 1,
+        })),
+        getAgentDetail: vi.fn((agentId: string) => {
+            if(agentId === "missing") {
+                return null;
+            }
+            return {
+                agent: {
+                    agent_id: agentId,
+                    name: "AK:A 개발02",
+                    client: "Antigravity",
+                    human: false,
+                    status: "working" as const,
+                    role: "개발, 구현",
+                    task: "#122 웹 UI",
+                    next_step: "테스트",
+                    blocker: "",
+                    blocker_since: null,
+                    editing: [],
+                    recent_folders: [],
+                    workspace_path: "C:\\projects\\me\\npm.concos",
+                    working_directory: "C:\\projects\\me\\npm.concos-wt-webui",
+                    current_directory: null,
+                    updated_at: "2026-12-19T00:00:00.000Z",
+                    online: true,
+                    stale: false,
+                    left: false,
+                    ended: false,
+                    pending_count: 0,
+                    concos_version: "0.5.0",
+                    context: { tokens: 42_000, window: 200_000, at: "2026-12-19T00:00:00.000Z" },
+                    issues: [],
+                },
+                pending: [],
+                checkpoints: [],
+            };
+        }),
+        getMessageDetail: vi.fn((messageId: number) => {
+            if(messageId === 999) {
+                return null;
+            }
+            return {
+                id: messageId,
+                at: "2026-12-19T00:00:00.000Z",
+                from_name: "AK:A 마스터",
+                from_client: "Antigravity",
+                from_human: false,
+                to_name: "AK:A 개발02",
+                recipients: [],
+                to_agent_id: "agt_1",
+                to_human: false,
+                topics: ["task_122"],
+                posted: false,
+                edited_at: null,
+                resolved: false,
+                waiting_on: ["AK:A 개발02"],
+                waiting_on_participants: [],
+                kind: "note" as const,
+                reply_to: null,
+                text: "Hello from test",
+            };
+        }),
+        searchMessages: vi.fn(() => ({ messages: [] })),
+        getTaskDetail: vi.fn((taskId: number) => {
+            if(taskId === 404) {
+                throw new RoomError("Task #404 not found.");
+            }
+            return {
+                id: taskId,
+                status: "open" as const,
+                title: "Opt-in Web UI",
+                created_at: "2026-12-19T00:00:00.000Z",
+                updated_at: "2026-12-19T00:00:00.000Z",
+                instructions: [],
+                progress: [],
+            };
+        }),
+        editAgentName: vi.fn(() => ({ changed: true })),
+        editAgentRole: vi.fn(() => ({ updated: true as const })),
+        sendMessage: vi.fn(() => ({ id: 42 })),
+        deleteMessage: vi.fn((id: number) => ({ removed: [id] })),
+        deleteReadMessages: vi.fn(() => ({ removed: 3 })),
+        askTidyNotices: vi.fn(() => ({ sent: 2 })),
+        retireAgent: vi.fn(() => ({ moved_to: null })),
+        retireFlagged: vi.fn(() => ({ retired: 1 })),
+        deleteEndedAgent: vi.fn(() => ({ removed: 1, kept: 0 })),
+        clearEndedAgents: vi.fn(() => ({ removed: 4, kept: 1 })),
+        updateTaskStatus: vi.fn((id, status) => ({
+            id,
+            status,
+            title: "Opt-in Web UI",
+            updated_at: "2026-12-19T00:00:00.000Z",
+        })),
+        deleteTask: vi.fn((id) => ({ deleted: id, title: "Opt-in Web UI" })),
+        wakeAll: vi.fn(() => ({ queued: 2, noted: 1, failed: 0 })),
+        subscribe: vi.fn(() => () => {}),
+    };
+    return backend;
+}
+
+function requestJson(
+    server: WebUiServer,
+    cookie: string,
+    method: string,
+    requestPath: string,
+    body?: unknown
+): Promise<{ statusCode: number; headers: http.IncomingHttpHeaders; body: string; json: unknown }> {
+    return new Promise((resolve, reject) => {
+        const headers: Record<string, string> = {
+            Host: `127.0.0.1:${server.port}`,
+            Cookie: cookie,
+        };
+        if(method !== "GET" && method !== "HEAD") {
+            headers.Origin = server.url;
+            headers["X-Concos-UI"] = "1";
+        }
+        let serialized: string | undefined;
+        if(body !== undefined) {
+            headers["Content-Type"] = "application/json";
+            serialized = JSON.stringify(body);
+        }
+        const request = http.request(
+            { host: "127.0.0.1", port: server.port, method, path: requestPath, headers },
+            (response) => {
+                const chunks: Buffer[] = [];
+                response.on("data", (chunk: Buffer) => chunks.push(chunk));
+                response.on("end", () => {
+                    const text = Buffer.concat(chunks).toString("utf8");
+                    let parsed: unknown = null;
+                    try {
+                        parsed = JSON.parse(text);
+                    }
+                    catch {
+                        parsed = null;
+                    }
+                    resolve({ statusCode: response.statusCode ?? 0, headers: response.headers, body: text, json: parsed });
+                });
+            }
+        );
+        request.on("error", reject);
+        if(serialized != null) {
+            request.write(serialized);
+        }
+        request.end();
+    });
+}
+
+async function login(server: WebUiServer): Promise<string> {
+    const ticket = server.issueTicket();
+    const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
+        const req = http.request(
+            {
+                host: "127.0.0.1",
+                port: server.port,
+                method: "GET",
+                path: `/auth?ticket=${ticket.ticket}`,
+                headers: { Host: `127.0.0.1:${server.port}` },
+            },
+            resolve
+        );
+        req.on("error", reject);
+        req.end();
+    });
+    response.resume();
+    return (response.headers["set-cookie"]?.[0] ?? "").split(";")[0];
+}
+
+describe("web UI HTTP API and static asset serving", () => {
+    const servers: WebUiServer[] = [];
+    const distWebDirectory = path.resolve("dist/web");
+
+    beforeAll(() => {
+        execFileSync(process.execPath, [path.resolve("scripts/build-web.mjs")], { stdio: "pipe" });
+    });
+
+    afterEach(async () => {
+        for(const server of servers.splice(0)) {
+            await server.close();
+        }
+    });
+
+    it("serves all 19 API endpoints and forwards arguments to WebBoardBackend", async () => {
+        const backend = createSpyBackend();
+        const server = await createWebUiServer({ backend, port: 0, staticDirectory: distWebDirectory });
+        servers.push(server);
+        const cookie = await login(server);
+
+        expect((await requestJson(server, cookie, "GET", "/api/server")).statusCode).toBe(200);
+        expect((await requestJson(server, cookie, "GET", "/api/overview?messageLimit=25")).json).toMatchObject({ message_count: 25 });
+        expect(backend.getOverview).toHaveBeenCalledWith(25);
+
+        expect((await requestJson(server, cookie, "GET", "/api/agents/agt_1")).statusCode).toBe(200);
+        expect((await requestJson(server, cookie, "GET", "/api/agents/missing")).statusCode).toBe(404);
+
+        expect((await requestJson(server, cookie, "PATCH", "/api/agents/agt_1/name", { displayName: "새이름" })).json).toEqual({ changed: true });
+        expect(backend.editAgentName).toHaveBeenCalledWith("agt_1", "새이름");
+
+        expect((await requestJson(server, cookie, "PATCH", "/api/agents/agt_1/role", { role: "검토" })).json).toEqual({ updated: true });
+        expect(backend.editAgentRole).toHaveBeenCalledWith("agt_1", "검토");
+
+        expect((await requestJson(server, cookie, "POST", "/api/agents/agt_1/takedown")).json).toEqual({ moved_to: null });
+        expect((await requestJson(server, cookie, "POST", "/api/agents/takedown-flagged")).json).toEqual({ retired: 1 });
+        expect((await requestJson(server, cookie, "DELETE", "/api/agents/agt_1/ended")).json).toEqual({ removed: 1, kept: 0 });
+        expect((await requestJson(server, cookie, "DELETE", "/api/agents/ended")).json).toEqual({ removed: 4, kept: 1 });
+
+        expect((await requestJson(server, cookie, "GET", "/api/messages/search?query=hello&topic=task_122&sender=master&limit=10")).statusCode).toBe(200);
+        expect(backend.searchMessages).toHaveBeenCalledWith({ query: "hello", topic: "task_122", sender: "master", limit: 10 });
+
+        expect((await requestJson(server, cookie, "GET", "/api/messages/7")).json).toMatchObject({ id: 7 });
+        expect((await requestJson(server, cookie, "GET", "/api/messages/999")).statusCode).toBe(404);
+
+        expect((await requestJson(server, cookie, "POST", "/api/messages", {
+            to: ["agt_1"],
+            text: "작업 확인",
+            kind: "question",
+            topics: ["task_122"],
+            replyTo: 7,
+        })).json).toEqual({ id: 42 });
+        expect(backend.sendMessage).toHaveBeenCalledWith({
+            to: ["agt_1"],
+            text: "작업 확인",
+            kind: "question",
+            topics: ["task_122"],
+            replyTo: 7,
+        });
+
+        expect((await requestJson(server, cookie, "DELETE", "/api/messages/7")).json).toEqual({ removed: [7] });
+        expect((await requestJson(server, cookie, "POST", "/api/messages/delete-read")).json).toEqual({ removed: 3 });
+        expect((await requestJson(server, cookie, "POST", "/api/messages/tidy-notices")).json).toEqual({ sent: 2 });
+
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/122?progressLimit=15&beforeEntryId=9")).statusCode).toBe(200);
+        expect(backend.getTaskDetail).toHaveBeenCalledWith(122, 15, 9);
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/404")).statusCode).toBe(400);
+
+        expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "waiting", waitingOn: "사용자 확인" })).json).toMatchObject({ id: 122, status: "waiting" });
+        expect(backend.updateTaskStatus).toHaveBeenCalledWith(122, "waiting", "사용자 확인");
+
+        expect((await requestJson(server, cookie, "DELETE", "/api/tasks/122")).json).toEqual({ deleted: 122, title: "Opt-in Web UI" });
+        expect((await requestJson(server, cookie, "POST", "/api/wake/all")).json).toEqual({ queued: 2, noted: 1, failed: 0 });
+    });
+
+    it("returns 400 on invalid payloads and serves built dist/web/ static assets", async () => {
+        const backend = createSpyBackend();
+        const server = await createWebUiServer({ backend, port: 0, staticDirectory: distWebDirectory });
+        servers.push(server);
+        const cookie = await login(server);
+
+        expect((await requestJson(server, cookie, "POST", "/api/messages", { to: "all", text: "   " })).statusCode).toBe(400);
+        expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "invalid" })).statusCode).toBe(400);
+
+        expect(fs.existsSync(path.join(distWebDirectory, "index.html"))).toBe(true);
+        expect(fs.existsSync(path.join(distWebDirectory, "assets", "app.js"))).toBe(true);
+        expect(fs.existsSync(path.join(distWebDirectory, "assets", "styles.css"))).toBe(true);
+
+        const indexResponse = await requestJson(server, cookie, "GET", "/");
+        expect(indexResponse.statusCode).toBe(200);
+        expect(indexResponse.headers["content-type"]).toContain("text/html");
+        expect(indexResponse.headers["content-security-policy"]).toContain("script-src 'self'");
+        expect(indexResponse.body).toContain('/assets/app.js');
+
+        const jsResponse = await requestJson(server, cookie, "GET", "/assets/app.js");
+        expect(jsResponse.statusCode).toBe(200);
+        expect(jsResponse.headers["content-type"]).toContain("application/javascript");
+        expect(jsResponse.body).toContain("X-Concos-UI");
+
+        const cssResponse = await requestJson(server, cookie, "GET", "/assets/styles.css");
+        expect(cssResponse.statusCode).toBe(200);
+        expect(cssResponse.headers["content-type"]).toContain("text/css");
+
+        const traversal = await requestJson(server, cookie, "GET", "/assets/../package.json");
+        expect(traversal.statusCode).toBe(404);
+    });
+});

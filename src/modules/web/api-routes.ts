@@ -1,0 +1,309 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { MESSAGE_KINDS, TASK_STATUSES } from "../../_defs";
+import type { MessageKind, TaskStatus } from "../../_defs";
+import { RoomError } from "../store/room-error";
+import type { WebBoardBackend } from "./types";
+
+const MAX_JSON_BODY_BYTES = 256 * 1024;
+const VALID_MESSAGE_KINDS = new Set<string>(MESSAGE_KINDS);
+const VALID_TASK_STATUSES = new Set<string>(TASK_STATUSES);
+
+class BadRequestError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "BadRequestError";
+    }
+}
+
+class PayloadTooLargeError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "PayloadTooLargeError";
+    }
+}
+
+function sendJson(response: ServerResponse, statusCode: number, payload: unknown): void {
+    const body = JSON.stringify(payload);
+    response.statusCode = statusCode;
+    response.setHeader("Content-Type", "application/json; charset=utf-8");
+    response.end(body);
+}
+
+async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for await (const chunk of request) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buffer.length;
+        if(totalBytes > MAX_JSON_BODY_BYTES) {
+            throw new PayloadTooLargeError("Request body exceeds 256 KiB limit.");
+        }
+        chunks.push(buffer);
+    }
+    if(totalBytes === 0) {
+        return {};
+    }
+    const raw = Buffer.concat(chunks).toString("utf8").trim();
+    if(raw === "") {
+        return {};
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(raw);
+    }
+    catch {
+        throw new BadRequestError("Request body must be valid JSON.");
+    }
+    if(parsed == null || typeof parsed !== "object" || Array.isArray(parsed) == true) {
+        throw new BadRequestError("Request body must be a JSON object.");
+    }
+    return parsed as Record<string, unknown>;
+}
+
+function parsePositiveInteger(value: string | null, fieldName: string): number {
+    if(value == null || /^\d+$/.test(value) == false) {
+        throw new BadRequestError(`${fieldName} must be a positive integer.`);
+    }
+    const parsed = Number(value);
+    if(Number.isSafeInteger(parsed) == false || parsed <= 0) {
+        throw new BadRequestError(`${fieldName} must be a positive integer.`);
+    }
+    return parsed;
+}
+
+function parseOptionalPositiveInteger(value: string | null, fieldName: string): number | undefined {
+    if(value == null || value.trim() === "") {
+        return undefined;
+    }
+    return parsePositiveInteger(value.trim(), fieldName);
+}
+
+function decodeSegment(segment: string): string {
+    try {
+        return decodeURIComponent(segment);
+    }
+    catch {
+        throw new BadRequestError("Invalid URL path encoding.");
+    }
+}
+
+export async function handleApiRequest(
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+    backend: WebBoardBackend
+): Promise<boolean> {
+    const method = (request.method ?? "GET").toUpperCase();
+    const pathname = url.pathname;
+    if(pathname.startsWith("/api/") == false) {
+        return false;
+    }
+
+    try {
+        if(method === "GET" && pathname === "/api/server") {
+            sendJson(response, 200, backend.getServerInfo());
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/overview") {
+            const messageLimit = parseOptionalPositiveInteger(url.searchParams.get("messageLimit"), "messageLimit");
+            sendJson(response, 200, backend.getOverview(messageLimit));
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/agents/takedown-flagged") {
+            sendJson(response, 200, backend.retireFlagged());
+            return true;
+        }
+
+        if(method === "DELETE" && pathname === "/api/agents/ended") {
+            sendJson(response, 200, backend.clearEndedAgents());
+            return true;
+        }
+
+        const agentNameMatch = /^\/api\/agents\/([^/]+)\/name$/.exec(pathname);
+        if(method === "PATCH" && agentNameMatch != null) {
+            const agentId = decodeSegment(agentNameMatch[1]);
+            const body = await readJsonBody(request);
+            if(typeof body.displayName !== "string") {
+                throw new BadRequestError("displayName must be a string.");
+            }
+            sendJson(response, 200, backend.editAgentName(agentId, body.displayName));
+            return true;
+        }
+
+        const agentRoleMatch = /^\/api\/agents\/([^/]+)\/role$/.exec(pathname);
+        if(method === "PATCH" && agentRoleMatch != null) {
+            const agentId = decodeSegment(agentRoleMatch[1]);
+            const body = await readJsonBody(request);
+            if(typeof body.role !== "string") {
+                throw new BadRequestError("role must be a string.");
+            }
+            sendJson(response, 200, backend.editAgentRole(agentId, body.role));
+            return true;
+        }
+
+        const agentTakedownMatch = /^\/api\/agents\/([^/]+)\/takedown$/.exec(pathname);
+        if(method === "POST" && agentTakedownMatch != null) {
+            const agentId = decodeSegment(agentTakedownMatch[1]);
+            sendJson(response, 200, backend.retireAgent(agentId));
+            return true;
+        }
+
+        const agentEndedMatch = /^\/api\/agents\/([^/]+)\/ended$/.exec(pathname);
+        if(method === "DELETE" && agentEndedMatch != null) {
+            const agentId = decodeSegment(agentEndedMatch[1]);
+            sendJson(response, 200, backend.deleteEndedAgent(agentId));
+            return true;
+        }
+
+        const agentDetailMatch = /^\/api\/agents\/([^/]+)$/.exec(pathname);
+        if(method === "GET" && agentDetailMatch != null) {
+            const agentId = decodeSegment(agentDetailMatch[1]);
+            const detail = backend.getAgentDetail(agentId);
+            if(detail == null) {
+                sendJson(response, 404, { error: "Agent not found." });
+                return true;
+            }
+            sendJson(response, 200, detail);
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/messages/search") {
+            const query = url.searchParams.get("query") ?? undefined;
+            const topic = url.searchParams.get("topic") ?? undefined;
+            const sender = url.searchParams.get("sender") ?? undefined;
+            const limit = parseOptionalPositiveInteger(url.searchParams.get("limit"), "limit");
+            sendJson(response, 200, backend.searchMessages({ query, topic, sender, limit }));
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/messages") {
+            const body = await readJsonBody(request);
+            const rawTo = body.to;
+            let to: string[] | "all";
+            if(rawTo === "all") {
+                to = "all";
+            }
+            else if(Array.isArray(rawTo) == true && rawTo.every((item) => typeof item === "string") == true) {
+                to = rawTo as string[];
+            }
+            else {
+                throw new BadRequestError("to must be 'all' or an array of agent IDs.");
+            }
+            if(typeof body.text !== "string" || body.text.trim() === "") {
+                throw new BadRequestError("text must be a non-empty string.");
+            }
+            let kind: MessageKind | undefined;
+            if(body.kind != null) {
+                if(typeof body.kind !== "string" || VALID_MESSAGE_KINDS.has(body.kind) == false) {
+                    throw new BadRequestError(`kind must be one of: ${MESSAGE_KINDS.join(", ")}.`);
+                }
+                kind = body.kind as MessageKind;
+            }
+            let topics: string[] | undefined;
+            if(body.topics != null) {
+                if(Array.isArray(body.topics) == false || body.topics.every((item) => typeof item === "string") == false) {
+                    throw new BadRequestError("topics must be an array of strings.");
+                }
+                topics = body.topics as string[];
+            }
+            let replyTo: number | null | undefined;
+            if(body.replyTo === null) {
+                replyTo = null;
+            }
+            else if(body.replyTo !== undefined) {
+                if(typeof body.replyTo !== "number" || Number.isSafeInteger(body.replyTo) == false || body.replyTo <= 0) {
+                    throw new BadRequestError("replyTo must be a positive integer or null.");
+                }
+                replyTo = body.replyTo;
+            }
+            sendJson(response, 200, backend.sendMessage({ to, text: body.text, kind, topics, replyTo }));
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/messages/delete-read") {
+            sendJson(response, 200, backend.deleteReadMessages());
+            return true;
+        }
+
+        if(method === "POST" && pathname === "/api/messages/tidy-notices") {
+            sendJson(response, 200, backend.askTidyNotices());
+            return true;
+        }
+
+        const messageIdMatch = /^\/api\/messages\/([^/]+)$/.exec(pathname);
+        if(messageIdMatch != null) {
+            const messageId = parsePositiveInteger(decodeSegment(messageIdMatch[1]), "messageId");
+            if(method === "GET") {
+                const detail = backend.getMessageDetail(messageId);
+                if(detail == null) {
+                    sendJson(response, 404, { error: "Message not found." });
+                    return true;
+                }
+                sendJson(response, 200, detail);
+                return true;
+            }
+            if(method === "DELETE") {
+                sendJson(response, 200, backend.deleteMessage(messageId));
+                return true;
+            }
+        }
+
+        const taskStatusMatch = /^\/api\/tasks\/([^/]+)\/status$/.exec(pathname);
+        if(method === "PATCH" && taskStatusMatch != null) {
+            const taskId = parsePositiveInteger(decodeSegment(taskStatusMatch[1]), "taskId");
+            const body = await readJsonBody(request);
+            if(typeof body.status !== "string" || VALID_TASK_STATUSES.has(body.status) == false) {
+                throw new BadRequestError(`status must be one of: ${TASK_STATUSES.join(", ")}.`);
+            }
+            let waitingOn: string | null | undefined;
+            if(body.waitingOn === null) {
+                waitingOn = null;
+            }
+            else if(body.waitingOn !== undefined) {
+                if(typeof body.waitingOn !== "string") {
+                    throw new BadRequestError("waitingOn must be a string or null.");
+                }
+                waitingOn = body.waitingOn;
+            }
+            sendJson(response, 200, backend.updateTaskStatus(taskId, body.status as TaskStatus, waitingOn));
+            return true;
+        }
+
+        const taskIdMatch = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
+        if(taskIdMatch != null) {
+            const taskId = parsePositiveInteger(decodeSegment(taskIdMatch[1]), "taskId");
+            if(method === "GET") {
+                const progressLimit = parseOptionalPositiveInteger(url.searchParams.get("progressLimit"), "progressLimit");
+                const beforeEntryId = parseOptionalPositiveInteger(url.searchParams.get("beforeEntryId"), "beforeEntryId");
+                sendJson(response, 200, backend.getTaskDetail(taskId, progressLimit, beforeEntryId ?? null));
+                return true;
+            }
+            if(method === "DELETE") {
+                sendJson(response, 200, backend.deleteTask(taskId));
+                return true;
+            }
+        }
+
+        if(method === "POST" && pathname === "/api/wake/all") {
+            sendJson(response, 200, backend.wakeAll());
+            return true;
+        }
+
+        sendJson(response, 404, { error: "Not found." });
+        return true;
+    }
+    catch(error) {
+        if(error instanceof PayloadTooLargeError) {
+            sendJson(response, 413, { error: error.message });
+            return true;
+        }
+        if(error instanceof BadRequestError || error instanceof RoomError) {
+            sendJson(response, 400, { error: error.message });
+            return true;
+        }
+        sendJson(response, 500, { error: "Internal server error." });
+        return true;
+    }
+}
