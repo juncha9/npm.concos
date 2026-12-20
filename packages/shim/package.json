@@ -1,20 +1,14 @@
 {
-  "name": "concos-mcp-shim-darwin-arm64",
+  "name": "concos-mcp-shim",
   "version": "1.0.0",
-  "description": "Native concos-shim binary for macOS arm64",
+  "description": "Native concos-shim binaries for concos-mcp (Windows, macOS, Linux on x64 and arm64)",
   "license": "AGPL-3.0-or-later",
   "author": "juncha9 (https://github.com/juncha9)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/juncha9/npm.concos.git",
-    "directory": "packages/shim-darwin-arm64"
+    "directory": "packages/shim"
   },
-  "os": [
-    "darwin"
-  ],
-  "cpu": [
-    "arm64"
-  ],
   "files": [
     "bin"
   ],

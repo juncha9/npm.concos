@@ -329,24 +329,19 @@ export interface WebBoardBackend {
 
 ### 8.4 OS별 `optionalDependencies` 패키징 및 `setup.ts` 등록
 
-- npm 선택 패키지 이름 규칙 (scope 없이 `concos-mcp` 형제 패키지 또는 `@concos-mcp/shim-<os>-<arch>` — `package.json`의 `optionalDependencies`로 선언):
-  - `concos-mcp-shim-win32-x64` (`os: ["win32"]`, `cpu: ["x64"]`)
-  - `concos-mcp-shim-win32-arm64` (`os: ["win32"]`, `cpu: ["arm64"]`)
-  - `concos-mcp-shim-darwin-arm64` (`os: ["darwin"]`, `cpu: ["arm64"]`)
-  - `concos-mcp-shim-darwin-x64` (`os: ["darwin"]`, `cpu: ["x64"]`)
-  - `concos-mcp-shim-linux-x64` (`os: ["linux"]`, `cpu: ["x64"]`)
-  - `concos-mcp-shim-linux-arm64` (`os: ["linux"]`, `cpu: ["arm64"]`)
-  (npm 조직 scope 등록 없이 기존 `concos-mcp`와 같은 네임스페이스로 바로 게시 가능하도록 `concos-mcp-shim-<os>-<arch>`를 사용한다.)
+- npm 선택 패키지는 `concos-mcp-shim` 하나다(본체 `package.json`의 `optionalDependencies`로 선언) · 2026-12-20 사용자 결정:
+  - 여섯 바이너리를 `bin/<os>-<arch>/concos-shim(.exe)`에 함께 담는다: `win32-x64`, `win32-arm64`, `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`.
+  - 처음에는 OS·CPU마다 패키지를 나눴다(`concos-mcp-shim-<os>-<arch>` 1.0.0, 어느 본체 버전도 쓰지 않아 unpublish 대상). 여섯을 합쳐도 내려받는 크기가 약 1.2 MB라 나눠서 아끼는 양이 작고, 올릴 때마다 패키지 6개를 승인해야 했다.
 - 심 버전은 본체와 따로 둔다 · 2026-12-20 사용자 결정(본체 릴리스마다 패키지 7개를 올리는 배포가 복잡해서):
-  - 심의 버전은 `shim/Cargo.toml`이 정하고, 여섯 `packages/shim-*/package.json`과 본체 `optionalDependencies`의 고정 값이 그 버전과 같다(`tests/shim-setup.test.ts`가 확인). 본체 `package.json`의 `version`과는 무관하다.
+  - 심의 버전은 `shim/Cargo.toml`이 정하고, `packages/shim/package.json`과 본체 `optionalDependencies`의 고정 값이 그 버전과 같다(`tests/shim-setup.test.ts`가 확인). 본체 `package.json`의 `version`과는 무관하다.
   - 심과 본체는 따로 배포한다(2026-12-20 사용자 결정, 예전 심이 본체 배포에 섞여 나가지 않게).
-  - 심 배포 `npm run release:shim`(`scripts/publish-shim.mjs`): `shim/**`가 바뀌어 심 버전을 올렸을 때만 돌린다. HEAD에 `shim/ver/<버전>` 태그를 만들어 push하고(이 태그가 `build-shim` 워크플로를 시작한다), `gh`로 그 실행이 끝나기를 기다렸다가 `staged-shim-packages` 결과물을 받아 여섯 심만 올린다. 받는 실행은 그 태그의 커밋에서 돈 것만 쓰고, 태그 뒤에 `shim/`이 바뀌었으면 멈춘다. 미리 받아 둔 결과물은 `-- --shims <dir>`로 넘긴다. `-- --dry-run`은 태그를 만들거나 push하지 않는다.
+  - 심 배포 `npm run release:shim`(`scripts/publish-shim.mjs`): `shim/**`가 바뀌어 심 버전을 올렸을 때만 돌린다. HEAD에 `shim/ver/<버전>` 태그를 만들어 push하고(이 태그가 `build-shim` 워크플로를 시작한다), `gh`로 그 실행이 끝나기를 기다렸다가 `staged-shim-packages` 결과물을 받아 `concos-mcp-shim`만 올린다. 받는 실행은 그 태그의 커밋에서 돈 것만 쓰고, 태그 뒤에 `shim/`이 바뀌었으면 멈춘다. 미리 받아 둔 결과물은 `-- --shims <dir>`로 넘긴다. `-- --dry-run`은 태그를 만들거나 push하지 않는다.
   - 본체 배포 `npm run release`(`scripts/publish-release.mjs`, 또는 `npm publish`): 본체만 올린다. 스크립트는 고정해 둔 심 버전이 npm에 없으면 멈춘다.
   - 심과 서버가 주고받는 계약(`runtime.json`, IPC)을 깨는 변경은 심 버전을 올리고 본체의 고정 값도 함께 바꾼다.
 - 바이너리 탐색 순서 (`src/modules/cli/shim-resolver.ts`):
   1. `CONCOS_NO_NATIVE_SHIM=1`이면 `null` 반환(Node 폴백).
   2. `CONCOS_SHIM_BIN` 환경변수 경로가 존재하면 사용(테스트·개발용).
-  3. `optionalDependencies` 패키지(`concos-mcp-shim-<platform>-<arch>/bin/concos-shim(.exe)`).
+  3. `optionalDependencies` 패키지(`concos-mcp-shim/bin/<platform>-<arch>/concos-shim(.exe)`).
   4. 저장소 로컬 빌드(`shim/target/release/concos-shim(.exe)` 또는 `dist/bin/concos-shim(.exe)`).
   5. 없으면 `null`(기존 `node --max-semi-space-size=1 dist/cli.js` 폴백).
 - `setup.ts` 통합:
@@ -359,7 +354,7 @@ export interface WebBoardBackend {
 | --- | --- | --- |
 | **worktree 경로** | `C:\projects\me\npm.concos-wt-shim` | `C:\projects\me\npm.concos-wt-pkg` |
 | **브랜치** | `dev/feature/rust-shim` | `dev/feature/shim-packaging` |
-| **소유 파일** | `shim/**`, `tests/rust-shim.e2e.test.ts` | `src/modules/cli/shim-resolver.ts`, `src/modules/cli/setup.ts`, `src/modules/server/lifecycle.ts`(`runtime.json` 기록 추가), `packages/shim-*/package.json`, `scripts/stage-shim-packages.mjs`, `.github/workflows/build-shim.yml`, `package.json`(`optionalDependencies` 추가), `tests/shim-setup.test.ts` |
+| **소유 파일** | `shim/**`, `tests/rust-shim.e2e.test.ts` | `src/modules/cli/shim-resolver.ts`, `src/modules/cli/setup.ts`, `src/modules/server/lifecycle.ts`(`runtime.json` 기록 추가), `packages/shim/package.json`, `scripts/stage-shim-packages.mjs`, `.github/workflows/build-shim.yml`, `package.json`(`optionalDependencies` 추가), `tests/shim-setup.test.ts` |
 | **수정 금지 영역** | `src/**`, `package.json`, `packages/**`, `.github/**` | `shim/**`, `tests/rust-shim.e2e.test.ts` |
 | **인수 기준** | `cargo test` + `cargo build --release` 통과 + `tests/rust-shim.e2e.test.ts` 통과(실제 `concos-shim.exe`로 MCP `join`/`check_in`, 서버 재시작 무중단 재연결, 훅 이벤트, Claude `wake.wait` 종료 코드 2 + stderr, stdin 종료 시 즉시 exit 0, Windows Private 메모리 실측값 출력 및 < 10 MB 확인) | `npm run typecheck` + `npm test` 통과 + `tests/shim-setup.test.ts` 통과(`shim-resolver` 우선순위·폴백, `setup.ts` 네이티브 심 등록·Node→심 업그레이드 감지·안전 해제, `runtime.json` 기록, `stage-shim-packages.mjs` 검증) |
 

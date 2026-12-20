@@ -2,13 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const SHIM_PACKAGES = [
-    { id: "win32-x64", packageDir: "shim-win32-x64", packageName: "concos-mcp-shim-win32-x64", rustTarget: "x86_64-pc-windows-msvc", binaryName: "concos-shim.exe", posixExecutable: false },
-    { id: "win32-arm64", packageDir: "shim-win32-arm64", packageName: "concos-mcp-shim-win32-arm64", rustTarget: "aarch64-pc-windows-msvc", binaryName: "concos-shim.exe", posixExecutable: false },
-    { id: "darwin-arm64", packageDir: "shim-darwin-arm64", packageName: "concos-mcp-shim-darwin-arm64", rustTarget: "aarch64-apple-darwin", binaryName: "concos-shim", posixExecutable: true },
-    { id: "darwin-x64", packageDir: "shim-darwin-x64", packageName: "concos-mcp-shim-darwin-x64", rustTarget: "x86_64-apple-darwin", binaryName: "concos-shim", posixExecutable: true },
-    { id: "linux-x64", packageDir: "shim-linux-x64", packageName: "concos-mcp-shim-linux-x64", rustTarget: "x86_64-unknown-linux-gnu", binaryName: "concos-shim", posixExecutable: true },
-    { id: "linux-arm64", packageDir: "shim-linux-arm64", packageName: "concos-mcp-shim-linux-arm64", rustTarget: "aarch64-unknown-linux-gnu", binaryName: "concos-shim", posixExecutable: true },
+/** One npm package holds every platform's binary, at `bin/<target id>/<binaryName>`. */
+export const SHIM_PACKAGE_NAME = "concos-mcp-shim";
+export const SHIM_PACKAGE_DIR = "packages/shim";
+
+export const SHIM_TARGETS = [
+    { id: "win32-x64", rustTarget: "x86_64-pc-windows-msvc", binaryName: "concos-shim.exe", posixExecutable: false },
+    { id: "win32-arm64", rustTarget: "aarch64-pc-windows-msvc", binaryName: "concos-shim.exe", posixExecutable: false },
+    { id: "darwin-arm64", rustTarget: "aarch64-apple-darwin", binaryName: "concos-shim", posixExecutable: true },
+    { id: "darwin-x64", rustTarget: "x86_64-apple-darwin", binaryName: "concos-shim", posixExecutable: true },
+    { id: "linux-x64", rustTarget: "x86_64-unknown-linux-gnu", binaryName: "concos-shim", posixExecutable: true },
+    { id: "linux-arm64", rustTarget: "aarch64-unknown-linux-gnu", binaryName: "concos-shim", posixExecutable: true },
 ];
 
 function findArtifactBinary(artifactsDir, spec) {
@@ -39,8 +43,8 @@ export function stageShimPackages(options) {
     const artifactsDir = path.resolve(options.artifactsDir);
     const requestedIds = options.targets != null && options.targets.length > 0 ? new Set(options.targets) : null;
     const selected = requestedIds == null
-        ? SHIM_PACKAGES
-        : SHIM_PACKAGES.filter((spec) => requestedIds.has(spec.id) == true);
+        ? SHIM_TARGETS
+        : SHIM_TARGETS.filter((spec) => requestedIds.has(spec.id) == true);
 
     if(selected.length === 0) {
         throw new Error(`No matching shim targets requested: ${[...(requestedIds ?? [])].join(", ")}`);
@@ -54,25 +58,26 @@ export function stageShimPackages(options) {
         const cargoManifest = fs.readFileSync(path.join(rootDir, "shim", "Cargo.toml"), "utf8");
         targetVersion = /^version\s*=\s*"([^"]+)"/m.exec(cargoManifest)?.[1] ?? null;
         if(targetVersion == null) {
-            throw new Error("shim/Cargo.toml has no version to sync the shim packages to.");
+            throw new Error("shim/Cargo.toml has no version to sync the shim package to.");
         }
     }
 
     const staged = [];
     const missing = [];
 
+    const packageRoot = path.join(rootDir, SHIM_PACKAGE_DIR);
+    const manifestPath = path.join(packageRoot, "package.json");
+    if(fs.existsSync(manifestPath) == false) {
+        throw new Error(`Missing shim package manifest: ${manifestPath}`);
+    }
+
     for(const spec of selected) {
-        const packageRoot = path.join(rootDir, "packages", spec.packageDir);
-        const manifestPath = path.join(packageRoot, "package.json");
-        if(fs.existsSync(manifestPath) == false) {
-            throw new Error(`Missing shim package manifest: ${manifestPath}`);
-        }
         const sourceBinary = findArtifactBinary(artifactsDir, spec);
         if(sourceBinary == null) {
             missing.push(spec.id);
             continue;
         }
-        const destinationDir = path.join(packageRoot, "bin");
+        const destinationDir = path.join(packageRoot, "bin", spec.id);
         const destinationBinary = path.join(destinationDir, spec.binaryName);
         fs.mkdirSync(destinationDir, { recursive: true });
         fs.copyFileSync(sourceBinary, destinationBinary);
@@ -85,32 +90,22 @@ export function stageShimPackages(options) {
             throw new Error(`Staged shim binary is empty: ${destinationBinary}`);
         }
 
-        if(targetVersion != null) {
-            const pkgManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-            if(pkgManifest.version !== targetVersion) {
-                pkgManifest.version = targetVersion;
-                fs.writeFileSync(manifestPath, `${JSON.stringify(pkgManifest, null, 2)}\n`, "utf8");
-            }
-        }
-
         staged.push({
             id: spec.id,
-            packageName: spec.packageName,
             source: sourceBinary,
             destination: destinationBinary,
             bytes: stat.size,
         });
     }
 
-    if(targetVersion != null && rootManifest.optionalDependencies != null) {
-        let changed = false;
-        for(const spec of selected) {
-            if(rootManifest.optionalDependencies[spec.packageName] !== targetVersion) {
-                rootManifest.optionalDependencies[spec.packageName] = targetVersion;
-                changed = true;
-            }
+    if(targetVersion != null) {
+        const pkgManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+        if(pkgManifest.version !== targetVersion) {
+            pkgManifest.version = targetVersion;
+            fs.writeFileSync(manifestPath, `${JSON.stringify(pkgManifest, null, 2)}\n`, "utf8");
         }
-        if(changed == true) {
+        if(rootManifest.optionalDependencies != null && rootManifest.optionalDependencies[SHIM_PACKAGE_NAME] !== targetVersion) {
+            rootManifest.optionalDependencies[SHIM_PACKAGE_NAME] = targetVersion;
             fs.writeFileSync(rootManifestPath, `${JSON.stringify(rootManifest, null, 2)}\n`, "utf8");
         }
     }
@@ -160,7 +155,7 @@ if(process.argv[1] != null && path.resolve(process.argv[1]) === fileURLToPath(im
         const parsed = parseCliArguments(process.argv.slice(2));
         const result = stageShimPackages(parsed);
         for(const item of result.staged) {
-            process.stdout.write(`Staged ${item.packageName} (${item.bytes} bytes) -> ${item.destination}\n`);
+            process.stdout.write(`Staged ${item.id} (${item.bytes} bytes) -> ${item.destination}\n`);
         }
         if(result.missing.length > 0) {
             process.stderr.write(`Missing shim artifacts for targets: ${result.missing.join(", ")}\n`);

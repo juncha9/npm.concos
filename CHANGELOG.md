@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - **Single-server architecture and portless IPC**: One background `concos` daemon per user owns SQLite, `McpRouter`, `WakeHub`, and `BoardService` over a local Named Pipe (Windows) or Unix Domain Socket (`0600`, POSIX), opening zero TCP ports by default. Includes `concos server status|start|stop|restart` and seamless auto-reconnect across restarts.
-- **Ultra-lightweight Rust native shim (`concos-shim`)**: Optional per-platform `concos-mcp-shim-*` binary (~0.66 MB private memory) proxies MCP stdio sessions to the single server instead of spawning a full Node.js process per agent session, with automatic Node.js fallback.
+- **Ultra-lightweight Rust native shim (`concos-shim`)**: The optional `concos-mcp-shim` package carries a native binary per platform (~0.66 MB private memory) that proxies MCP stdio sessions to the single server instead of spawning a full Node.js process per agent session, with automatic Node.js fallback.
 - **Opt-in 4-layer-secured loopback Web Console (`concos web`)**:
   - Disabled by default (`webUi.enabled = false`). Enabled via `concos web --enable` or the CLI menu's **Open Web UI** item, binding strictly to `127.0.0.1` (default port `41270` with automatic fallback on `EADDRINUSE`, configurable in Settings).
   - Enforces 4 security layers: loopback-only bind, one-time ticket → `HttpOnly; SameSite=Strict` session cookie, `Host`/`Origin` + `X-Concos-UI: 1` CSRF & CSWSH checks, and strict `default-src 'self'` CSP with bundled offline icons/fonts and self-hosted `/favicon.svg`.

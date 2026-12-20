@@ -16,6 +16,7 @@ import {
 import {
     isConcosShimBinary,
     resolveNativeShim,
+    SHIM_PACKAGE_NAME,
     SHIM_TARGETS,
 } from "../src/modules/cli/shim-resolver";
 import {
@@ -50,7 +51,7 @@ describe("shim-resolver priority and fallback", () => {
         const root = makeTempDir("concos-shim-resolver-");
         const binaryName = "concos-shim.exe";
         const explicitBin = touchFile(path.join(root, "explicit", binaryName));
-        const optionalBin = touchFile(path.join(root, "node_modules", "concos-mcp-shim-win32-x64", "bin", binaryName));
+        const optionalBin = touchFile(path.join(root, "node_modules", "concos-mcp-shim", "bin", "win32-x64", binaryName));
         const releaseBin = touchFile(path.join(root, "shim", "target", "release", binaryName));
         const distBin = touchFile(path.join(root, "dist", "bin", binaryName));
 
@@ -229,30 +230,24 @@ describe("lifecycle runtime.json and shim package staging", () => {
         expect(fromPid?.cliPath).toBe(path.resolve("dist/cli.js"));
     });
 
-    it("keeps all 6 optionalDependencies package manifests on the shim's own version (shim/Cargo.toml) and stages artifacts", () => {
+    it("keeps the shim package on the shim's own version (shim/Cargo.toml) and stages artifacts", () => {
         const rootManifest = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
         const shimVersion = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.resolve("shim/Cargo.toml"), "utf8"))?.[1];
         expect(shimVersion).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
-        for(const target of SHIM_TARGETS) {
-            expect(rootManifest.optionalDependencies[target.packageName]).toBe(shimVersion);
-            const pkgPath = path.resolve("packages", `shim-${target.id}`, "package.json");
-            const pkgManifest = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-            expect(pkgManifest.version).toBe(shimVersion);
-            expect(pkgManifest.name).toBe(target.packageName);
-            expect(pkgManifest.os).toEqual([target.platform]);
-            expect(pkgManifest.cpu).toEqual([target.arch]);
-            expect(pkgManifest.files).toEqual(["bin"]);
-            expect(pkgManifest.license).toBe("AGPL-3.0-or-later");
-        }
+        const pkgManifest = JSON.parse(fs.readFileSync(path.resolve("packages/shim/package.json"), "utf8"));
+        expect(pkgManifest.name).toBe(SHIM_PACKAGE_NAME);
+        expect(pkgManifest.version).toBe(shimVersion);
+        expect(rootManifest.optionalDependencies[SHIM_PACKAGE_NAME]).toBe(shimVersion);
+        expect(pkgManifest.files).toEqual(["bin"]);
+        expect(pkgManifest.license).toBe("AGPL-3.0-or-later");
 
         // Test stage-shim-packages.mjs in an isolated temp workspace copy.
         const stageRoot = makeTempDir("concos-stage-test-");
         fs.copyFileSync(path.resolve("package.json"), path.join(stageRoot, "package.json"));
+        fs.mkdirSync(path.join(stageRoot, "packages/shim"), { recursive: true });
+        fs.copyFileSync(path.resolve("packages/shim/package.json"), path.join(stageRoot, "packages/shim/package.json"));
         const artifactsDir = path.join(stageRoot, "artifacts");
         for(const target of SHIM_TARGETS) {
-            const pkgDir = path.join(stageRoot, "packages", `shim-${target.id}`);
-            fs.mkdirSync(pkgDir, { recursive: true });
-            fs.copyFileSync(path.resolve("packages", `shim-${target.id}`, "package.json"), path.join(pkgDir, "package.json"));
             touchFile(path.join(artifactsDir, `concos-shim-${target.id}`, target.binaryName), `binary-${target.id}`);
         }
 
@@ -261,10 +256,10 @@ describe("lifecycle runtime.json and shim package staging", () => {
             [path.resolve("scripts/stage-shim-packages.mjs"), "--root", stageRoot, "--artifacts", artifactsDir],
             { encoding: "utf8" },
         );
-        expect(output).toContain("concos-mcp-shim-win32-x64");
-        expect(output).toContain("concos-mcp-shim-linux-arm64");
+        expect(output).toContain("win32-x64");
+        expect(output).toContain("linux-arm64");
         for(const target of SHIM_TARGETS) {
-            const stagedBinary = path.join(stageRoot, "packages", `shim-${target.id}`, "bin", target.binaryName);
+            const stagedBinary = path.join(stageRoot, "packages/shim/bin", target.id, target.binaryName);
             expect(fs.readFileSync(stagedBinary, "utf8")).toBe(`binary-${target.id}`);
         }
     });

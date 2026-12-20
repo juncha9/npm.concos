@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
-import { SHIM_PACKAGES } from "./stage-shim-packages.mjs";
+import { SHIM_PACKAGE_DIR, SHIM_PACKAGE_NAME, SHIM_TARGETS } from "./stage-shim-packages.mjs";
 
 const TAR_BLOCK_SIZE = 512;
 const TAR_NAME_OFFSET = 0;
@@ -165,8 +165,9 @@ export function findShimBinary(shimsDirectory, spec) {
         extension = ".exe";
     }
     const candidates = [
-        path.join(shimsDirectory, spec.packageDir, "bin", spec.binaryName),
-        path.join(shimsDirectory, "packages", spec.packageDir, "bin", spec.binaryName),
+        path.join(shimsDirectory, "bin", spec.id, spec.binaryName),
+        // staged-shim-packages of the shim/ver/1.0.0 build, made when each platform had its own package
+        path.join(shimsDirectory, `shim-${spec.id}`, "bin", spec.binaryName),
         path.join(shimsDirectory, spec.id, spec.binaryName),
         path.join(shimsDirectory, `concos-shim-${spec.id}`, spec.binaryName),
         path.join(shimsDirectory, spec.rustTarget, "release", spec.binaryName),
@@ -266,49 +267,38 @@ function isVersionAlreadyPublished(packageName, version, cwd) {
 }
 
 /**
- * The shim packages carry their own version, separate from the root package's.
- * All six manifests share it and the root pins exactly that version in optionalDependencies,
- * so a root release republishes the shims only when this version has changed.
+ * The shim package carries its own version, separate from the root package's.
+ * The root pins exactly that version in optionalDependencies, so a root release
+ * needs a shim release only when this version has changed.
  */
 export function readShimVersion(rootDirectory) {
-    const rootManifest = JSON.parse(fs.readFileSync(path.join(rootDirectory, "package.json"), "utf8"));
-    const optionalDependencies = rootManifest.optionalDependencies ?? {};
-    let shimVersion = null;
-
-    for(const spec of SHIM_PACKAGES) {
-        const manifestPath = path.join(rootDirectory, "packages", spec.packageDir, "package.json");
-        if(fs.existsSync(manifestPath) == false) {
-            throw new Error(`Missing shim manifest: ${manifestPath}`);
-        }
-        const shimManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-        if(shimManifest.name !== spec.packageName) {
-            throw new Error(`Shim manifest name mismatch in ${manifestPath}: expected ${spec.packageName}, got ${shimManifest.name}`);
-        }
-        if(shimVersion == null) {
-            shimVersion = shimManifest.version;
-        }
-        if(shimManifest.version !== shimVersion) {
-            throw new Error(`Shim version mismatch in ${manifestPath}: expected ${shimVersion}, got ${shimManifest.version}`);
-        }
-        if(optionalDependencies[spec.packageName] !== shimVersion) {
-            throw new Error(`Root optionalDependencies mismatch for ${spec.packageName}: expected ${shimVersion}, got ${optionalDependencies[spec.packageName]}`);
-        }
+    const manifestPath = path.join(rootDirectory, SHIM_PACKAGE_DIR, "package.json");
+    if(fs.existsSync(manifestPath) == false) {
+        throw new Error(`Missing shim manifest: ${manifestPath}`);
     }
-
-    return shimVersion;
+    const shimManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+    if(shimManifest.name !== SHIM_PACKAGE_NAME) {
+        throw new Error(`Shim manifest name mismatch in ${manifestPath}: expected ${SHIM_PACKAGE_NAME}, got ${shimManifest.name}`);
+    }
+    const rootManifest = JSON.parse(fs.readFileSync(path.join(rootDirectory, "package.json"), "utf8"));
+    const pinnedVersion = rootManifest.optionalDependencies?.[SHIM_PACKAGE_NAME];
+    if(pinnedVersion !== shimManifest.version) {
+        throw new Error(`Root optionalDependencies mismatch for ${SHIM_PACKAGE_NAME}: expected ${shimManifest.version}, got ${pinnedVersion}`);
+    }
+    return shimManifest.version;
 }
 
-export function packShimTarballs(options) {
+/** Packs the six binaries into one concos-mcp-shim tarball, outside the repository. */
+export function packShimTarball(options) {
     const rootDirectory = path.resolve(options.rootDirectory);
     const shimsDirectory = path.resolve(options.shimsDirectory);
     const workDirectory = path.resolve(options.workDirectory);
 
-    const targetVersion = readShimVersion(rootDirectory);
+    const version = readShimVersion(rootDirectory);
 
     const missingTargets = [];
     const resolvedBinaries = new Map();
-
-    for(const spec of SHIM_PACKAGES) {
+    for(const spec of SHIM_TARGETS) {
         const sourceBinary = findShimBinary(shimsDirectory, spec);
         if(sourceBinary == null) {
             missingTargets.push(spec.id);
@@ -317,7 +307,6 @@ export function packShimTarballs(options) {
             resolvedBinaries.set(spec.id, sourceBinary);
         }
     }
-
     if(missingTargets.length > 0) {
         throw new Error(
             `Missing shim binaries in ${shimsDirectory}: ${missingTargets.join(", ")}. ` +
@@ -325,54 +314,37 @@ export function packShimTarballs(options) {
         );
     }
 
-    const packedShims = [];
-    for(const spec of SHIM_PACKAGES) {
-        const stageDirectory = path.join(workDirectory, "stage", spec.packageDir);
-        const stageBinDirectory = path.join(stageDirectory, "bin");
-        fs.mkdirSync(stageBinDirectory, { recursive: true });
-
-        const sourceManifestPath = path.join(rootDirectory, "packages", spec.packageDir, "package.json");
-        fs.copyFileSync(sourceManifestPath, path.join(stageDirectory, "package.json"));
-
-        const sourceBinary = resolvedBinaries.get(spec.id);
-        const destinationBinary = path.join(stageBinDirectory, spec.binaryName);
-        fs.copyFileSync(sourceBinary, destinationBinary);
+    const stageDirectory = path.join(workDirectory, "stage", "shim");
+    fs.mkdirSync(stageDirectory, { recursive: true });
+    fs.copyFileSync(path.join(rootDirectory, SHIM_PACKAGE_DIR, "package.json"), path.join(stageDirectory, "package.json"));
+    for(const spec of SHIM_TARGETS) {
+        const destinationBinary = path.join(stageDirectory, "bin", spec.id, spec.binaryName);
+        fs.mkdirSync(path.dirname(destinationBinary), { recursive: true });
+        fs.copyFileSync(resolvedBinaries.get(spec.id), destinationBinary);
         if(spec.posixExecutable == true && process.platform !== "win32") {
             fs.chmodSync(destinationBinary, TAR_EXECUTABLE_MODE);
         }
+    }
 
-        const tarballDestination = path.join(workDirectory, "tarballs", spec.packageDir);
-        const tarballPath = packDirectoryToTarball(stageDirectory, tarballDestination);
-
-        let entryMode = null;
-        if(spec.posixExecutable == true) {
-            entryMode = patchTarballExecutableMode(tarballPath, `package/bin/${spec.binaryName}`);
+    const tarballPath = packDirectoryToTarball(stageDirectory, path.join(workDirectory, "tarballs", "shim"));
+    const binaries = [];
+    for(const spec of SHIM_TARGETS) {
+        const entryPath = `package/bin/${spec.id}/${spec.binaryName}`;
+        const entryMode = spec.posixExecutable == true
+            ? patchTarballExecutableMode(tarballPath, entryPath)
+            : readTarEntryMode(tarballPath, entryPath);
+        if(entryMode == null) {
+            throw new Error(`Shim binary is not in the tarball: ${entryPath}`);
         }
-        else {
-            entryMode = readTarEntryMode(tarballPath, `package/bin/${spec.binaryName}`);
-        }
-
-        let binaryModeOctal = null;
-        if(entryMode != null) {
-            binaryModeOctal = entryMode.toString(8).padStart(4, "0");
-        }
-
-        const tarballStat = fs.statSync(tarballPath);
-        packedShims.push({
+        binaries.push({
             id: spec.id,
-            packageName: spec.packageName,
-            version: targetVersion,
-            tarballPath,
-            bytes: tarballStat.size,
-            binaryModeOctal,
+            entryPath,
+            modeOctal: entryMode.toString(8).padStart(4, "0"),
             posixExecutable: spec.posixExecutable,
         });
     }
 
-    return {
-        shimVersion: targetVersion,
-        shims: packedShims,
-    };
+    return { packageName: SHIM_PACKAGE_NAME, version, tarballPath, bytes: fs.statSync(tarballPath).size, binaries };
 }
 
 function publishTarball(packageName, version, tarballPath, options) {
@@ -454,7 +426,7 @@ export function fetchShimsFromGitHub(options) {
     const commit = runToolOrThrow("git", ["rev-list", "-n", "1", tag], rootDirectory);
     // An existing tag may predate a shim edit made without a version bump: its build would ship old code under this version.
     if(runTool("git", ["diff", "--quiet", tag, "HEAD", "--", "shim"], rootDirectory).status !== 0) {
-        throw new Error(`shim/ changed after ${tag} was tagged. Raise the shim version (shim/Cargo.toml, packages/shim-*, root optionalDependencies) and release that.`);
+        throw new Error(`shim/ changed after ${tag} was tagged. Raise the shim version (shim/Cargo.toml, packages/shim, root optionalDependencies) and release that.`);
     }
 
     let run = null;
@@ -480,21 +452,17 @@ export function fetchShimsFromGitHub(options) {
     return shimsDirectory;
 }
 
-function areShimsOnNpm(shimVersion, rootDirectory) {
-    return SHIM_PACKAGES.every((spec) => isVersionAlreadyPublished(spec.packageName, shimVersion, rootDirectory) == true);
-}
-
-/** Releases the six shim packages only (scripts/publish-shim.mjs). The root package is not built or published. */
-export function publishShims(options) {
+/** Releases the shim package only (scripts/publish-shim.mjs). The root package is not built or published. */
+export function publishShim(options) {
     const rootDirectory = path.resolve(options.rootDirectory);
     let shimsDirectory = options.shimsDirectory == null ? null : path.resolve(options.shimsDirectory);
     const dryRun = options.dryRun == true;
     const otp = options.otp ?? null;
 
     const shimVersion = readShimVersion(rootDirectory);
-    if(areShimsOnNpm(shimVersion, rootDirectory) == true) {
-        process.stdout.write(`Shim packages ${shimVersion} are already on npm; nothing to publish.\n`);
-        return { shimVersion, shims: [] };
+    if(isVersionAlreadyPublished(SHIM_PACKAGE_NAME, shimVersion, rootDirectory) == true) {
+        process.stdout.write(`${SHIM_PACKAGE_NAME}@${shimVersion} is already on npm; nothing to publish.\n`);
+        return;
     }
 
     const workDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-publish-"));
@@ -502,24 +470,19 @@ export function publishShims(options) {
         if(shimsDirectory == null) {
             shimsDirectory = fetchShimsFromGitHub({ rootDirectory, shimVersion, workDirectory, dryRun });
         }
-        process.stdout.write(`Preparing shim tarballs ${shimVersion} (shims: ${shimsDirectory})...\n`);
-        const shims = packShimTarballs({ rootDirectory, shimsDirectory, workDirectory }).shims;
-        for(const item of shims) {
-            process.stdout.write(
-                `  [shim] ${item.packageName}@${item.version}  mode=${item.binaryModeOctal}  size=${item.bytes} bytes\n`,
-            );
+        process.stdout.write(`Packing ${SHIM_PACKAGE_NAME}@${shimVersion} (shims: ${shimsDirectory})...\n`);
+        const shim = packShimTarball({ rootDirectory, shimsDirectory, workDirectory });
+        for(const binary of shim.binaries) {
+            process.stdout.write(`  [shim] ${binary.id}  mode=${binary.modeOctal}\n`);
         }
-        for(const item of shims) {
-            publishTarball(item.packageName, item.version, item.tarballPath, { rootDirectory, dryRun, otp });
-        }
+        publishTarball(shim.packageName, shim.version, shim.tarballPath, { rootDirectory, dryRun, otp });
 
         if(dryRun == true) {
-            process.stdout.write(`\nDry-run complete: ${shims.length} shim packages ${shimVersion} (POSIX 0755 verified) ready to publish.\n`);
+            process.stdout.write(`\nDry-run complete: ${shim.packageName}@${shim.version} (${shim.binaries.length} binaries, ${shim.bytes} bytes) ready to publish.\n`);
         }
         else {
-            process.stdout.write(`\nShims published: ${shims.length} packages ${shimVersion}.\n`);
+            process.stdout.write(`\nShim published: ${shim.packageName}@${shim.version}.\n`);
         }
-        return { shimVersion, shims };
     }
     finally {
         fs.rmSync(workDirectory, { recursive: true, force: true });
@@ -534,8 +497,8 @@ export function publishRelease(options) {
 
     const rootManifest = JSON.parse(fs.readFileSync(path.join(rootDirectory, "package.json"), "utf8"));
     const shimVersion = readShimVersion(rootDirectory);
-    if(areShimsOnNpm(shimVersion, rootDirectory) == false) {
-        const message = `Shim packages ${shimVersion} are not on npm yet. Run: npm run release:shim`;
+    if(isVersionAlreadyPublished(SHIM_PACKAGE_NAME, shimVersion, rootDirectory) == false) {
+        const message = `${SHIM_PACKAGE_NAME}@${shimVersion} is not on npm yet. Run: npm run release:shim`;
         if(dryRun == false) {
             throw new Error(message);
         }
@@ -548,7 +511,7 @@ export function publishRelease(options) {
         process.stdout.write(`Packing ${rootManifest.name}@${rootManifest.version} (runs prepack: typecheck + build)...\n`);
         const rootTarballPath = packDirectoryToTarball(rootDirectory, rootTarballDirectory);
         const rootTarballStat = fs.statSync(rootTarballPath);
-        process.stdout.write(`  [root] ${rootManifest.name}@${rootManifest.version}  size=${rootTarballStat.size} bytes  (shims ${shimVersion})\n`);
+        process.stdout.write(`  [root] ${rootManifest.name}@${rootManifest.version}  size=${rootTarballStat.size} bytes  (shim ${shimVersion})\n`);
 
         publishTarball(rootManifest.name, rootManifest.version, rootTarballPath, { rootDirectory, dryRun, otp });
 
@@ -611,7 +574,7 @@ if(process.argv[1] != null && path.resolve(process.argv[1]) === fileURLToPath(im
     try {
         const parsed = parseCliArguments(process.argv.slice(2),
             "Usage: npm run release -- [--dry-run] [--otp <code>] [--root <dir>]\n" +
-            "Publishes the root package only. The shim packages are released separately: npm run release:shim\n");
+            "Publishes the root package only. The shim package is released separately: npm run release:shim\n");
         if(parsed.shimsDirectory != null) {
             throw new Error("--shims belongs to scripts/publish-shim.mjs; this script publishes the root package only.");
         }

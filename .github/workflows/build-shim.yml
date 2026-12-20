@@ -8,7 +8,7 @@ on:
   pull_request:
     paths:
       - "shim/**"
-      - "packages/shim-*/**"
+      - "packages/shim/**"
       - "scripts/stage-shim-packages.mjs"
       - ".github/workflows/build-shim.yml"
 
@@ -72,7 +72,7 @@ jobs:
           if-no-files-found: error
 
   stage:
-    name: Stage optionalDependencies packages
+    name: Stage the shim package
     needs: build
     runs-on: ubuntu-latest
 
@@ -90,19 +90,16 @@ jobs:
         with:
           path: shim-artifacts
 
-      - name: Stage and verify shim packages
+      - name: Stage and verify the shim package
         run: node scripts/stage-shim-packages.mjs --artifacts shim-artifacts
 
-      - name: Verify npm pack dry-run for every shim package
-        run: |
-          for dir in packages/shim-*; do
-            echo "Checking $dir"
-            (cd "$dir" && npm pack --dry-run)
-          done
+      - name: Verify npm pack dry-run
+        working-directory: packages/shim
+        run: npm pack --dry-run
 
-      - name: Upload staged shim packages
+      - name: Upload the staged shim package
         uses: actions/upload-artifact@v4
         with:
           name: staged-shim-packages
-          path: packages/shim-*/**
+          path: packages/shim/**
           if-no-files-found: error

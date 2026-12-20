@@ -7,18 +7,20 @@ export interface ShimTargetSpec {
     readonly id: string;
     readonly platform: NodeJS.Platform;
     readonly arch: string;
-    readonly packageName: string;
     readonly rustTarget: string;
     readonly binaryName: "concos-shim.exe" | "concos-shim";
 }
 
+/** One npm package holds every platform's binary, at `bin/<target id>/<binaryName>`. */
+export const SHIM_PACKAGE_NAME = "concos-mcp-shim";
+
 export const SHIM_TARGETS: readonly ShimTargetSpec[] = [
-    { id: "win32-x64", platform: "win32", arch: "x64", packageName: "concos-mcp-shim-win32-x64", rustTarget: "x86_64-pc-windows-msvc", binaryName: "concos-shim.exe" },
-    { id: "win32-arm64", platform: "win32", arch: "arm64", packageName: "concos-mcp-shim-win32-arm64", rustTarget: "aarch64-pc-windows-msvc", binaryName: "concos-shim.exe" },
-    { id: "darwin-arm64", platform: "darwin", arch: "arm64", packageName: "concos-mcp-shim-darwin-arm64", rustTarget: "aarch64-apple-darwin", binaryName: "concos-shim" },
-    { id: "darwin-x64", platform: "darwin", arch: "x64", packageName: "concos-mcp-shim-darwin-x64", rustTarget: "x86_64-apple-darwin", binaryName: "concos-shim" },
-    { id: "linux-x64", platform: "linux", arch: "x64", packageName: "concos-mcp-shim-linux-x64", rustTarget: "x86_64-unknown-linux-gnu", binaryName: "concos-shim" },
-    { id: "linux-arm64", platform: "linux", arch: "arm64", packageName: "concos-mcp-shim-linux-arm64", rustTarget: "aarch64-unknown-linux-gnu", binaryName: "concos-shim" },
+    { id: "win32-x64", platform: "win32", arch: "x64", rustTarget: "x86_64-pc-windows-msvc", binaryName: "concos-shim.exe" },
+    { id: "win32-arm64", platform: "win32", arch: "arm64", rustTarget: "aarch64-pc-windows-msvc", binaryName: "concos-shim.exe" },
+    { id: "darwin-arm64", platform: "darwin", arch: "arm64", rustTarget: "aarch64-apple-darwin", binaryName: "concos-shim" },
+    { id: "darwin-x64", platform: "darwin", arch: "x64", rustTarget: "x86_64-apple-darwin", binaryName: "concos-shim" },
+    { id: "linux-x64", platform: "linux", arch: "x64", rustTarget: "x86_64-unknown-linux-gnu", binaryName: "concos-shim" },
+    { id: "linux-arm64", platform: "linux", arch: "arm64", rustTarget: "aarch64-unknown-linux-gnu", binaryName: "concos-shim" },
 ] as const;
 
 export const NO_NATIVE_SHIM_ENV = "CONCOS_NO_NATIVE_SHIM";
@@ -63,21 +65,21 @@ function resolveDefaultPackageRoot(): string {
 }
 
 function resolveOptionalPackageBinary(target: ShimTargetSpec, packageRoot: string): string | null {
-    const directCandidate = path.join(packageRoot, "node_modules", target.packageName, "bin", target.binaryName);
+    const directCandidate = path.join(packageRoot, "node_modules", SHIM_PACKAGE_NAME, "bin", target.id, target.binaryName);
     if(isRegularFile(directCandidate) == true) {
         return path.resolve(directCandidate);
     }
 
     try {
         const requireFromRoot = createRequire(path.join(packageRoot, "package.json"));
-        const manifestPath = requireFromRoot.resolve(`${target.packageName}/package.json`);
-        const binaryPath = path.join(path.dirname(manifestPath), "bin", target.binaryName);
+        const manifestPath = requireFromRoot.resolve(`${SHIM_PACKAGE_NAME}/package.json`);
+        const binaryPath = path.join(path.dirname(manifestPath), "bin", target.id, target.binaryName);
         if(isRegularFile(binaryPath) == true) {
             return path.resolve(binaryPath);
         }
     }
     catch {
-        // optional dependency is not installed for this platform
+        // optional dependency is not installed
     }
     return null;
 }
@@ -94,7 +96,7 @@ export interface ResolveNativeShimOptions {
  * Resolves the native `concos-shim` binary path following design §8.4:
  *  1) `CONCOS_NO_NATIVE_SHIM=1` -> null (Node fallback)
  *  2) `CONCOS_SHIM_BIN` when pointing to an existing file
- *  3) `optionalDependencies` package `concos-mcp-shim-<platform>-<arch>/bin/concos-shim(.exe)`
+ *  3) `optionalDependencies` package `concos-mcp-shim/bin/<platform>-<arch>/concos-shim(.exe)`
  *  4) Local build `shim/target/release/concos-shim(.exe)` or `dist/bin/concos-shim(.exe)`
  *  5) null (Node fallback)
  */
