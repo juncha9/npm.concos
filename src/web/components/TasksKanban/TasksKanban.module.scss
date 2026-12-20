@@ -242,11 +242,6 @@
     color: $color-font-sub;
 }
 
-.people {
-    min-width: 0;
-    @include truncate(1);
-}
-
 .empty_loading {
     padding: $space-8;
     display: flex;

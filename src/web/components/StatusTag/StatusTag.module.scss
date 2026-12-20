@@ -8,6 +8,13 @@
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
+    max-width: 100%;
+
+    .label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
 
     .dot {
         width: rem(6);
@@ -17,10 +24,29 @@
         flex-shrink: 0;
     }
 
+    .spinner {
+        width: rem(12);
+        height: rem(12);
+        border: rem(2) solid color-mix(in srgb, currentColor 25%, transparent);
+        border-top-color: currentColor;
+        border-radius: $radius-pill;
+        flex-shrink: 0;
+
+        @media (prefers-reduced-motion: no-preference) {
+            animation: concos-spin 0.9s linear infinite;
+        }
+    }
+
     &.pulse .dot {
         @media (prefers-reduced-motion: no-preference) {
             animation: concos-pulse 1.5s infinite;
         }
+    }
+}
+
+@keyframes concos-spin {
+    to {
+        transform: rotate(360deg);
     }
 }
 

@@ -136,6 +136,10 @@ describe("workspace conventions", () => {
         fs.mkdirSync(path.join(workspaceDir, ".creds"), { recursive: true });
         fs.writeFileSync(path.join(workspaceDir, ".env"), "SECRET=abc\n", "utf8");
 
+        // Not in a git repository (a folder that only holds projects) -> nothing can be committed
+        expect(inspectWorkspace(workspaceDir, makeSettings()).secrets.gitignoreWarnings).toEqual([]);
+        fs.mkdirSync(path.join(workspaceDir, ".git"));
+
         // No .gitignore at all -> warns for both
         const withoutIgnore = inspectWorkspace(workspaceDir, makeSettings());
         expect(withoutIgnore.secrets.hasCredsDir).toBe(true);
@@ -152,6 +156,12 @@ describe("workspace conventions", () => {
         fs.writeFileSync(path.join(workspaceDir, ".gitignore"), "node_modules/\n.creds/\n.env\n.env.*\n", "utf8");
         const fullIgnore = inspectWorkspace(workspaceDir, makeSettings());
         expect(fullIgnore.secrets.gitignoreWarnings).toEqual([]);
+
+        // A folder inside the repository -> the .gitignore at its root counts
+        const inner = path.join(workspaceDir, "packages", "api");
+        fs.mkdirSync(inner, { recursive: true });
+        fs.writeFileSync(path.join(inner, ".env"), "SECRET=abc\n", "utf8");
+        expect(inspectWorkspace(inner, makeSettings()).secrets.gitignoreWarnings).toEqual([]);
     });
 
     it("validates and normalizes entry names and reports invalid .concos.json cleanly", () => {

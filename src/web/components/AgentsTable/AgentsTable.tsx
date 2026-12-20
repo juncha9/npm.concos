@@ -3,7 +3,7 @@ import { Button, ProgressBar, Spinner } from "@heroui/react";
 import type { AgentSummary } from "@/_defs/types";
 import { contextPercent, formatAgo, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
-import { AgentStatusTag } from "@/components/StatusTag/StatusTag";
+import { AgentStatusTag, StatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./AgentsTable.module.scss";
 
 interface AgentsTableProps {
@@ -52,6 +52,13 @@ export function AgentsTable({
         );
     }
 
+    const projects = new Map<string, AgentSummary[]>();
+    for(const agent of agents) {
+        const name = projectName(agent.workspace_path);
+        projects.set(name, [...(projects.get(name) ?? []), agent]);
+    }
+    const groups = [...projects].sort(([left], [right]) => left.localeCompare(right));
+
     return (
         <div className={styles.agents_table}>
             <div className={styles.head}>
@@ -62,68 +69,90 @@ export function AgentsTable({
                 <span className={styles.align_right}>갱신</span>
             </div>
 
-            {agents.map((agent) => {
-                const selected = selectedAgentId === agent.agent_id;
-                const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 대기 ${agent.pending_count}` : "";
-                const issueText = (agent.issues?.length ?? 0) > 0 ? ` · 점검 ${agent.issues?.length}` : "";
-                const primaryNote = agent.task || agent.role || "진행 중인 작업 없음";
-                const subNote = agent.blocker
-                    ? `막힘: ${agent.blocker}`
-                    : (agent.next_step || (agent.task && agent.role ? agent.role : ""));
-                const pct = contextPercent(agent.context);
-
+            {groups.map(([project, members]) => {
+                const blockedCount = members.filter((agent) => agent.blocker).length;
+                const workingCount = members.filter((agent) => agent.status === "working" && !agent.blocker && !agent.ended).length;
                 return (
-                    <div
-                        key={agent.agent_id}
-                        className={`${styles.row} ${selected ? styles.selected : ""}`}
-                        data-agent-id={agent.agent_id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => onSelectAgent(agent.agent_id)}
-                        onKeyDown={(e) => {
-                            if(e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                onSelectAgent(agent.agent_id);
-                            }
-                        }}
-                    >
-                        <div className={styles.name_cell}>
-                            <strong>{agent.name}</strong>
-                            <small>{agent.client} · {projectName(agent.workspace_path)}{pendingText}{issueText}</small>
-                        </div>
-
-                        <div>
-                            <AgentStatusTag agent={agent} />
-                        </div>
-
-                        <div className={styles.task_cell}>
-                            <span className={styles.task_primary}>{primaryNote}</span>
-                            {subNote && (
-                                <small className={agent.blocker ? styles.err_text : ""}>{subNote}</small>
-                            )}
-                        </div>
-
-                        <div className={`${styles.ctx_cell} tabular`}>
-                            <div>{formatTokens(agent.context)}</div>
-                            <ProgressBar
-                                value={pct}
-                                minValue={0}
-                                maxValue={100}
-                                color={pct >= 75 ? "warning" : "accent"}
-                                size="sm"
-                                aria-label={`${agent.name} 컨텍스트 사용률`}
-                                className={styles.ctx_progress}
-                            >
-                                <ProgressBar.Track className={styles.ctx_track}>
-                                    <ProgressBar.Fill />
-                                </ProgressBar.Track>
-                            </ProgressBar>
-                        </div>
-
-                        <div className={`${styles.ago_cell} tabular`}>{formatAgo(agent.updated_at)}</div>
-                    </div>
+                    <section key={project} aria-label={project} data-agent-group={project}>
+                        <h3 className={styles.group_head}>
+                            <Icon icon={ICONS.folder} width={14} height={14} />
+                            <span className={styles.group_name}>{project}</span>
+                            <span className={`${styles.group_count} tabular`}>{members.length}</span>
+                            {workingCount > 0 && <StatusTag label={`작업 중 ${workingCount}`} tone="accent" />}
+                            {blockedCount > 0 && <StatusTag label={`막힘 ${blockedCount}`} tone="danger" />}
+                        </h3>
+                        {members.map((agent) => (
+                            <AgentRow
+                                key={agent.agent_id}
+                                agent={agent}
+                                selected={selectedAgentId === agent.agent_id}
+                                onSelectAgent={onSelectAgent}
+                            />
+                        ))}
+                    </section>
                 );
             })}
+        </div>
+    );
+}
+
+function AgentRow({ agent, selected, onSelectAgent }: { agent: AgentSummary; selected: boolean; onSelectAgent: (agentId: string) => void }) {
+    const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 대기 ${agent.pending_count}` : "";
+    const issueText = (agent.issues?.length ?? 0) > 0 ? ` · 점검 ${agent.issues?.length}` : "";
+    const primaryNote = agent.task || agent.role || "진행 중인 작업 없음";
+    const subNote = agent.blocker
+        ? `막힘: ${agent.blocker}`
+        : (agent.next_step || (agent.task && agent.role ? agent.role : ""));
+    const pct = contextPercent(agent.context);
+
+    return (
+        <div
+            className={`${styles.row} ${selected ? styles.selected : ""}`}
+            data-agent-id={agent.agent_id}
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelectAgent(agent.agent_id)}
+            onKeyDown={(e) => {
+                if(e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectAgent(agent.agent_id);
+                }
+            }}
+        >
+            <div className={styles.name_cell}>
+                <strong>{agent.name}</strong>
+                <small>{agent.client}{pendingText}{issueText}</small>
+            </div>
+
+            <div>
+                <AgentStatusTag agent={agent} />
+            </div>
+
+            <div className={styles.task_cell}>
+                <span className={styles.task_primary}>{primaryNote}</span>
+                {subNote && (
+                    <small className={agent.blocker ? styles.err_text : ""}>{subNote}</small>
+                )}
+            </div>
+
+            <div className={`${styles.ctx_cell} tabular`}>
+                <div>{formatTokens(agent.context)}</div>
+                <ProgressBar
+                    value={pct}
+                    minValue={0}
+                    maxValue={100}
+                    color={pct >= 75 ? "warning" : "accent"}
+                    size="sm"
+                    aria-label={`${agent.name} 컨텍스트 사용률`}
+                    className={styles.ctx_progress}
+                >
+                    <ProgressBar.Track className={styles.ctx_track}>
+                        <ProgressBar.Fill />
+                    </ProgressBar.Track>
+                </ProgressBar>
+            </div>
+
+            <div className={`${styles.ago_cell} tabular`}>{formatAgo(agent.updated_at)}</div>
         </div>
     );
 }

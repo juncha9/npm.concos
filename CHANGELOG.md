@@ -13,11 +13,19 @@ All notable changes to this project will be documented in this file.
 - **Docs & env paths page in the Web Console**: **문서 · env 경로** shows, per project, each docs folder with its path and the rule that attached it, and where the env, credential and key files are. Only paths are shown, never keys or values. Served by the new `GET /api/workspaces/secret-files`, which refuses folders outside the workspace list.
 - **Work record on tasks**: Agents record each change they make on a task, what was changed and how, with the new `work_done` of `check_in` and `task`. The Web Console's task detail and the terminal board show it as **한 일**, in order. An agent that edited files on a task without recording it is reminded in one line when its next turn starts, and in the answer when it closes the task.
 - **Task search**: `task` with `list` takes `query`, which looks for words in the title and the whole record, done tasks included. The Web Console's search does the same in older done tasks.
+- **Live messages in the Web Console**: A new message opens at the top of **메시지 기록**, taller than the rest and typed out, then folds into a row after a few seconds. While you read older messages the list stays where it is, and a **새 메시지 N개** button takes you to the new ones. The inspector's recent messages arrive the same way.
+- **현재 작업 card in the agent inspector**: Shows the agent's task, summary, next step, files being edited and the latest entries of the task's work record. Text that changes is typed over a fading tint, and new entries appear at the top. `GET /api/agents/:id` now returns `summary` and `current_task` for it.
 
 ### Changed
 
+- The Web Console's list scrolls inside its own area, so its scrollbar is no longer next to the inspector's. Both scrollbars are thin.
+- **에이전트 현황** groups agents by project, with how many are working or blocked, and lists them by name, so a row stays in place while its agent works.
+- Switching pages in the Web Console clears the inspector's selection.
+- The `.gitignore` check for `.creds` and `.env` skips folders outside a git repository, such as one that only holds several projects, and reads the `.gitignore` files up to the repository's root.
+- A working agent shows a turning spinner beside **작업 중** instead of a blinking dot. Kanban cards show each agent on the task as a chip, with the spinner while it works; chips slide in and out as agents join and leave the task.
+- Rows in **메시지 기록** take two lines, about half their former height. The full text, topics and **삭제** are in the inspector.
 - Done tasks are no longer removed after a week, and progress is no longer cut at 100 entries. Only deleting a task removes it. The board loads the newest 100 done tasks; the Web Console pages to the rest.
-- Docs folders are registered, checked and removed on the new paths page instead of Settings.
+- Docs folders are added and removed on the new paths page instead of Settings. Each project has its own add form, which names every field, fills in the name from the folder, and refuses a folder that does not exist or is already connected, and a name already in use. On Windows, **찾아보기** opens the system's folder window and fills in the path, served by the new `POST /api/folder-picker`.
 - The Web Console's left rail lists the menu first and the projects below it, and the search box sits beside the counts and filters below the title.
 
 ---

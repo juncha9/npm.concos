@@ -495,6 +495,18 @@ export async function handleApiRequest(
             return true;
         }
 
+        if(method === "POST" && pathname === "/api/folder-picker") {
+            const body = await readJsonBody(request);
+            if(body.startPath !== undefined && typeof body.startPath !== "string") {
+                throw new BadRequestError("startPath must be a string.");
+            }
+            // the page was closed or took its request back: nobody is left to choose a folder for
+            const abort = new AbortController();
+            response.once("close", () => abort.abort());
+            sendJson(response, 200, await backend.pickFolder(body.startPath ?? null, abort.signal));
+            return true;
+        }
+
         sendJson(response, 404, { error: "Not found." });
         return true;
     }

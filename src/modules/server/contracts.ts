@@ -10,6 +10,7 @@ import type {
     RoomOverviewAgent,
     RoomOverviewMessage,
     TaskDetail,
+    TaskEntry,
     TaskSummary,
 } from "../store/room-store";
 import type { ResolvedDocsLibrary, WorkspaceInspection } from "../workspace/conventions";
@@ -217,6 +218,8 @@ export interface WebBoardBackend {
     };
     getAgentDetail(agentId: string): {
         agent: RoomOverviewAgent;
+        summary: string;
+        current_task: AgentCurrentTask | null;
         pending: PendingMessage[];
         checkpoints: { id: number; body: string; created_at: string; workspace_path: string | null }[];
     } | null;
@@ -253,9 +256,20 @@ export interface WebBoardBackend {
     upsertWorkspaceDocs(input: UpsertDocsFolderInput): Promise<{ settings: ConcosSettings; inspection?: WorkspaceInspection }> | { settings: ConcosSettings; inspection?: WorkspaceInspection };
     removeWorkspaceDocs(input: RemoveDocsFolderInput): Promise<{ settings: ConcosSettings }> | { settings: ConcosSettings };
     checkDocsFolder(root: string, exclude?: string[]): FolderCheck;
+    /** Opens the system's folder window on this computer; `path` is null when it was closed without a choice. */
+    pickFolder(startPath: string | null, signal: AbortSignal): Promise<{ path: string | null }>;
     requestServerRestart(): { restarting: true };
     requestServerStop(): { stopping: true };
     subscribe(listener: (event: BoardChangeEvent) => void): () => void;
+}
+
+/** The task an agent is on, with the newest entries of its work record, oldest of those first. */
+export interface AgentCurrentTask {
+    id: number;
+    title: string;
+    work_done: TaskEntry[];
+    /** Entries older than `work_done`; undefined when there are none. */
+    earlier_work_done?: number;
 }
 
 export type BoardActionName =

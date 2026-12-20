@@ -30,6 +30,33 @@
     text-align: right;
 }
 
+.group_head {
+    margin: 0;
+    min-height: rem(36);
+    padding: $space-1 $space-5;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    border-bottom: 1px solid $color-divider;
+    background: $color-surface-secondary;
+    font-size: $text-sm;
+    font-weight: 600;
+
+    @include content-narrow {
+        padding: $space-1 $space-4;
+    }
+}
+
+.group_name {
+    min-width: 0;
+    @include truncate(1);
+}
+
+.group_count {
+    color: $color-font-sub;
+    font-weight: 400;
+}
+
 .row {
     min-height: rem(56);
     padding-top: $space-2;

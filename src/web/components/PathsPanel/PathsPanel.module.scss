@@ -169,24 +169,58 @@
     align-self: flex-start;
 }
 
-.form_row {
+.add_form {
+    padding: $space-3;
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+}
+
+.field_row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: $space-3;
+
+    @include content-narrow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.field {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
+.path_input {
+    display: flex;
     align-items: center;
     gap: $space-2;
+
+    input {
+        flex: 1;
+        min-width: 0;
+    }
+
+    button {
+        flex-shrink: 0;
+    }
 }
 
-.scope_select {
-    width: rem(160);
+.hint {
+    font-size: $text-xs;
+    color: $color-font-sub;
+    word-break: keep-all;
 }
 
-.short_input {
-    width: rem(176);
-}
-
-.flex_input {
-    flex: 1;
-    min-width: rem(180);
+.form_error {
+    margin: 0;
+    font-size: $text-sm;
+    color: $color-danger;
+    word-break: keep-all;
 }
 
 .form_end {

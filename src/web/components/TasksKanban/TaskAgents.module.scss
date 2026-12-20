@@ -1,0 +1,51 @@
+@use "@/_styles/imports" as *;
+
+.task_agents {
+    min-width: 0;
+    min-height: rem(20);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-1;
+}
+
+/* one grid column, so the chip's own width can be animated from and to nothing */
+.slot {
+    min-width: 0;
+    max-width: 100%;
+    display: inline-grid;
+    grid-template-columns: minmax(0, 1fr);
+
+    @media (prefers-reduced-motion: no-preference) {
+        &.arriving {
+            animation: chip-arrive 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+        }
+
+        &.leaving {
+            animation: chip-leave 0.32s ease-in forwards;
+        }
+    }
+}
+
+.inner {
+    min-width: 0;
+    display: flex;
+    overflow: hidden;
+    border-radius: $radius-pill;
+}
+
+@keyframes chip-arrive {
+    from {
+        grid-template-columns: minmax(0, 0fr);
+        opacity: 0;
+        transform: translateY(rem(-8)) scale(0.8);
+    }
+}
+
+@keyframes chip-leave {
+    to {
+        grid-template-columns: minmax(0, 0fr);
+        opacity: 0;
+        transform: translateY(rem(8)) scale(0.8);
+    }
+}

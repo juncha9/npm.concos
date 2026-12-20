@@ -3930,6 +3930,12 @@ export class RoomStore {
         };
     }
 
+    /** The numbered task an agent is on, or null when it is on none or describes its work in words. */
+    currentTaskId(agentId: string): number | null {
+        const row = this.prepare(`SELECT task_id FROM agent WHERE id = :id`).get({ id: agentId }) as { task_id: number | null } | undefined;
+        return row?.task_id ?? null;
+    }
+
     /** Who opened a task and which sessions wrote progress or work on it, from its record. */
     private taskPeople(taskId: number): TaskPeople {
         const people: TaskPeople = {};

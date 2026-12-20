@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Alert, Button, Chip, Input } from "@heroui/react";
@@ -84,6 +85,21 @@ export function TopBar({
 }: TopBarProps) {
     const { toggle } = useUIMenuPanel();
     const isMobile = UICommon.useIsMobile();
+    const barRef = useRef<HTMLDivElement>(null);
+
+    // a warning or error banner makes the bar taller; what sticks below it reads the height
+    useEffect(() => {
+        const bar = barRef.current;
+        if(bar == null) {
+            return;
+        }
+        const observer = new ResizeObserver(() => {
+            document.documentElement.style.setProperty("--top-bar-height", `${bar.offsetHeight}px`);
+        });
+        observer.observe(bar);
+        return () => observer.disconnect();
+    }, []);
+
     const scopeLabel = selectedProject === "all" ? "전체 프로젝트" : selectedProject;
 
     const searchInput = (
@@ -98,7 +114,7 @@ export function TopBar({
     );
 
     return (
-        <div className={styles.top_bar}>
+        <div ref={barRef} className={styles.top_bar}>
             <header className={styles.header_row}>
                 <div className={styles.crumb_wrap}>
                     {isMobile && (

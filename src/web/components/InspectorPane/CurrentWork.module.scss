@@ -1,0 +1,126 @@
+@use "@/_styles/imports" as *;
+
+$ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+.updated {
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.task {
+    margin: 0;
+    font-size: $text-md;
+    font-weight: 600;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    padding-top: $space-2;
+    border-top: 1px solid $color-divider;
+}
+
+.label {
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+}
+
+.text {
+    margin: 0;
+    font-size: $text-base;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.clamped {
+    @include truncate(6);
+}
+
+.more {
+    align-self: flex-start;
+}
+
+.file {
+    display: inline-flex;
+    max-width: 100%;
+    border-radius: $radius-pill;
+    overflow: hidden;
+}
+
+.file_new {
+    animation: work-tint 5s ease-out;
+}
+
+.entry {
+    display: grid;
+    grid-template-rows: 1fr;
+}
+
+.entry_clip {
+    min-height: 0;
+    overflow: hidden;
+}
+
+// one change per entry, strung on a line down the left
+.entry_body {
+    position: relative;
+    padding: 0 0 $space-4 $space-4;
+
+    &::before {
+        content: "";
+        position: absolute;
+        top: rem(4);
+        left: 0;
+        width: rem(8);
+        height: rem(8);
+        border-radius: 50%;
+        background: $color-font-sub;
+    }
+
+    &:not(.entry_last)::after {
+        content: "";
+        position: absolute;
+        top: rem(16);
+        bottom: 0;
+        left: rem(4);
+        width: 1px;
+        background: $color-border;
+    }
+}
+
+.entry_last {
+    padding-bottom: 0;
+}
+
+.entry_new {
+    border-radius: $radius-md;
+    animation: work-tint 5s ease-out;
+
+    .entry_body::before {
+        background: $color-primary;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        animation: work-tint 5s ease-out, entry-grow 0.42s $ease-out;
+    }
+}
+
+@keyframes work-tint {
+    from,
+    40% {
+        background-color: $color-primary-soft;
+    }
+}
+
+@keyframes entry-grow {
+    from {
+        grid-template-rows: 0fr;
+        opacity: 0;
+    }
+}

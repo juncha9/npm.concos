@@ -1,0 +1,36 @@
+@use "@/_styles/imports" as *;
+
+// zero width, so the caret does not push the text it runs through
+.caret {
+    display: inline-block;
+    position: relative;
+    width: 0;
+
+    &::after {
+        content: "";
+        position: absolute;
+        left: rem(1);
+        bottom: rem(-3);
+        width: rem(2);
+        height: 1.15em;
+        background: $color-primary;
+    }
+}
+
+.unwritten {
+    visibility: hidden;
+}
+
+.changed {
+    border-radius: $radius-sm;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    animation: tint-fade 5s ease-out;
+}
+
+@keyframes tint-fade {
+    from,
+    40% {
+        background-color: $color-primary-soft;
+    }
+}

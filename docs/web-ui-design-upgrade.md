@@ -63,7 +63,10 @@
 
 ### 3.4 Messages Tab (`메시지`)
 - **Page Heading**: `<h1>메시지</h1>` + `"에이전트 간 대화와 공지를 조회하고 새 메시지를 보냅니다."` + right-aligned `[+ 메시지 보내기]` primary button (or clean 2-column compose + feed layout folding at `960px`) and `[읽은 메시지 정리]` secondary action.
-- **List Panel** with search input + filter chip (`종류: 전체 ▾`: 질문 · 메모 · 답변 · 공지) + clean rows with topic chips (`radius: 6`, `--surface-secondary`).
+- **List Panel** with search input + filter chip (`종류: 전체 ▾`: 질문 · 메모 · 답변 · 공지) + two-line rows, newest first: kind, sender → recipient, topic chip and time on the first line, one line of the text on the second. The full text and `[삭제]` are in the inspector.
+- **Arrival**: a new message grows in at the top, tinted, with its text typed out, and folds into a row after 7 seconds (it stays open under the pointer). Messages of one burst arrive one by one. While the page is scrolled down they arrive folded and a sticky `새 메시지 N개` button counts them.
+- **Inspector**: the recent messages use the same rows. The agent's `현재 작업` card shows task, summary, next step, files being edited and the newest `한 일` entries, and types out what changes.
+- `prefers-reduced-motion` drops the growing and typing; the tint stays.
 
 ### 3.5 Settings Tab (`설정`)
 Organized into clean `neutral-console` cards with `?` click popovers for domain terms:

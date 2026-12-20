@@ -57,6 +57,8 @@ function createSpyBackend() {
                     context: { tokens: 42_000, window: 200_000, at: "2026-12-19T00:00:00.000Z" },
                     issues: [],
                 },
+                summary: "",
+                current_task: null,
                 pending: [],
                 checkpoints: [],
             };
@@ -199,6 +201,7 @@ function createSpyBackend() {
             },
         })),
         checkDocsFolder: vi.fn(() => ({ ok: true as const, files: 0, truncated: false, totalBytes: 0, largest: [] })),
+        pickFolder: vi.fn(async () => ({ path: "D:\\문서" })),
         requestServerRestart: vi.fn(() => ({ restarting: true as const })),
         requestServerStop: vi.fn(() => ({ stopping: true as const })),
         subscribe: vi.fn(() => () => {}),
@@ -287,7 +290,7 @@ describe("web UI HTTP API and static asset serving", () => {
         }
     });
 
-    it("serves all 19 API endpoints and forwards arguments to WebBoardBackend", async () => {
+    it("serves all 20 API endpoints and forwards arguments to WebBoardBackend", async () => {
         const backend = createSpyBackend();
         const server = await createWebUiServer({ backend, port: 0, staticDirectory: distWebDirectory });
         servers.push(server);
@@ -342,6 +345,10 @@ describe("web UI HTTP API and static asset serving", () => {
 
         expect((await requestJson(server, cookie, "DELETE", "/api/tasks/122")).json).toEqual({ deleted: 122, title: "Opt-in Web UI" });
         expect((await requestJson(server, cookie, "POST", "/api/wake/all")).json).toEqual({ queued: 2, noted: 1, failed: 0 });
+
+        expect((await requestJson(server, cookie, "POST", "/api/folder-picker", { startPath: "D:\\projects" })).json).toEqual({ path: "D:\\문서" });
+        expect(backend.pickFolder).toHaveBeenCalledWith("D:\\projects", expect.any(AbortSignal));
+        expect((await requestJson(server, cookie, "POST", "/api/folder-picker", { startPath: 1 })).statusCode).toBe(400);
     });
 
     it("returns 400 on invalid payloads and serves built dist/web/ static assets", async () => {

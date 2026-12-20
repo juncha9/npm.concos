@@ -55,6 +55,7 @@ import {
 } from "../workspace/conventions";
 import type { ResolvedDocsLibrary, WorkspaceInspection } from "../workspace/conventions";
 import type {
+    AgentCurrentTask,
     BoardActionName,
     BoardChangeEvent,
     ClientApplyResult,
@@ -78,10 +79,13 @@ import type {
     WorkspaceProfile,
 } from "./contracts";
 import type { EventBus } from "./event-bus";
+import { pickFolder } from "./folder-picker";
 import { loadSettings, saveSettings } from "./settings";
 
 const BOARD_MESSAGE_LIMIT = 40;
 const AGENT_CHECKPOINT_LIMIT = 20;
+/** Entries of the current task's work record in an agent's detail; its task has the rest. */
+const AGENT_WORK_LIMIT = 4;
 const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
 const MANUAL_WAKE = "concos: the person at the board asks you to check in. Read unread messages with read_messages if any.";
 const CHECK_IN_REQUEST = "Please check in with concos: report your current status.";
@@ -159,6 +163,8 @@ export class BoardService implements WebBoardBackend {
 
     getAgentDetail(agentId: string): {
         agent: RoomOverviewAgent;
+        summary: string;
+        current_task: AgentCurrentTask | null;
         pending: PendingMessage[];
         checkpoints: { id: number; body: string; created_at: string; workspace_path: string | null }[];
     } | null {
@@ -179,7 +185,13 @@ export class BoardService implements WebBoardBackend {
             created_at: item.at,
             workspace_path: agent.workspace_path,
         }));
-        return { agent: agent, pending: pending, checkpoints: checkpoints };
+        let currentTask: AgentCurrentTask | null = null;
+        const taskId = this.store.currentTaskId(agentId);
+        if(taskId != null) {
+            const task = this.store.readTask(null, { taskId: taskId, workLimit: AGENT_WORK_LIMIT });
+            currentTask = { id: task.id, title: task.title, work_done: task.work_done, earlier_work_done: task.earlier_work_done };
+        }
+        return { agent: agent, summary: inspected.card.summary, current_task: currentTask, pending: pending, checkpoints: checkpoints };
     }
 
     getMessageDetail(messageId: number): RoomOverviewMessage | null {
@@ -762,6 +774,10 @@ export class BoardService implements WebBoardBackend {
             return this.controls.docsManager.checkFolder(resolved, exclude);
         }
         return checkDocsFolderOnDisk(resolved, exclude);
+    }
+
+    async pickFolder(startPath: string | null, signal: AbortSignal): Promise<{ path: string | null }> {
+        return { path: await pickFolder(startPath, signal) };
     }
 
     requestServerRestart(): { restarting: true } {

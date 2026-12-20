@@ -70,7 +70,6 @@ export function App() {
     const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
     const [workspacesInfo, setWorkspacesInfo] = useState<WorkspacesResponse | null>(null);
     const [pathsRefreshCount, setPathsRefreshCount] = useState(0);
-    const [docsCheckResult, setDocsCheckResult] = useState<DocsFolderCheckResult | null>(null);
 
     const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
@@ -103,6 +102,8 @@ export function App() {
     const webUiClosedRef = useRef(false);
     const taskWorkLimitRef = useRef(TASK_WORK_PAGE_SIZE);
     const activeTabRef = useRef<TabKey>("agents");
+    // the page opens with an agent picked; after that only the user selects
+    const autoPickRef = useRef(true);
     const inspectorRef = useRef<{ mode: InspectorMode; agentId: string | null; taskId: number | null; messageId: number | null }>({
         mode: "agent",
         agentId: null,
@@ -200,11 +201,12 @@ export function App() {
             // Refresh or auto-select right inspector
             const cur = inspectorRef.current;
             let nextAgentId = cur.agentId;
-            if(cur.mode === "agent" && !nextAgentId) {
+            if(autoPickRef.current && cur.mode === "agent" && !nextAgentId) {
                 const live = (ov.agents ?? []).filter((a) => !a.ended && !a.human);
                 if(live.length > 0) {
                     const pick = live.find((a) => a.blocker) ?? live.find((a) => a.status === "working") ?? live[0];
                     nextAgentId = pick.agent_id;
+                    autoPickRef.current = false;
                     setSelectedAgentId(nextAgentId);
                 }
             }
@@ -380,11 +382,8 @@ export function App() {
                 }
                 return true;
             })
-            .sort((a, b) => {
-                const rank = (item: typeof a) => item.blocker ? 0 : item.status === "working" ? 1 : item.status === "waiting" ? 2 : item.status === "idle" ? 3 : 4;
-                const diff = rank(a) - rank(b);
-                return diff !== 0 ? diff : Date.parse(b.updated_at || "0") - Date.parse(a.updated_at || "0");
-            });
+            // by name, not by status or time: a row keeps its place while its agent works
+            .sort((a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }));
 
         const visibleTasks = scopedTasks.filter((task) => {
             if(!q) return true;
@@ -492,6 +491,16 @@ export function App() {
 
     // Handlers
     const handleSelectTab = (tab: TabKey) => {
+        if(tab !== activeTab) {
+            // the selected row is not on the new page
+            autoPickRef.current = false;
+            setSelectedAgentId(null);
+            setAgentDetail(null);
+            setSelectedTaskId(null);
+            setTaskDetail(null);
+            setSelectedMessageId(null);
+            setMessageDetail(null);
+        }
         setActiveTab(tab);
         if(SETTINGS_DATA_TABS.includes(tab)) {
             void refreshSettingsData();
@@ -760,23 +769,10 @@ export function App() {
                                     messages={derived.visibleMessages}
                                     loading={overview == null}
                                     searchQuery={searchQuery}
+                                    filterResetKey={`${selectedProject}\0${searchQuery.trim()}\0${messageKindFilter ?? ""}`}
+                                    wsStatus={wsStatus}
                                     selectedMessageId={inspectorMode === "message" ? selectedMessageId : null}
                                     onSelectMessage={(id) => { void handleSelectMessage(id); }}
-                                    onDeleteMessage={async (id) => {
-                                        try {
-                                            await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
-                                            if(selectedMessageId === id) {
-                                                setSelectedMessageId(null);
-                                                setMessageDetail(null);
-                                                setInspectorMode("agent");
-                                            }
-                                            showToast(`메시지 #${id}를 삭제했습니다.`);
-                                            await refreshData();
-                                        }
-                                        catch(err) {
-                                            setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
-                                        }
-                                    }}
                                 />
                             )}
 
@@ -786,42 +782,23 @@ export function App() {
                                     selectedProject={selectedProject}
                                     searchQuery={searchQuery}
                                     refreshCount={pathsRefreshCount}
-                                    docsCheckResult={docsCheckResult}
-                                    onCheckDocsFolder={async (root, exclude) => {
-                                        if(!root) {
-                                            setErrorMessage("검사할 문서 폴더 경로를 입력하세요.");
-                                            return;
-                                        }
+                                    onAddDocs={async (payload) => {
                                         try {
-                                            const res = await apiRequest<DocsFolderCheckResult>("/api/workspaces/docs/check", {
+                                            const { root, exclude } = payload;
+                                            const checked = await apiRequest<DocsFolderCheckResult>("/api/workspaces/docs/check", {
                                                 method: "POST",
                                                 body: exclude ? { root, exclude } : { root },
                                             });
-                                            setDocsCheckResult(res);
-                                        }
-                                        catch(err) {
-                                            setErrorMessage(`폴더를 검사하지 못했습니다: ${(err as Error).message}`);
-                                        }
-                                    }}
-                                    onAddDocs={async (payload) => {
-                                        if(!payload.name || !payload.root) {
-                                            setErrorMessage("별칭과 문서 폴더 경로를 입력하세요.");
-                                            return false;
-                                        }
-                                        if(payload.scope === "workspace" && !payload.workspacePath) {
-                                            setErrorMessage("워크스페이스 경로를 입력하세요.");
-                                            return false;
-                                        }
-                                        try {
+                                            if(checked.ok === false) {
+                                                return `폴더를 찾을 수 없습니다: ${root}`;
+                                            }
                                             await apiRequest("/api/workspaces/docs", { method: "PUT", body: payload });
-                                            setDocsCheckResult(null);
-                                            showToast(`문서 폴더(${payload.name})를 추가했습니다.`);
+                                            showToast(`문서 폴더를 추가했습니다. 마크다운 파일 ${checked.files ?? 0}개${checked.truncated ? " 이상" : ""}입니다.`);
                                             await refreshSettingsData();
-                                            return true;
+                                            return null;
                                         }
                                         catch(err) {
-                                            setErrorMessage(`문서 폴더를 추가하지 못했습니다: ${(err as Error).message}`);
-                                            return false;
+                                            return `문서 폴더를 추가하지 못했습니다: ${(err as Error).message}`;
                                         }
                                     }}
                                     onRemoveDocs={async (scope, name, workspacePath) => {
@@ -945,9 +922,10 @@ export function App() {
                             <InspectorPane
                                 onClose={() => toggleInspector(false)}
                                 mode={inspectorMode}
-                                agentDetail={agentDetail}
-                                taskDetail={taskDetail}
-                                messageDetail={messageDetail}
+                                // a detail that was still loading when its selection was cleared is not shown
+                                agentDetail={selectedAgentId != null ? agentDetail : null}
+                                taskDetail={selectedTaskId != null ? taskDetail : null}
+                                messageDetail={selectedMessageId != null ? messageDetail : null}
                                 recentMessages={overview?.messages ?? []}
                                 onSaveAgentName={async (agentId, displayName) => {
                                     try {
@@ -1011,6 +989,7 @@ export function App() {
                                         setErrorMessage(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
+                                onSelectTask={(id) => { void handleSelectTask(id); }}
                                 onSelectMessage={(id) => { void handleSelectMessage(id); }}
                                 onDeleteMessage={async (id) => {
                                     try {
@@ -1027,7 +1006,7 @@ export function App() {
                                         setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
-                                onGotoMessages={() => setActiveTab("messages")}
+                                onGotoMessages={() => handleSelectTab("messages")}
                             />
                         </ResizableInspector>
                     )}

@@ -23,6 +23,7 @@ import { Button, Card, Chip, Input, Label, Spinner, TextArea } from "@heroui/rea
 import type { TaskStatus, TaskSummary } from "@/_defs/types";
 import { formatAgo, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { TaskAgents } from "./TaskAgents";
 import styles from "./TasksKanban.module.scss";
 
 const COLUMNS: Array<{ status: TaskStatus; label: string }> = [
@@ -106,7 +107,6 @@ function SortableKanbanCard({ task, selected, onSelect }: KanbanCardProps) {
         transition,
     };
 
-    const people = (task.on && task.on.length > 0) ? task.on.join(", ") : "배정 없음";
     const { onKeyDown: dndKeyDown, ...restListeners } = listeners ?? {};
 
     return (
@@ -149,7 +149,7 @@ function SortableKanbanCard({ task, selected, onSelect }: KanbanCardProps) {
             )}
 
             <div className={styles.foot}>
-                <span className={styles.people} title={people}>{people}</span>
+                <TaskAgents on={task.on} working={task.working} />
             </div>
         </article>
     );

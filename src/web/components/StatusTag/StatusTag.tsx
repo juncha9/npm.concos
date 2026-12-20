@@ -7,11 +7,19 @@ import styles from "./StatusTag.module.scss";
 
 export type TagTone = "default" | "accent" | "success" | "warning" | "danger";
 
-export function StatusTag({ label, tone = "default", pulse = false }: { label: string; tone?: TagTone; pulse?: boolean }) {
+interface StatusTagProps {
+    label: string;
+    tone?: TagTone;
+    pulse?: boolean;
+    /** A turning ring in place of the dot, for something at work right now. */
+    spinner?: boolean;
+}
+
+export function StatusTag({ label, tone = "default", pulse = false, spinner = false }: StatusTagProps) {
     return (
         <Chip variant="soft" size="sm" color={tone} className={`${styles.status_tag} ${pulse ? styles.pulse : ""}`}>
-            <span className={styles.dot} aria-hidden="true" />
-            <Chip.Label>{label}</Chip.Label>
+            <span className={spinner ? styles.spinner : styles.dot} aria-hidden="true" />
+            <Chip.Label className={styles.label}>{label}</Chip.Label>
         </Chip>
     );
 }
@@ -24,7 +32,7 @@ export function AgentStatusTag({ agent }: { agent: AgentSummary }) {
         return <StatusTag label="막힘" tone="danger" />;
     }
     if(agent.status === "working") {
-        return <StatusTag label="작업 중" tone="accent" pulse />;
+        return <StatusTag label="작업 중" tone="accent" spinner />;
     }
     if(agent.status === "waiting") {
         return <StatusTag label="대기 중" tone="warning" />;

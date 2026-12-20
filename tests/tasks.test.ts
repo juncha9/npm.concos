@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BOARD_DONE_TASK_LIMIT } from "../src/_defs";
 import { processHook } from "../src/modules/hooks/handler";
 import { describeTasks } from "../src/modules/hooks/notices";
+import { BoardService } from "../src/modules/server/board-service";
+import type { ServerInfo } from "../src/modules/server/contracts";
+import { EventBus } from "../src/modules/server/event-bus";
 import { openDatabase } from "../src/modules/store/database";
 import { SCHEMA_STEPS } from "../src/modules/store/schema";
 import { RoomStore } from "../src/modules/store/room-store";
@@ -233,6 +236,18 @@ describe("tasks", () => {
         });
         store.deleteTask(master, id);
         expect(database.prepare("SELECT COUNT(*) AS count FROM task_work").get()).toEqual({ count: 0 });
+    });
+
+    it("gives the board an agent's summary and the newest work of the task it is on", () => {
+        const board = new BoardService(store, new EventBus(), () => ({}) as ServerInfo);
+        expect(board.getAgentDetail(worker)).toMatchObject({ summary: "", current_task: null });
+        const id = open();
+        checkIn(worker, { task: id, summary: "Moving the search box." }, null, ["One", "Two", "Three", "Four", "Five"]);
+        const detail = board.getAgentDetail(worker);
+        expect(detail).toMatchObject({ summary: "Moving the search box.", current_task: { id: id, title: "Download manager", earlier_work_done: 1 } });
+        expect(detail?.current_task?.work_done.map((entry) => entry.text)).toEqual(["Two", "Three", "Four", "Five"]);
+        store.deleteTask(master, id);
+        expect(board.getAgentDetail(worker)?.current_task).toBeNull();
     });
 
     it("reminds an agent that edited files on its task and recorded no work, until it does", () => {

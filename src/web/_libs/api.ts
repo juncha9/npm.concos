@@ -10,7 +10,7 @@ export class ApiError extends Error {
 
 export async function apiRequest<T = unknown>(
     path: string,
-    options: { method?: string; body?: unknown } = {},
+    options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
     const method = (options.method ?? "GET").toUpperCase();
     const headers: Record<string, string> = {};
@@ -25,6 +25,7 @@ export async function apiRequest<T = unknown>(
         method,
         credentials: "same-origin",
         headers,
+        signal: options.signal,
         body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
 

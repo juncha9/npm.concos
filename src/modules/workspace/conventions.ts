@@ -438,20 +438,42 @@ function hasEnvFiles(workspacePath: string): boolean {
     return false;
 }
 
-function gitignoreLines(workspacePath: string): string[] | null {
-    const gitignorePath = path.join(workspacePath, ".gitignore");
-    if(fs.existsSync(gitignorePath) == false) {
-        return null;
+/** The folder and its parents up to the root of the git repository it is in; empty outside a repository. */
+function foldersUpToRepositoryRoot(workspacePath: string): string[] {
+    const folders: string[] = [];
+    let current = workspacePath;
+    while(true) {
+        folders.push(current);
+        // a file instead of a folder in a worktree or submodule
+        if(fs.existsSync(path.join(current, ".git")) == true) {
+            return folders;
+        }
+        const parent = path.dirname(current);
+        if(parent == current) {
+            return [];
+        }
+        current = parent;
     }
-    try {
-        return fs.readFileSync(gitignorePath, "utf8")
+}
+
+/** Patterns of every `.gitignore` in `folders`; null when there is none. */
+function gitignoreLines(folders: string[]): string[] | null {
+    let lines: string[] | null = null;
+    for(const folder of folders) {
+        let text: string;
+        try {
+            text = fs.readFileSync(path.join(folder, ".gitignore"), "utf8");
+        }
+        catch {
+            continue;
+        }
+        const patterns = text
             .split(/\r?\n/)
             .map((line) => line.trim())
             .filter((line) => line != "" && line.startsWith("#") == false && line.startsWith("!") == false);
+        lines = [...(lines ?? []), ...patterns];
     }
-    catch {
-        return null;
-    }
+    return lines;
 }
 
 function matchesCredsIgnore(lines: string[], dirName: ".creds" | ".credentials"): boolean {
@@ -466,7 +488,8 @@ function matchesEnvIgnore(lines: string[]): boolean {
 
 /**
  * Inspects a workspace for its resolved docs libraries, `.concos.json` health, and `.creds`/`.env`
- * `.gitignore` coverage warnings.
+ * `.gitignore` coverage warnings. A folder outside any git repository, such as one that only holds
+ * several projects, gets no warnings: nothing in it can be committed from there.
  */
 export function inspectWorkspace(workspacePath: string, settings: ConcosSettings): WorkspaceInspection {
     const resolvedWorkspace = path.resolve(workspacePath);
@@ -480,8 +503,9 @@ export function inspectWorkspace(workspacePath: string, settings: ConcosSettings
     const hasEnvFile = hasEnvFiles(resolvedWorkspace);
 
     const gitignoreWarnings: string[] = [];
-    if(hasCredsDir == true || hasEnvFile == true) {
-        const lines = gitignoreLines(resolvedWorkspace);
+    const repositoryFolders = hasCredsDir == true || hasEnvFile == true ? foldersUpToRepositoryRoot(resolvedWorkspace) : [];
+    if(repositoryFolders.length > 0) {
+        const lines = gitignoreLines(repositoryFolders);
         if(lines == null) {
             if(hasCredsDir == true) {
                 gitignoreWarnings.push("No .gitignore found; add .creds/ to .gitignore so secret files are never committed.");

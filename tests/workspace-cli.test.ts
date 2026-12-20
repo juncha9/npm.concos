@@ -74,6 +74,7 @@ describe("CLI Workspaces & Modules screen", () => {
         fs.mkdirSync(siblingDocs, { recursive: true });
         fs.mkdirSync(extraDocs, { recursive: true });
         fs.writeFileSync(path.join(extraDocs, "spec.md"), "# Spec\n\nHello.\n", "utf8");
+        fs.mkdirSync(path.join(workspaceDir, ".git"), { recursive: true });
         fs.mkdirSync(path.join(workspaceDir, ".creds"), { recursive: true });
         fs.writeFileSync(path.join(workspaceDir, ".env"), "TOKEN=abc\n", "utf8");
 

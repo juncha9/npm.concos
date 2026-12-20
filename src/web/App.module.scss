@@ -24,10 +24,15 @@
     display: flex;
     flex-direction: column;
     background: $color-surface;
-    min-height: 100vh;
+    // scrolls by itself, so its scrollbar is at its own edge and not beside the inspector's
+    height: 100vh;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
 
     @include tablet {
-        min-height: auto;
+        height: auto;
+        overflow-y: visible;
     }
 }
 

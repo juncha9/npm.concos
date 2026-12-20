@@ -4,9 +4,12 @@ import { Alert, Button, Card, Chip, Input, Label } from "@heroui/react";
 import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatDateTime, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { useTick } from "@/_libs/use-tick";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
+import { CurrentWork } from "./CurrentWork";
 import styles from "./InspectorPane.module.scss";
+import { RecentMessages } from "./RecentMessages";
 
 interface InspectorPaneProps {
     mode: InspectorMode;
@@ -21,6 +24,7 @@ interface InspectorPaneProps {
     onMoveTaskStatus: (task: TaskDetail, nextStatus: TaskStatus) => void;
     onDeleteTask: (taskId: number) => Promise<void>;
     onShowEarlierWork: (taskId: number) => void;
+    onSelectTask: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
     onDeleteMessage: (messageId: number) => Promise<void>;
     onGotoMessages: () => void;
@@ -40,6 +44,7 @@ export function InspectorPane({
     onMoveTaskStatus,
     onDeleteTask,
     onShowEarlierWork,
+    onSelectTask,
     onSelectMessage,
     onDeleteMessage,
     onGotoMessages,
@@ -47,6 +52,7 @@ export function InspectorPane({
 }: InspectorPaneProps) {
     const [nameDraft, setNameDraft] = useState("");
     const [roleDraft, setRoleDraft] = useState("");
+    useTick();
 
     const currentAgentId = agentDetail?.agent.agent_id ?? null;
     const currentAgentName = agentDetail?.agent.name ?? "";
@@ -67,49 +73,7 @@ export function InspectorPane({
     );
 
     const streamCard = (
-        <Card className={styles.card}>
-            <Card.Header className={styles.card_top}>
-                <Card.Title className={styles.card_title}>최근 메시지 스트림</Card.Title>
-                <Button variant="ghost" size="sm" onPress={onGotoMessages}>
-                    전체 보기
-                    <Icon icon={ICONS.chevronRight} width={13} height={13} />
-                </Button>
-            </Card.Header>
-            <Card.Content className={styles.card_content}>
-                {recentMessages.length === 0 ? (
-                    <small className={styles.muted}>최근 메시지가 없습니다.</small>
-                ) : (
-                    recentMessages.slice(0, 6).map((msg) => {
-                        const preview = msg.text.length > 110 ? `${msg.text.slice(0, 110)}...` : msg.text;
-                        return (
-                            <div
-                                key={msg.id}
-                                className={styles.stream_item}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => onSelectMessage(msg.id)}
-                                onKeyDown={(e) => {
-                                    if(e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
-                                        onSelectMessage(msg.id);
-                                    }
-                                }}
-                            >
-                                <div className={styles.stream_head}>
-                                    <span className={styles.sender_pair}>
-                                        <strong>{msg.from_name}</strong>
-                                        <Icon icon={ICONS.chevronRight} width={12} height={12} />
-                                        <span>{msg.to_name || "전체"}</span>
-                                    </span>
-                                    <span className="tabular">{formatAgo(msg.at)}</span>
-                                </div>
-                                <p className={styles.pre_wrap}>{preview}</p>
-                            </div>
-                        );
-                    })
-                )}
-            </Card.Content>
-        </Card>
+        <RecentMessages messages={recentMessages} onSelectMessage={onSelectMessage} onGotoMessages={onGotoMessages} />
     );
 
     if(mode === "agent" && agentDetail != null) {
@@ -125,6 +89,8 @@ export function InspectorPane({
                 </div>
 
                 <div className={styles.body}>
+                    <CurrentWork key={agent.agent_id} detail={agentDetail} onSelectTask={onSelectTask} />
+
                     <Card className={styles.card}>
                         <Card.Header className={styles.card_header}>
                             <Card.Title className={styles.card_title}>세션 요약</Card.Title>
@@ -137,34 +103,14 @@ export function InspectorPane({
                             </div>
                             <small className={`${styles.mono_small} mono`}>{agent.agent_id}</small>
 
-                            {agent.blocker && (
-                                <Alert status="danger" className={styles.inline_alert}>
-                                    <Alert.Indicator />
-                                    <Alert.Content>
-                                        <Alert.Title>막힘 ({formatAgo(agent.blocker_since)})</Alert.Title>
-                                        <Alert.Description>{agent.blocker}</Alert.Description>
-                                    </Alert.Content>
-                                </Alert>
-                            )}
-
-                            <dl className={styles.kv_dl}>
-                                <div>
-                                    <dt>현재 작업</dt>
-                                    <dd>{agent.task || "없음"}</dd>
-                                </div>
-                                {agent.next_step && (
-                                    <div>
-                                        <dt>다음 단계</dt>
-                                        <dd>{agent.next_step}</dd>
-                                    </div>
-                                )}
-                                {folder && (
+                            {folder && (
+                                <dl className={styles.kv_dl}>
                                     <div>
                                         <dt>폴더</dt>
                                         <dd><code>{folder}</code></dd>
                                     </div>
-                                )}
-                            </dl>
+                                </dl>
+                            )}
 
                             <form
                                 className={styles.labeled_form}
@@ -418,6 +364,13 @@ export function InspectorPane({
                                 <span className="tabular">{formatAgo(messageDetail.at)}</span>
                             </div>
                             <p className={styles.pre_wrap}>{messageDetail.text}</p>
+                            {(messageDetail.topics ?? []).length > 0 && (
+                                <div className={styles.chip_row}>
+                                    {(messageDetail.topics ?? []).map((topic) => (
+                                        <Chip key={topic} variant="soft" size="sm">{topic}</Chip>
+                                    ))}
+                                </div>
+                            )}
                             <div className={styles.end_row}>
                                 <ActionConfirmPopover
                                     triggerLabel="삭제"

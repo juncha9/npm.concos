@@ -54,7 +54,7 @@ export const HELP_COPY = {
     },
     docsPaths: {
         title: "문서 폴더가 연결되는 방법",
-        body: "프로젝트 옆의 ../<프로젝트>.docs와 안쪽의 ./*.docs 폴더는 자동으로 연결됩니다. 다른 폴더는 프로젝트의 .concos.json에 적거나 이 페이지 아래에서 추가합니다. .creds와 .git처럼 점(.)으로 시작하는 폴더는 연결되지 않습니다.",
+        body: "프로젝트 옆의 ../<프로젝트>.docs와 안쪽의 ./*.docs 폴더는 자동으로 연결됩니다. 다른 폴더는 프로젝트의 .concos.json에 적거나 목록 아래의 [문서 폴더 추가]로 연결합니다. .creds와 .git처럼 점(.)으로 시작하는 폴더는 연결되지 않습니다.",
     },
     secretPaths: {
         title: "env · 비밀 파일을 찾는 방법",

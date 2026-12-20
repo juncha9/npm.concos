@@ -52,6 +52,14 @@ export interface AgentCheckpoint {
 
 export interface AgentDetail {
     agent: AgentSummary;
+    /** Undefined from a server older than this screen, like `current_task`. */
+    summary?: string;
+    current_task?: {
+        id: number;
+        title: string;
+        work_done: TaskEntry[];
+        earlier_work_done?: number;
+    } | null;
     pending: PendingAgentMessage[];
     checkpoints: AgentCheckpoint[];
 }
@@ -63,6 +71,8 @@ export interface TaskSummary {
     waiting_on?: string | null;
     workspace_path?: string;
     on?: string[];
+    /** Those of `on` at work right now. */
+    working?: string[];
     updated_at?: string;
 }
 

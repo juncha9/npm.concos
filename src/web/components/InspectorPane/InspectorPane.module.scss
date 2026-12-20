@@ -40,6 +40,7 @@
 .body {
     flex: 1;
     overflow-y: auto;
+    scrollbar-width: thin;
     padding: $space-3 $space-4 $space-6;
     display: flex;
     flex-direction: column;
@@ -171,7 +172,6 @@
     min-width: 0;
 }
 
-.stream_item,
 .static_item {
     padding: $space-2 $space-3;
     border-radius: $radius-md;
@@ -179,12 +179,13 @@
     font-size: $text-sm;
 }
 
-.stream_item {
-    cursor: pointer;
-
-    &:hover {
-        background: $color-default;
-    }
+// rows reach the card's edges, past its padding
+.stream_list {
+    margin: 0 calc(-1 * #{$space-3}) calc(-1 * #{$space-3});
+    padding: 0;
+    overflow: hidden;
+    border-top: 1px solid $color-divider;
+    border-radius: 0 0 rem(9) rem(9);
 }
 
 .stream_head {

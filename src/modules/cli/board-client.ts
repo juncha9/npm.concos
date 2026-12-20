@@ -1,6 +1,6 @@
 import type { MessageKind, TaskStatus } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
-import type { BoardActionName, BoardChangeEvent, IpcPush, ServerInfo } from "../server/contracts";
+import type { AgentCurrentTask, BoardActionName, BoardChangeEvent, IpcPush, ServerInfo } from "../server/contracts";
 import { IpcClient, IpcDisconnectedError, IpcRemoteError } from "../server/ipc-client";
 import { resolveIpcEndpoint } from "../server/ipc-protocol";
 import { ensureServerRunning } from "../server/lifecycle";
@@ -29,6 +29,8 @@ export interface BoardOverviewSnapshot {
 
 export interface BoardAgentDetailSnapshot {
     agent: RoomOverviewAgent;
+    summary: string;
+    current_task: AgentCurrentTask | null;
     pending: PendingMessage[];
     checkpoints: { id: number; body: string; created_at: string; workspace_path: string | null }[];
 }

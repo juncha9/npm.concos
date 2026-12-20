@@ -22,6 +22,37 @@
     }
 }
 
+// no height of its own, so the list does not move when the button appears
+.jump_slot {
+    position: sticky;
+    top: calc(var(--top-bar-height) + #{$space-2});
+    z-index: 10;
+    height: 0;
+    margin-bottom: calc(-1 * #{$space-3});
+    display: flex;
+    justify-content: center;
+}
+
+.jump {
+    flex-shrink: 0;
+    box-shadow: var(--overlay-shadow);
+
+    @media (prefers-reduced-motion: no-preference) {
+        animation: jump-in 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+.jump_icon {
+    transform: rotate(-90deg);
+}
+
+@keyframes jump-in {
+    from {
+        opacity: 0;
+        transform: translateY(rem(-8));
+    }
+}
+
 .feed_card {
     border: 1px solid $color-border;
     padding: 0;
@@ -55,82 +86,6 @@
 
 .feed_body {
     padding: 0;
-}
-
-.msg_row {
-    padding: $space-4;
-    border-top: 1px solid $color-divider;
-    cursor: pointer;
-
-    &:first-of-type {
-        border-top: 0;
-    }
-
-    &:hover {
-        background: $color-state-hover;
-    }
-
-    &.selected {
-        background: $color-state-selected;
-    }
-}
-
-.msg_top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $space-2;
-    margin-bottom: $space-2;
-}
-
-.sender_line {
-    display: inline-flex;
-    align-items: center;
-    gap: rem(6);
-    font-weight: 600;
-    font-size: $text-base;
-}
-
-.muted_icon {
-    color: $color-font-sub;
-}
-
-.meta_right {
-    display: inline-flex;
-    align-items: center;
-    gap: $space-2;
-
-    small {
-        color: $color-font-sub;
-        font-size: $text-xs;
-    }
-}
-
-.msg_text {
-    margin: 0;
-    font-size: $text-base;
-    white-space: pre-wrap;
-    word-break: keep-all;
-    overflow-wrap: anywhere;
-    color: $color-font;
-}
-
-.msg_foot {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $space-2;
-    margin-top: $space-2;
-}
-
-.topics,
-.row_actions {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: $space-2;
 }
 
 .empty_loading {

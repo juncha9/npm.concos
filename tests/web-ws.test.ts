@@ -132,6 +132,7 @@ function createSubscribableBackend() {
             },
         }),
         checkDocsFolder: () => ({ ok: true as const, files: 0, truncated: false, totalBytes: 0, largest: [] }),
+        pickFolder: async () => ({ path: null }),
         requestServerRestart: () => ({ restarting: true }),
         requestServerStop: () => ({ stopping: true }),
         subscribe: (listener) => {
