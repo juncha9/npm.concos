@@ -231,11 +231,12 @@ describe("lifecycle runtime.json and shim package staging", () => {
 
     it("keeps all 6 optionalDependencies package manifests in sync with root package.json and stages artifacts", () => {
         const rootManifest = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
-        expect(rootManifest.version).toBe("0.5.0");
+        expect(rootManifest.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
         for(const target of SHIM_TARGETS) {
-            expect(rootManifest.optionalDependencies[target.packageName]).toBe("0.5.0");
+            expect(rootManifest.optionalDependencies[target.packageName]).toBe(rootManifest.version);
             const pkgPath = path.resolve("packages", `shim-${target.id}`, "package.json");
             const pkgManifest = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            expect(pkgManifest.version).toBe(rootManifest.version);
             expect(pkgManifest.name).toBe(target.packageName);
             expect(pkgManifest.os).toEqual([target.platform]);
             expect(pkgManifest.cpu).toEqual([target.arch]);
