@@ -1,6 +1,6 @@
 {
   "name": "concos-mcp-shim-win32-x64",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "Native concos-shim binary for Windows x64",
   "license": "AGPL-3.0-or-later",
   "author": "juncha9 (https://github.com/juncha9)",

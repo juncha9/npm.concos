@@ -1,6 +1,6 @@
 {
   "name": "concos-mcp",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "description": "A shared waiting room where AI agents leave status and messages for each other, over MCP",
   "license": "AGPL-3.0-or-later",
   "author": "juncha9 (https://github.com/juncha9)",
@@ -52,12 +52,12 @@
     "yaml": "^2.9.1"
   },
   "optionalDependencies": {
-    "concos-mcp-shim-darwin-arm64": "0.5.0",
-    "concos-mcp-shim-darwin-x64": "0.5.0",
-    "concos-mcp-shim-linux-arm64": "0.5.0",
-    "concos-mcp-shim-linux-x64": "0.5.0",
-    "concos-mcp-shim-win32-arm64": "0.5.0",
-    "concos-mcp-shim-win32-x64": "0.5.0"
+    "concos-mcp-shim-darwin-arm64": "1.0.0",
+    "concos-mcp-shim-darwin-x64": "1.0.0",
+    "concos-mcp-shim-linux-arm64": "1.0.0",
+    "concos-mcp-shim-linux-x64": "1.0.0",
+    "concos-mcp-shim-win32-arm64": "1.0.0",
+    "concos-mcp-shim-win32-x64": "1.0.0"
   },
   "devDependencies": {
     "@akms/react-lib": "^0.0.8",
