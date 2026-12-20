@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     closestCenter,
     DndContext,
@@ -30,6 +30,14 @@ const COLUMNS: Array<{ status: TaskStatus; label: string }> = [
     { status: "waiting", label: "대기 중" },
     { status: "done", label: "완료" },
 ];
+
+const COLUMN_PAGE_SIZE = 10;
+
+const DEFAULT_VISIBLE_LIMITS: Record<TaskStatus, number> = {
+    open: COLUMN_PAGE_SIZE,
+    waiting: COLUMN_PAGE_SIZE,
+    done: COLUMN_PAGE_SIZE,
+};
 
 function containerId(status: TaskStatus): string {
     return `col:${status}`;
@@ -81,15 +89,13 @@ interface KanbanCardProps {
     task: TaskSummary;
     selected: boolean;
     onSelect: (taskId: number) => void;
-    onMoveStatus: (task: TaskSummary, nextStatus: TaskStatus) => void;
 }
 
-function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCardProps) {
+function SortableKanbanCard({ task, selected, onSelect }: KanbanCardProps) {
     const {
         attributes,
         listeners,
         setNodeRef,
-        setActivatorNodeRef,
         transform,
         transition,
         isDragging,
@@ -101,6 +107,7 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
     };
 
     const people = (task.on && task.on.length > 0) ? task.on.join(", ") : "배정 없음";
+    const { onKeyDown: dndKeyDown, ...restListeners } = listeners ?? {};
 
     return (
         <article
@@ -109,30 +116,26 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
             className={`${styles.card} ${selected ? styles.selected : ""} ${isDragging ? styles.dragging : ""}`}
             data-task-id={task.id}
             data-task-status={task.status}
+            {...attributes}
+            {...restListeners}
             role="button"
             tabIndex={0}
             aria-label={`작업 #${task.id} ${task.title}`}
             onClick={() => onSelect(task.id)}
             onKeyDown={(e) => {
-                if(e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                if(e.target === e.currentTarget && e.key === "Enter") {
                     e.preventDefault();
                     onSelect(task.id);
+                    return;
                 }
+                dndKeyDown?.(e);
             }}
         >
             <div className={styles.card_top}>
                 <div className={styles.card_top_left}>
-                    <button
-                        ref={setActivatorNodeRef}
-                        type="button"
-                        className={styles.drag_handle}
-                        aria-label={`작업 #${task.id} 끌어서 이동`}
-                        onClick={(e) => e.stopPropagation()}
-                        {...attributes}
-                        {...listeners}
-                    >
+                    <span className={styles.drag_handle} aria-hidden="true">
                         <Icon icon={ICONS.grip} width={14} height={14} />
-                    </button>
+                    </span>
                     <span className={`${styles.task_id} mono`}>#{task.id}</span>
                     <Chip variant="soft" size="sm" className={styles.project_chip}>{projectName(task.workspace_path)}</Chip>
                 </div>
@@ -145,48 +148,8 @@ function SortableKanbanCard({ task, selected, onSelect, onMoveStatus }: KanbanCa
                 <div className={styles.wait_box}>{task.waiting_on}</div>
             )}
 
-            <div className={styles.foot} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.foot}>
                 <span className={styles.people} title={people}>{people}</span>
-                <div className={styles.moves}>
-                    {task.status !== "open" && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className={styles.move_btn}
-                            data-action="task-status"
-                            data-task-id={task.id}
-                            data-status="open"
-                            onPress={() => onMoveStatus(task, "open")}
-                        >
-                            진행
-                        </Button>
-                    )}
-                    {task.status !== "waiting" && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className={styles.move_btn}
-                            data-action="open-waiting-modal"
-                            data-task-id={task.id}
-                            onPress={() => onMoveStatus(task, "waiting")}
-                        >
-                            대기
-                        </Button>
-                    )}
-                    {task.status !== "done" && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className={styles.move_btn}
-                            data-action="task-status"
-                            data-task-id={task.id}
-                            data-status="done"
-                            onPress={() => onMoveStatus(task, "done")}
-                        >
-                            완료
-                        </Button>
-                    )}
-                </div>
             </div>
         </article>
     );
@@ -196,13 +159,27 @@ interface KanbanColumnProps {
     status: TaskStatus;
     label: string;
     tasks: TaskSummary[];
+    visibleLimit: number;
     selectedTaskId: number | null;
     onSelect: (taskId: number) => void;
-    onMoveStatus: (task: TaskSummary, nextStatus: TaskStatus) => void;
+    onShowMore: () => void;
+    onCollapse: () => void;
 }
 
-function KanbanColumn({ status, label, tasks, selectedTaskId, onSelect, onMoveStatus }: KanbanColumnProps) {
+function KanbanColumn({
+    status,
+    label,
+    tasks,
+    visibleLimit,
+    selectedTaskId,
+    onSelect,
+    onShowMore,
+    onCollapse,
+}: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({ id: containerId(status) });
+    const visibleTasks = tasks.slice(0, visibleLimit);
+    const remainingCount = Math.max(0, tasks.length - visibleTasks.length);
+    const isExpanded = visibleLimit > COLUMN_PAGE_SIZE && tasks.length > COLUMN_PAGE_SIZE;
 
     return (
         <div
@@ -218,23 +195,51 @@ function KanbanColumn({ status, label, tasks, selectedTaskId, onSelect, onMoveSt
                 <Chip variant="soft" size="sm" className={`${styles.count_chip} tabular`}>{tasks.length}</Chip>
             </div>
 
-            <SortableContext items={tasks.map((t) => taskItemId(t.id))} strategy={verticalListSortingStrategy}>
+            <SortableContext items={visibleTasks.map((t) => taskItemId(t.id))} strategy={verticalListSortingStrategy}>
                 <div className={styles.col_list}>
                     {tasks.length === 0 ? (
                         <div className={styles.col_empty}>{label} 작업이 없습니다.</div>
                     ) : (
-                        tasks.map((task) => (
+                        visibleTasks.map((task) => (
                             <SortableKanbanCard
                                 key={task.id}
                                 task={task}
                                 selected={selectedTaskId === task.id}
                                 onSelect={onSelect}
-                                onMoveStatus={onMoveStatus}
                             />
                         ))
                     )}
                 </div>
             </SortableContext>
+
+            {(remainingCount > 0 || isExpanded) && (
+                <div className={styles.col_more}>
+                    {remainingCount > 0 && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            className={styles.more_btn}
+                            data-action="kanban-show-more"
+                            data-col-status={status}
+                            onPress={onShowMore}
+                        >
+                            더보기 ({remainingCount}건 남음)
+                        </Button>
+                    )}
+                    {isExpanded && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            className={styles.collapse_btn}
+                            data-action="kanban-collapse"
+                            data-col-status={status}
+                            onPress={onCollapse}
+                        >
+                            접기
+                        </Button>
+                    )}
+                </div>
+            )}
         </div>
     );
 }
@@ -244,6 +249,7 @@ interface TasksKanbanProps {
     loading: boolean;
     showNewTaskForm: boolean;
     selectedTaskId: number | null;
+    filterResetKey?: string;
     onCloseNewTask: () => void;
     onCreateTask: (payload: { title: string; instruction: string; waitingOn?: string }) => Promise<boolean>;
     onSelectTask: (taskId: number) => void;
@@ -255,19 +261,25 @@ export function TasksKanban({
     loading,
     showNewTaskForm,
     selectedTaskId,
+    filterResetKey,
     onCloseNewTask,
     onCreateTask,
     onSelectTask,
     onMoveTaskStatus,
 }: TasksKanbanProps) {
     const [activeTaskId, setActiveTaskId] = useState<number | null>(null);
+    const [visibleLimits, setVisibleLimits] = useState<Record<TaskStatus, number>>(() => ({ ...DEFAULT_VISIBLE_LIMITS }));
     const [newTitle, setNewTitle] = useState("");
     const [newInstruction, setNewInstruction] = useState("");
     const [newWaitingOn, setNewWaitingOn] = useState("");
     const [creating, setCreating] = useState(false);
 
+    useEffect(() => {
+        setVisibleLimits({ ...DEFAULT_VISIBLE_LIMITS });
+    }, [filterResetKey]);
+
     const sensors = useSensors(
-        useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+        useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
     );
 
@@ -401,9 +413,21 @@ export function TasksKanban({
                             status={col.status}
                             label={col.label}
                             tasks={tasks.filter((t) => t.status === col.status)}
+                            visibleLimit={visibleLimits[col.status]}
                             selectedTaskId={selectedTaskId}
                             onSelect={onSelectTask}
-                            onMoveStatus={onMoveTaskStatus}
+                            onShowMore={() => {
+                                setVisibleLimits((prev) => ({
+                                    ...prev,
+                                    [col.status]: prev[col.status] + COLUMN_PAGE_SIZE,
+                                }));
+                            }}
+                            onCollapse={() => {
+                                setVisibleLimits((prev) => ({
+                                    ...prev,
+                                    [col.status]: COLUMN_PAGE_SIZE,
+                                }));
+                            }}
                         />
                     ))}
                 </div>

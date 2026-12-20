@@ -199,7 +199,7 @@ export function TopBar({
                         <span className={styles.metric}>대기 중 <b className={taskMetrics.waiting > 0 ? styles.warn : ""}>{taskMetrics.waiting}</b></span>
                         <span className={styles.metric}>완료 <b>{taskMetrics.done}</b></span>
                         <div className={styles.metrics_right}>
-                            <span className={styles.hint}>카드를 끌어 상태를 변경하거나 버튼으로 이동할 수 있습니다.</span>
+                            <span className={styles.hint}>카드를 끌어 다른 상태로 옮기거나, 클릭해 상세 인스펙터에서 상태를 변경할 수 있습니다.</span>
                         </div>
                     </>
                 )}

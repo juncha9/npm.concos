@@ -125,6 +125,26 @@
     color: $color-font-sub;
 }
 
+.col_more {
+    padding: $space-2;
+    border-top: 1px solid $color-divider;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+}
+
+.more_btn {
+    flex: 1;
+}
+
+.collapse_btn {
+    flex-shrink: 0;
+
+    &:only-child {
+        flex: 1;
+    }
+}
+
 .card {
     @include surface(2);
     border-radius: rem(10);
@@ -132,7 +152,12 @@
     display: flex;
     flex-direction: column;
     gap: $space-2;
-    cursor: pointer;
+    cursor: grab;
+    touch-action: none;
+
+    &:active {
+        cursor: grabbing;
+    }
 
     &.dragging {
         opacity: 0.4;
@@ -166,33 +191,13 @@
 }
 
 .drag_handle {
-    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: rem(20);
-    height: rem(20);
-    border-radius: rem(4);
-    border: 0;
-    background: transparent;
+    width: rem(18);
+    height: rem(18);
     color: $color-font-sub;
-    cursor: grab;
-    padding: 0;
-
-    &::before {
-        content: "";
-        position: absolute;
-        inset: rem(-6);
-    }
-
-    &:hover {
-        color: $color-font;
-        background: $color-surface-secondary;
-    }
-
-    &:active {
-        cursor: grabbing;
-    }
+    flex-shrink: 0;
 }
 
 .task_id {
@@ -240,22 +245,6 @@
 .people {
     min-width: 0;
     @include truncate(1);
-}
-
-.moves {
-    display: inline-flex;
-    gap: $space-1;
-    flex-shrink: 0;
-}
-
-.move_btn {
-    height: auto;
-    min-height: rem(24);
-    padding: rem(2) rem(8);
-    font-size: $text-xs;
-    font-weight: 600;
-    white-space: nowrap;
-    flex-shrink: 0;
 }
 
 .empty_loading {

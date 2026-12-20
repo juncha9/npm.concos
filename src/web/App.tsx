@@ -627,6 +627,7 @@ export function App() {
                                     loading={overview == null}
                                     showNewTaskForm={showNewTaskForm}
                                     selectedTaskId={inspectorMode === "task" ? selectedTaskId : null}
+                                    filterResetKey={`${selectedProject}\0${searchQuery.trim()}`}
                                     onCloseNewTask={() => setShowNewTaskForm(false)}
                                     onCreateTask={async (payload) => {
                                         try {
