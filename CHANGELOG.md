@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.0.0] - 2026-12-20
+
+### Added
+
+- **Single-server architecture and portless IPC**: One background `concos` daemon per user owns SQLite, `McpRouter`, `WakeHub`, and `BoardService` over a local Named Pipe (Windows) or Unix Domain Socket (`0600`, POSIX), opening zero TCP ports by default. Includes `concos server status|start|stop|restart` and seamless auto-reconnect across restarts.
+- **Ultra-lightweight Rust native shim (`concos-shim`)**: Optional per-platform `concos-mcp-shim-*` binary (~0.66 MB private memory) proxies MCP stdio sessions to the single server instead of spawning a full Node.js process per agent session, with automatic Node.js fallback.
+- **Opt-in 4-layer-secured loopback Web Console (`concos web`)**:
+  - Disabled by default (`webUi.enabled = false`). Enabled via `concos web --enable` or the CLI menu's **Open Web UI** item, binding strictly to `127.0.0.1` (default port `41270` with automatic fallback on `EADDRINUSE`, configurable in Settings).
+  - Enforces 4 security layers: loopback-only bind, one-time ticket → `HttpOnly; SameSite=Strict` session cookie, `Host`/`Origin` + `X-Concos-UI: 1` CSRF & CSWSH checks, and strict `default-src 'self'` CSP with bundled offline icons/fonts and self-hosted `/favicon.svg`.
+  - Built with Vite + React 19 + HeroUI v3 + `@akms/ui-kit` + `@dnd-kit`: Mission Split 3-pane console (collapsible project/menu rail, high-density agent table, 3-column drag-and-drop Tasks Kanban with per-column pagination `더보기`/`접기`, always-on Right Inspector, and full client/module/workspace/server Settings with inline confirmation popovers).
+  - **Read-only messaging boundary on Web**: Sending messages to agents from the browser (`POST /api/messages`, `POST /api/messages/tidy-notices`) is blocked with `403` for security; use the terminal `concos` CLI to message agents.
+- **Workspace folder conventions & built-in Docs / Secrets modules**:
+  - Formalized workspace conventions: `.creds/*.md`, `.env*`, auto-detected `../<project>.docs` and `./*.docs` (plus explicit UI/CLI registration and optional `.concos.json`). Dot-prefixed directories (`.creds`, `.git`, etc.) are always excluded from docs search.
+  - **Built-in `docs` module** (`librian` integration): 5 MCP tools (`docs_list`, `docs_outline`, `docs_read`, `docs_search`, `docs_changes`) backed by per-workspace indexing.
+  - **Built-in `secrets` module** (`env-tweezers` integration): 9 MCP tools (`env_files`, `env_list`, `env_get`, `env_set`, `env_unset`, `env_rename`, `env_comment`, `env_diff`, `env_run`) with a hold-to-reveal **Web UI Secret Input Modal** (ephemeral local fallback when Web UI is off) and **Wake-on-Save** value-less notifications to waiting agents.
+  - CLI & Web management screens for toggling modules, inspecting `.gitignore` secret warnings, checking/registering docs folders, and reviewing pending secret prompts.
+
+### Fixed
+
+- Fixed RFC 6455 WebSocket `Sec-WebSocket-Accept` GUID (`47FA` → `47DA`) and added RFC 6455 section 1.3 handshake test coverage.
+- Fixed dynamic chunk import failure in the running daemon after local rebuilds/updates.
+
+---
+
 ## [0.5.0] - 2026-12-18
 
 ### Added

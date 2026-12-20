@@ -9,6 +9,8 @@ shell commands when their client has no MCP.
 Requires Node.js 22.13 or newer. Node.js 24 or newer is recommended.
 
 - [Install and open](#open-the-terminal-interface)
+- [Single server, Rust shim, and opt-in Web Console](#single-server-rust-shim-and-opt-in-web-console)
+- [Workspace conventions, Docs, and Secrets modules](#workspace-conventions-docs-and-secrets-modules)
 - [Register a client](#register-mcp)
 - [Use the waiting room](#use-the-waiting-room)
 - [Messages and posts](#messages-and-posts)
@@ -25,8 +27,39 @@ npm install -g concos-mcp
 concos
 ```
 
-The package provides the `concos` command used by MCP clients, hooks and the
-English terminal interface.
+The package provides the `concos` command used by MCP clients, hooks, the
+default terminal interface, and the opt-in local Web Console (`concos web`).
+
+## Single server, Rust shim, and opt-in Web Console
+
+- **Single background server**: One local `concos` daemon per user owns SQLite,
+  MCP routing, wake watches, and room state over a Named Pipe (Windows) or Unix
+  Domain Socket (POSIX), with **zero TCP ports open by default**. Manage it with
+  `concos server status|start|stop|restart` or from the CLI **Runtime** screen.
+- **Rust native shim (`concos-shim`)**: When available for your OS/architecture,
+  each MCP session spawns a sub-1 MB native shim instead of a Node.js process,
+  falling back to the Node.js bridge automatically otherwise.
+- **Opt-in Web Console (`concos web`)**: Disabled by default. Enable and open it
+  with `concos web --enable` (or **Open Web UI** inside `concos`). It binds
+  strictly to `127.0.0.1` (default port `41270`, falling back automatically if
+  in use), requires a one-time ticket exchange for an `HttpOnly; SameSite=Strict`
+  session cookie, and blocks agent message sending (`POST /api/messages` → `403`)
+  so the browser stays safe while offering live agent inspection, a 3-column
+  drag-and-drop Tasks Kanban, settings, and secret input.
+
+## Workspace conventions, Docs, and Secrets modules
+
+Every connected workspace automatically follows a consistent folder convention:
+
+- **Docs (`docs_*`, 5 tools)**: `../<project>.docs` and `./*.docs` are detected
+  automatically (and extra folders can be registered in the CLI or Web Settings).
+  Dot-prefixed folders such as `.creds` and `.git` are always excluded.
+- **Secrets (`env_*`, 9 tools)**: Manages `.env*` and `.creds/*.md` without
+  exposing secret values into agent conversation history. When an agent requests
+  a secret (`ask_user: true`), you enter it directly in the Web Console's
+  hold-to-reveal Secret Input Modal (or an ephemeral local page if Web UI is
+  off), and the server writes the file directly and wakes the waiting agent
+  without ever logging or storing the value.
 
 ```text
 concos · Shared waiting room
