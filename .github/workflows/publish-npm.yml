@@ -1,0 +1,146 @@
+name: Publish concos-mcp to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run npm publish --dry-run without actually publishing"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "concos/ver/*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-shims:
+    name: Build shim (${{ matrix.target_id }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target_id: win32-x64
+            runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            binary_name: concos-shim.exe
+          - target_id: win32-arm64
+            runner: windows-latest
+            rust_target: aarch64-pc-windows-msvc
+            binary_name: concos-shim.exe
+          - target_id: darwin-arm64
+            runner: macos-15
+            rust_target: aarch64-apple-darwin
+            binary_name: concos-shim
+          - target_id: darwin-x64
+            runner: macos-15
+            rust_target: x86_64-apple-darwin
+            binary_name: concos-shim
+          - target_id: linux-x64
+            runner: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            binary_name: concos-shim
+          - target_id: linux-arm64
+            runner: ubuntu-24.04-arm
+            rust_target: aarch64-unknown-linux-gnu
+            binary_name: concos-shim
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Run Rust unit tests (native target)
+        if: matrix.target_id == 'win32-x64' || matrix.target_id == 'darwin-arm64' || matrix.target_id == 'linux-x64' || matrix.target_id == 'linux-arm64'
+        run: cargo test --manifest-path shim/Cargo.toml
+
+      - name: Build release binary
+        run: cargo build --release --manifest-path shim/Cargo.toml --target ${{ matrix.rust_target }}
+
+      - name: Upload shim binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: concos-shim-${{ matrix.target_id }}
+          path: shim/target/${{ matrix.rust_target }}/release/${{ matrix.binary_name }}
+          if-no-files-found: error
+
+  publish:
+    name: Build and publish to npm
+    needs: build-shims
+    runs-on: ubuntu-latest
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      DRY_RUN: ${{ inputs.dry_run == true }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Verify NPM_TOKEN is set
+        if: env.DRY_RUN != 'true'
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::NPM_TOKEN secret is not configured. Add an npm granular access token (Bypass 2FA, Read and write for packages) under Settings -> Secrets and variables -> Actions -> NPM_TOKEN."
+            exit 1
+          fi
+
+      - name: Download all 6 shim artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: shim-artifacts
+
+      - name: Stage shim packages (POSIX 0755)
+        run: node scripts/stage-shim-packages.mjs --artifacts shim-artifacts
+
+      - name: Install dependencies and build concos-mcp
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+
+      - name: Publish 6 shim packages
+        run: |
+          for dir in packages/shim-*; do
+            NAME=$(node -p "require('./$dir/package.json').name")
+            VER=$(node -p "require('./$dir/package.json').version")
+            if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
+              echo "Already published: ${NAME}@${VER} (skipping)"
+              continue
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "[dry-run] npm publish --access public ($dir -> ${NAME}@${VER})"
+              (cd "$dir" && npm publish --access public --dry-run)
+            else
+              echo "Publishing ${NAME}@${VER}..."
+              (cd "$dir" && npm publish --access public)
+            fi
+          done
+
+      - name: Publish concos-mcp
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VER=$(node -p "require('./package.json').version")
+          if npm view "${NAME}@${VER}" version >/dev/null 2>&1; then
+            echo "Already published: ${NAME}@${VER} (skipping)"
+            exit 0
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "[dry-run] npm publish --access public (${NAME}@${VER})"
+            npm publish --access public --dry-run
+          else
+            echo "Publishing ${NAME}@${VER}..."
+            npm publish --access public
+          fi
