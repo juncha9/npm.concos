@@ -340,8 +340,8 @@ export interface WebBoardBackend {
 - 심 버전은 본체와 따로 둔다 · 2026-12-20 사용자 결정(본체 릴리스마다 패키지 7개를 올리는 배포가 복잡해서):
   - 심의 버전은 `shim/Cargo.toml`이 정하고, 여섯 `packages/shim-*/package.json`과 본체 `optionalDependencies`의 고정 값이 그 버전과 같다(`tests/shim-setup.test.ts`가 확인). 본체 `package.json`의 `version`과는 무관하다.
   - 심과 본체는 따로 배포한다(2026-12-20 사용자 결정, 예전 심이 본체 배포에 섞여 나가지 않게).
-  - 심 배포 `node scripts/publish-shim.mjs`: `shim/**`가 바뀌어 심 버전을 올렸을 때만 돌린다. HEAD에 `shim/ver/<버전>` 태그를 만들어 push하고(이 태그가 `build-shim` 워크플로를 시작한다), `gh`로 그 실행이 끝나기를 기다렸다가 `staged-shim-packages` 결과물을 받아 여섯 심만 올린다. 받는 실행은 그 태그의 커밋에서 돈 것만 쓰고, 태그 뒤에 `shim/`이 바뀌었으면 멈춘다. 미리 받아 둔 결과물은 `--shims <dir>`로 넘긴다. `--dry-run`은 태그를 만들거나 push하지 않는다.
-  - 본체 배포 `node scripts/publish-release.mjs`(또는 `npm publish`): 본체만 올린다. 스크립트는 고정해 둔 심 버전이 npm에 없으면 멈춘다.
+  - 심 배포 `npm run release:shim`(`scripts/publish-shim.mjs`): `shim/**`가 바뀌어 심 버전을 올렸을 때만 돌린다. HEAD에 `shim/ver/<버전>` 태그를 만들어 push하고(이 태그가 `build-shim` 워크플로를 시작한다), `gh`로 그 실행이 끝나기를 기다렸다가 `staged-shim-packages` 결과물을 받아 여섯 심만 올린다. 받는 실행은 그 태그의 커밋에서 돈 것만 쓰고, 태그 뒤에 `shim/`이 바뀌었으면 멈춘다. 미리 받아 둔 결과물은 `-- --shims <dir>`로 넘긴다. `-- --dry-run`은 태그를 만들거나 push하지 않는다.
+  - 본체 배포 `npm run release`(`scripts/publish-release.mjs`, 또는 `npm publish`): 본체만 올린다. 스크립트는 고정해 둔 심 버전이 npm에 없으면 멈춘다.
   - 심과 서버가 주고받는 계약(`runtime.json`, IPC)을 깨는 변경은 심 버전을 올리고 본체의 고정 값도 함께 바꾼다.
 - 바이너리 탐색 순서 (`src/modules/cli/shim-resolver.ts`):
   1. `CONCOS_NO_NATIVE_SHIM=1`이면 `null` 반환(Node 폴백).

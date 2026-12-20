@@ -535,7 +535,7 @@ export function publishRelease(options) {
     const rootManifest = JSON.parse(fs.readFileSync(path.join(rootDirectory, "package.json"), "utf8"));
     const shimVersion = readShimVersion(rootDirectory);
     if(areShimsOnNpm(shimVersion, rootDirectory) == false) {
-        const message = `Shim packages ${shimVersion} are not on npm yet. Run: node scripts/publish-shim.mjs`;
+        const message = `Shim packages ${shimVersion} are not on npm yet. Run: npm run release:shim`;
         if(dryRun == false) {
             throw new Error(message);
         }
@@ -610,8 +610,8 @@ export function parseCliArguments(argv, usage) {
 if(process.argv[1] != null && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     try {
         const parsed = parseCliArguments(process.argv.slice(2),
-            "Usage: node scripts/publish-release.mjs [--dry-run] [--otp <code>] [--root <dir>]\n" +
-            "Publishes the root package only. The shim packages are released separately: node scripts/publish-shim.mjs\n");
+            "Usage: npm run release -- [--dry-run] [--otp <code>] [--root <dir>]\n" +
+            "Publishes the root package only. The shim packages are released separately: npm run release:shim\n");
         if(parsed.shimsDirectory != null) {
             throw new Error("--shims belongs to scripts/publish-shim.mjs; this script publishes the root package only.");
         }

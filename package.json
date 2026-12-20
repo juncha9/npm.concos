@@ -40,7 +40,9 @@
     "build": "tsup && node scripts/build-web.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "npm run build && vitest run",
-    "prepack": "npm run typecheck && npm run build"
+    "prepack": "npm run typecheck && npm run build",
+    "release": "node scripts/publish-release.mjs",
+    "release:shim": "node scripts/publish-shim.mjs"
   },
   "publishConfig": {
     "access": "public",
