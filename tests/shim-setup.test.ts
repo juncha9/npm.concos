@@ -229,14 +229,15 @@ describe("lifecycle runtime.json and shim package staging", () => {
         expect(fromPid?.cliPath).toBe(path.resolve("dist/cli.js"));
     });
 
-    it("keeps all 6 optionalDependencies package manifests in sync with root package.json and stages artifacts", () => {
+    it("keeps all 6 optionalDependencies package manifests on the shim's own version (shim/Cargo.toml) and stages artifacts", () => {
         const rootManifest = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf8"));
-        expect(rootManifest.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+        const shimVersion = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.resolve("shim/Cargo.toml"), "utf8"))?.[1];
+        expect(shimVersion).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
         for(const target of SHIM_TARGETS) {
-            expect(rootManifest.optionalDependencies[target.packageName]).toBe(rootManifest.version);
+            expect(rootManifest.optionalDependencies[target.packageName]).toBe(shimVersion);
             const pkgPath = path.resolve("packages", `shim-${target.id}`, "package.json");
             const pkgManifest = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-            expect(pkgManifest.version).toBe(rootManifest.version);
+            expect(pkgManifest.version).toBe(shimVersion);
             expect(pkgManifest.name).toBe(target.packageName);
             expect(pkgManifest.os).toEqual([target.platform]);
             expect(pkgManifest.cpu).toEqual([target.arch]);

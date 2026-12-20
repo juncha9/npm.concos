@@ -48,7 +48,15 @@ export function stageShimPackages(options) {
 
     const rootManifestPath = path.join(rootDir, "package.json");
     const rootManifest = JSON.parse(fs.readFileSync(rootManifestPath, "utf8"));
-    const targetVersion = options.syncVersion == true ? rootManifest.version : null;
+    // The shim's own version (shim/Cargo.toml), separate from the root package's version.
+    let targetVersion = null;
+    if(options.syncVersion == true) {
+        const cargoManifest = fs.readFileSync(path.join(rootDir, "shim", "Cargo.toml"), "utf8");
+        targetVersion = /^version\s*=\s*"([^"]+)"/m.exec(cargoManifest)?.[1] ?? null;
+        if(targetVersion == null) {
+            throw new Error("shim/Cargo.toml has no version to sync the shim packages to.");
+        }
+    }
 
     const staged = [];
     const missing = [];
