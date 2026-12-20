@@ -2,6 +2,9 @@ name: Build concos-shim
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "concos/ver/*"
   pull_request:
     paths:
       - "shim/**"
