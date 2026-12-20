@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - "ver/*"
+      - "concos/ver/*"
   pull_request:
     paths:
       - "shim/**"
@@ -32,11 +32,11 @@ jobs:
             rust_target: aarch64-pc-windows-msvc
             binary_name: concos-shim.exe
           - target_id: darwin-arm64
-            runner: macos-14
+            runner: macos-15
             rust_target: aarch64-apple-darwin
             binary_name: concos-shim
           - target_id: darwin-x64
-            runner: macos-14
+            runner: macos-15
             rust_target: x86_64-apple-darwin
             binary_name: concos-shim
           - target_id: linux-x64
