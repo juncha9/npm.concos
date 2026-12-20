@@ -34,10 +34,10 @@ import {
     TOPIC_KEY_PATTERN,
     WAKE_FALLBACK_MS,
     WAKE_WATCH_ALIVE_MS,
-    TASK_DONE_RETENTION_MS,
+    BOARD_DONE_TASK_LIMIT,
     TASK_LIST_LIMIT,
-    TASK_PROGRESS_KEEP,
     TASK_READ_PROGRESS_DEFAULT,
+    TASK_READ_WORK_DEFAULT,
 } from "../../_defs";
 import type { AgentStatus, MessageKind, TaskStatus } from "../../_defs";
 import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
@@ -247,6 +247,8 @@ export interface HookOutcome {
     blocker?: string;
     /** Its project's tasks not done yet, when a turn starts; absent with none and on no task. */
     tasks?: TaskCounts;
+    /** The task its card is on, when it edited files there and recorded no work since; set when a turn starts. */
+    workDue?: number;
 }
 
 /** A project's tasks at a glance for one agent, for the line a turn starts with. */
@@ -284,6 +286,8 @@ export interface TaskSummary {
     updated_by?: string;
     /** The project folder name, for a task of another project than the reader's. */
     project?: string;
+    /** To the agent that closed it: files it edited on the task since it last recorded work. */
+    work_hint?: string;
 }
 
 /** Who a task's record names: read from its entries, so nobody is appointed to a task. */
@@ -299,7 +303,13 @@ export interface BoardTask extends TaskSummary, TaskPeople {
     workspace_path: string | null;
 }
 
-/** A task with its record: everything asked of it, and its newest progress. */
+/** Done tasks in the order they last changed, newest first. */
+export interface DoneTaskPage {
+    tasks: BoardTask[];
+    has_more: boolean;
+}
+
+/** A task with its record: everything asked of it, and its newest progress and work. */
 export interface TaskDetail extends TaskSummary, TaskPeople {
     created_at: string;
     references?: string[];
@@ -307,6 +317,10 @@ export interface TaskDetail extends TaskSummary, TaskPeople {
     progress: TaskEntry[];
     /** Progress entries older than the ones returned; page with before_entry_id. */
     earlier_progress?: number;
+    /** What was changed and how, one change each, oldest of the returned first; its ids are its own. */
+    work_done: TaskEntry[];
+    /** Work entries older than the ones returned; page with before_work_id. */
+    earlier_work_done?: number;
 }
 
 interface TaskRow {
@@ -320,6 +334,35 @@ interface TaskRow {
     created_at: string;
     updated_at: string;
     closed_at: string | null;
+}
+
+/** SQL: who last wrote on task T, in either of its records. */
+const LAST_TASK_WRITER = `(
+    SELECT W.agent_name FROM (
+        SELECT E.agent_name, E.created_at, 0 AS is_work, E.id FROM task_entry AS E WHERE E.task_id = T.id
+        UNION ALL
+        SELECT K.agent_name, K.created_at, 1 AS is_work, K.id FROM task_work AS K WHERE K.task_id = T.id
+    ) AS W
+    ORDER BY W.created_at DESC, W.is_work, W.id DESC
+    LIMIT 1
+)`;
+
+/** SQL: every word of :words is in task T's number, title or record. No words match every task. */
+const TASK_HAS_WORDS = `NOT EXISTS (
+    SELECT 1 FROM json_each(:words) AS Q
+    WHERE '#' || T.id <> Q.value
+        AND instr(lower(T.title), Q.value) = 0
+        AND NOT EXISTS (SELECT 1 FROM task_entry AS E WHERE E.task_id = T.id AND instr(lower(E.body), Q.value) > 0)
+        AND NOT EXISTS (SELECT 1 FROM task_work AS K WHERE K.task_id = T.id AND instr(lower(K.body), Q.value) > 0)
+)`;
+
+/** Work entries as stored: trimmed, blank ones dropped. */
+function normalizeWork(items: string[] | null | undefined): string[] {
+    return (items ?? []).map((item) => item.trim()).filter((item) => item != "");
+}
+
+function searchWords(query: string | null | undefined): string {
+    return JSON.stringify((query ?? "").toLowerCase().split(/\s+/).filter((word) => word != ""));
 }
 
 /** How a card on a task shows it. */
@@ -1557,6 +1600,10 @@ export class RoomStore {
             if(tasks != null) {
                 started.tasks = tasks;
             }
+            const workDue = this.workDueTask(joined.agent_id);
+            if(workDue != null) {
+                started.workDue = workDue;
+            }
             const blocker = this.requireAgent(joined.agent_id).blocker;
             if(blocker != "") {
                 started.blocker = blocker;
@@ -1625,7 +1672,8 @@ export class RoomStore {
                     updated_at = CASE WHEN :changed THEN :now ELSE updated_at END,
                     editing_updated_at = CASE WHEN :editing_changed THEN :now ELSE editing_updated_at END,
                     last_seen_at = :now, last_call_at = :now, disconnected_at = :disconnected,
-                    wake_generation = wake_generation + :wake_step
+                    wake_generation = wake_generation + :wake_step,
+                    work_due_since = CASE WHEN :edited = 1 AND task_id IS NOT NULL THEN COALESCE(work_due_since, :now) ELSE work_due_since END
                 WHERE id = :id
             `).run({
                 id: row.id, status: values.status, editing: values.editing_list,
@@ -1634,6 +1682,7 @@ export class RoomStore {
                 editing_changed: Number(editingChanged), now,
                 disconnected: event.kind == "session-end" ? now : null,
                 wake_step: event.kind == "prompt" && event.keepsWatch != true ? 1 : 0,
+                edited: Number(event.kind == "file-edited"),
             });
             // a session that started before 0.1.16 learns its client from its next hook
             this.recordClientPid(row.id, event.clientPid);
@@ -1649,6 +1698,10 @@ export class RoomStore {
                 const tasks = this.taskCounts(row.id);
                 if(tasks != null) {
                     outcome.tasks = tasks;
+                }
+                const workDue = this.workDueTask(row.id);
+                if(workDue != null) {
+                    outcome.workDue = workDue;
                 }
             }
             return outcome;
@@ -1909,6 +1962,8 @@ export class RoomStore {
         expectedRevision: number | null;
         update: CardUpdate;
         checkpoint: string | null;
+        /** What the agent changed on the task its card is on, one change each. */
+        workDone?: string[];
         receivedMessageIds: number[];
     }): CheckInResult {
         const nowMs = Date.now();
@@ -1966,6 +2021,17 @@ export class RoomStore {
             let displayName = current.display_name;
             if(input.update.displayName != null && input.update.displayName.trim() != "") {
                 displayName = input.update.displayName.trim();
+            }
+            // on the task's record alone: other agents' cards do not change with it
+            const workDone = normalizeWork(input.workDone);
+            if(workDone.length > 0) {
+                if(taskId == null) {
+                    throw new RoomError("work_done goes on the record of the task you are on, and your card is on none: give task its number too");
+                }
+                this.addTaskWork(taskId, workDone, displayName, nowText);
+            }
+            if(workDone.length > 0 || taskId != current.task_id) {
+                this.prepare(`UPDATE agent SET work_due_since = NULL WHERE id = :id`).run({ id: agentId });
             }
             const cardChanged = fieldsChanged == true || displayName != current.display_name || taskId != current.task_id;
             if(cardChanged == false && checkpoint == "") {
@@ -3428,10 +3494,11 @@ export class RoomStore {
      *  2) Agent cards silent past AGENT_RETENTION_MS, with their checkpoints and receipts, once no
      *     message still names them; people at the CLI are kept
      *  3) Checkpoints beyond the newest CHECKPOINT_KEEP_PER_AGENT of each agent
-     *  4) Tasks done for TASK_DONE_RETENTION_MS, and progress beyond the newest TASK_PROGRESS_KEEP of each task
-     *  5) Workspaces nothing refers to any more
+     *  4) Workspaces nothing refers to any more
+     *
+     * Tasks and their records stay, done ones too (2026-12-21 user decision): deleteTask is the only way out.
      */
-    cleanUp(nowMs: number = Date.now()): { messages: number; agents: number; checkpoints: number; workspaces: number; tasks: number } {
+    cleanUp(nowMs: number = Date.now()): { messages: number; agents: number; checkpoints: number; workspaces: number } {
         // (0) Older bridges
         runInTransaction(this.database, () => {
             this.prepare(`
@@ -3486,23 +3553,7 @@ export class RoomStore {
             `).run({ keep: CHECKPOINT_KEEP_PER_AGENT });
             checkpoints += Number(capped.changes);
 
-            // (4) Tasks done long enough, with their records; then progress over the per-task cap
-            const tasks = this.prepare(`
-                DELETE FROM task WHERE status = 'done' AND closed_at < :done_before
-            `).run({ done_before: new Date(nowMs - TASK_DONE_RETENTION_MS).toISOString() });
-            this.prepare(`
-                DELETE FROM task_entry
-                WHERE id IN (
-                    SELECT id FROM (
-                        SELECT id, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY id DESC) AS newest_first
-                        FROM task_entry
-                        WHERE kind = 'progress'
-                    )
-                    WHERE newest_first > :keep
-                )
-            `).run({ keep: TASK_PROGRESS_KEEP });
-
-            // (5) Workspaces
+            // (4) Workspaces
             const workspaces = this.prepare(`
                 DELETE FROM workspace
                 WHERE NOT EXISTS (SELECT 1 FROM agent AS A WHERE A.workspace_id = workspace.id)
@@ -3516,7 +3567,6 @@ export class RoomStore {
                 agents: retired.length,
                 checkpoints: checkpoints,
                 workspaces: Number(workspaces.changes),
-                tasks: Number(tasks.changes),
             };
         });
     }
@@ -3527,7 +3577,7 @@ export class RoomStore {
             FROM task WHERE id = :id
         `).get({ id: taskId }) as TaskRow | undefined;
         if(row == null) {
-            throw new RoomError(`no task #${taskId}; a done task goes after a week (task tool, action list)`);
+            throw new RoomError(`no task #${taskId}; it was deleted or never opened (task tool, action list)`);
         }
         return row;
     }
@@ -3547,13 +3597,32 @@ export class RoomStore {
         this.prepare(`UPDATE task SET updated_at = :now WHERE id = :id`).run({ now: nowText, id: taskId });
     }
 
+    private addTaskWork(taskId: number, items: string[], by: string, nowText: string): void {
+        const insert = this.prepare(`
+            INSERT INTO task_work (task_id, body, agent_name, created_at) VALUES (:task_id, :body, :agent_name, :created_at)
+        `);
+        for(const body of items) {
+            insert.run({ task_id: taskId, body: body, agent_name: by, created_at: nowText });
+        }
+        this.prepare(`UPDATE task SET updated_at = :now WHERE id = :id`).run({ now: nowText, id: taskId });
+    }
+
+    /** The task the agent's card is on, when it edited files there and recorded no work since; else null. */
+    private workDueTask(agentId: string): number | null {
+        const row = this.prepare(`
+            SELECT task_id FROM agent WHERE id = :id AND work_due_since IS NOT NULL
+        `).get({ id: agentId }) as { task_id: number | null } | undefined;
+        return row?.task_id ?? null;
+    }
+
     /** Shows `label` on every card on the task, or with null takes them off it; other agents get the changed cards. */
     private relabelTaskCards(taskId: number, label: string | null, nowText: string): void {
         const cards = this.prepare(`SELECT id FROM agent WHERE task_id = :task_id`).all({ task_id: taskId }) as { id: string }[];
         for(const card of cards) {
             this.prepare(`
                 UPDATE agent
-                SET task = :task, task_id = :task_id, revision = revision + 1, changed_seq = :seq, updated_at = :now
+                SET task = :task, task_id = :task_id, revision = revision + 1, changed_seq = :seq, updated_at = :now,
+                    work_due_since = CASE WHEN :task_id IS NULL THEN NULL ELSE work_due_since END
                 WHERE id = :id
             `).run({ task: label ?? "", task_id: label == null ? null : taskId, seq: this.nextSeq(), now: nowText, id: card.id });
         }
@@ -3660,7 +3729,8 @@ export class RoomStore {
      *
      * Flow:
      *  1) The new status: `waiting` says what it waits on; any other status forgets that
-     *  2) The record: what was asked, what was done, and a line for a status change
+     *  2) The record: what was asked, what was done, and a line for a status change; an agent that
+     *     closes the task is told of files it edited there without recording the work
      *  3) A new title shows on the cards on the task; a done task takes them off it
      */
     updateTask(writer: { agentId: string } | { name: string }, input: {
@@ -3670,6 +3740,7 @@ export class RoomStore {
         waitingOn?: string | null;
         instruction?: string | null;
         progress?: string | null;
+        workDone?: string[] | null;
         references?: string[] | null;
     }): TaskSummary {
         return runInTransaction(this.database, () => {
@@ -3680,6 +3751,7 @@ export class RoomStore {
             const title = input.title?.trim() ?? "";
             const instruction = input.instruction?.trim() ?? "";
             const progress = input.progress?.trim() ?? "";
+            const workDone = normalizeWork(input.workDone);
 
             // (1) Status
             let status = input.status ?? task.status;
@@ -3698,18 +3770,25 @@ export class RoomStore {
                 waitingOn = "";
             }
             const changed = status != task.status || waitingOn != task.waiting_on || (title != "" && title != task.title)
-                || instruction != "" || progress != "" || input.references != null;
+                || instruction != "" || progress != "" || workDone.length > 0 || input.references != null;
             if(changed == false) {
-                throw new RoomError("nothing to change: give status, waiting_on, instruction, progress, title or references");
+                throw new RoomError("nothing to change: give status, waiting_on, instruction, progress, work_done, title or references");
             }
 
             // (2) Record
             if(instruction != "") {
                 this.addTaskEntry(task.id, "instruction", instruction, by, nowText);
             }
+            if(workDone.length > 0) {
+                this.addTaskWork(task.id, workDone, by, nowText);
+                if(agent?.task_id == task.id) {
+                    this.prepare(`UPDATE agent SET work_due_since = NULL WHERE id = :id`).run({ id: agent.id });
+                }
+            }
             if(progress != "") {
                 this.addTaskEntry(task.id, "progress", progress, by, nowText);
             }
+            const closesUnrecorded = status == "done" && agent != null && this.workDueTask(agent.id) == task.id;
             if(status != task.status || waitingOn != task.waiting_on) {
                 let line = status == task.status ? `still ${status}` : `${task.status} → ${status}`;
                 if(waitingOn != "") {
@@ -3742,31 +3821,38 @@ export class RoomStore {
             else if(title != "" && title != task.title) {
                 this.relabelTaskCards(task.id, taskLabel({ id: task.id, title: title }), nowText);
             }
-            return this.toTaskSummary({ ...this.requireTask(task.id), updated_by: by }, agent?.workspace_id ?? task.workspace_id, Date.now());
+            const summary = this.toTaskSummary({ ...this.requireTask(task.id), updated_by: by }, agent?.workspace_id ?? task.workspace_id, Date.now());
+            if(closesUnrecorded == true) {
+                summary.work_hint = "you edited files on this task since its last work_done: add what you changed and how with update, id and work_done.";
+            }
+            return summary;
         });
     }
 
     /**
      * The tasks of the caller's project not done yet, with the one its card is on wherever that
-     * is; newest change first. `everyProject`: the whole room's; `includeDone`: done ones too.
+     * is; newest change first. `everyProject`: the whole room's; `includeDone`: done ones too;
+     * `query`: only those with all its words in their number, title or record, done ones too.
      */
-    listTasks(agentId: string, options: { everyProject?: boolean; includeDone?: boolean } = {}, nowMs: number = Date.now()): { tasks: TaskSummary[]; has_more?: true } {
+    listTasks(agentId: string, options: { everyProject?: boolean; includeDone?: boolean; query?: string } = {}, nowMs: number = Date.now()): { tasks: TaskSummary[]; has_more?: true } {
         const agent = this.requireAgent(agentId);
+        const words = searchWords(options.query);
         const rows = this.prepare(`
             SELECT T.id, T.room, T.workspace_id, T.title, T.status, T.waiting_on, T.reference_list, T.created_at, T.updated_at, T.closed_at,
                 W.display_path,
-                (SELECT E.agent_name FROM task_entry AS E WHERE E.task_id = T.id ORDER BY E.id DESC LIMIT 1) AS updated_by
+                ${LAST_TASK_WRITER} AS updated_by
             FROM task AS T
             LEFT JOIN workspace AS W
                 ON W.id = T.workspace_id
             WHERE T.room = :room
                 AND (:every_project = 1 OR T.workspace_id IS :workspace_id OR T.id IS :task_id)
                 AND (:include_done = 1 OR T.status <> 'done')
+                AND ${TASK_HAS_WORDS}
             ORDER BY T.updated_at DESC, T.id DESC
             LIMIT :limit
         `).all({
             room: SHARED_ROOM, every_project: Number(options.everyProject == true), workspace_id: agent.workspace_id, task_id: agent.task_id,
-            include_done: Number(options.includeDone == true), limit: TASK_LIST_LIMIT + 1,
+            include_done: Number(options.includeDone == true || words != "[]"), words: words, limit: TASK_LIST_LIMIT + 1,
         }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
         const result: { tasks: TaskSummary[]; has_more?: true } = {
             tasks: rows.slice(0, TASK_LIST_LIMIT).map((row) => this.toTaskSummary(row, agent.workspace_id, nowMs)),
@@ -3777,22 +3863,74 @@ export class RoomStore {
         return result;
     }
 
-    /** Every task of the room for the board, by project: the ones not done first, newest change first. */
+    /**
+     * The room's tasks for the board, by project: every one not done first, then those of the
+     * newest BOARD_DONE_TASK_LIMIT done ones, newest change first. `doneTasks` pages to the rest.
+     */
     boardTasks(nowMs: number = Date.now()): BoardTask[] {
         const rows = this.prepare(`
             SELECT T.id, T.room, T.workspace_id, T.title, T.status, T.waiting_on, T.reference_list, T.created_at, T.updated_at, T.closed_at,
                 W.display_path,
-                (SELECT E.agent_name FROM task_entry AS E WHERE E.task_id = T.id ORDER BY E.id DESC LIMIT 1) AS updated_by
+                ${LAST_TASK_WRITER} AS updated_by
             FROM task AS T
             LEFT JOIN workspace AS W
                 ON W.id = T.workspace_id
             WHERE T.room = :room
+                AND (T.status <> 'done' OR T.id IN (
+                    SELECT D.id FROM task AS D
+                    WHERE D.room = :room AND D.status = 'done'
+                    ORDER BY D.updated_at DESC, D.id DESC
+                    LIMIT :done_limit
+                ))
             ORDER BY W.display_path, T.status = 'done', T.updated_at DESC, T.id DESC
-        `).all({ room: SHARED_ROOM }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
+        `).all({ room: SHARED_ROOM, done_limit: BOARD_DONE_TASK_LIMIT }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
         return rows.map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path }));
     }
 
-    /** Who opened a task and which sessions wrote progress on it, from its record. */
+    /** How many done tasks each project has, also those boardTasks leaves out. */
+    doneTaskCounts(): { workspace_path: string | null; count: number }[] {
+        return this.prepare(`
+            SELECT W.display_path AS workspace_path, COUNT(*) AS count
+            FROM task AS T
+            LEFT JOIN workspace AS W
+                ON W.id = T.workspace_id
+            WHERE T.room = :room AND T.status = 'done'
+            GROUP BY T.workspace_id
+            ORDER BY W.display_path
+        `).all({ room: SHARED_ROOM }) as { workspace_path: string | null; count: number }[];
+    }
+
+    /**
+     * A page of done tasks for the board, newest change first. `workspacePaths`: only those
+     * projects', an empty one for tasks of no project; `query`: as in listTasks; `beforeTaskId`: only those after that task in this order.
+     */
+    doneTasks(input: { workspacePaths?: string[] | null; query?: string | null; beforeTaskId?: number | null; limit: number }, nowMs: number = Date.now()): DoneTaskPage {
+        const before = input.beforeTaskId == null ? null : this.requireTask(input.beforeTaskId);
+        const rows = this.prepare(`
+            SELECT T.id, T.room, T.workspace_id, T.title, T.status, T.waiting_on, T.reference_list, T.created_at, T.updated_at, T.closed_at,
+                W.display_path,
+                ${LAST_TASK_WRITER} AS updated_by
+            FROM task AS T
+            LEFT JOIN workspace AS W
+                ON W.id = T.workspace_id
+            WHERE T.room = :room
+                AND T.status = 'done'
+                AND (:every_project = 1 OR COALESCE(W.display_path, '') IN (SELECT value FROM json_each(:workspace_paths)))
+                AND (:before_id IS NULL OR T.updated_at < :before_at OR (T.updated_at = :before_at AND T.id < :before_id))
+                AND ${TASK_HAS_WORDS}
+            ORDER BY T.updated_at DESC, T.id DESC
+            LIMIT :limit
+        `).all({
+            room: SHARED_ROOM, every_project: Number(input.workspacePaths == null), workspace_paths: JSON.stringify(input.workspacePaths ?? []),
+            before_id: before?.id ?? null, before_at: before?.updated_at ?? null, words: searchWords(input.query), limit: input.limit + 1,
+        }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
+        return {
+            tasks: rows.slice(0, input.limit).map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path })),
+            has_more: rows.length > input.limit,
+        };
+    }
+
+    /** Who opened a task and which sessions wrote progress or work on it, from its record. */
     private taskPeople(taskId: number): TaskPeople {
         const people: TaskPeople = {};
         const opener = this.prepare(`
@@ -3803,11 +3941,14 @@ export class RoomStore {
         }
         // a person's status change at the board is an entry too, but not work on the task
         const writers = this.prepare(`
-            SELECT E.agent_name FROM task_entry AS E
-            WHERE E.task_id = :task_id AND E.kind = 'progress'
-                AND NOT EXISTS (SELECT 1 FROM agent AS A WHERE A.is_human = 1 AND A.display_name = E.agent_name)
+            SELECT E.agent_name FROM (
+                SELECT agent_name, created_at, id FROM task_entry WHERE task_id = :task_id AND kind = 'progress'
+                UNION ALL
+                SELECT agent_name, created_at, id FROM task_work WHERE task_id = :task_id
+            ) AS E
+            WHERE NOT EXISTS (SELECT 1 FROM agent AS A WHERE A.is_human = 1 AND A.display_name = E.agent_name)
             GROUP BY E.agent_name
-            ORDER BY MAX(E.id) DESC
+            ORDER BY MAX(E.created_at) DESC, MAX(E.id) DESC
         `).all({ task_id: taskId }) as { agent_name: string }[];
         if(writers.length > 0) {
             people.worked = writers.map((writer) => writer.agent_name);
@@ -3816,10 +3957,16 @@ export class RoomStore {
     }
 
     /**
-     * A task whole: everything asked of it, in order, and its newest progress, oldest of those
-     * first. `agentId` null: read at the board, by no agent.
+     * A task whole: everything asked of it, in order, and its newest progress and work, oldest of
+     * those first. `agentId` null: read at the board, by no agent.
      */
-    readTask(agentId: string | null, input: { taskId: number; progressLimit?: number | null; beforeEntryId?: number | null }, nowMs: number = Date.now()): TaskDetail {
+    readTask(agentId: string | null, input: {
+        taskId: number;
+        progressLimit?: number | null;
+        beforeEntryId?: number | null;
+        workLimit?: number | null;
+        beforeWorkId?: number | null;
+    }, nowMs: number = Date.now()): TaskDetail {
         const task = this.requireTask(input.taskId);
         const agent = agentId == null ? { workspace_id: task.workspace_id } : this.requireAgent(agentId);
         const entries = (kind: string, limit: number, beforeId: number) => (this.prepare(`
@@ -3832,13 +3979,23 @@ export class RoomStore {
         const display = this.prepare(`SELECT display_path FROM workspace WHERE id = :id`).get({ id: task.workspace_id }) as { display_path: string } | undefined;
         const progress = entries("progress", input.progressLimit ?? TASK_READ_PROGRESS_DEFAULT, input.beforeEntryId ?? Number.MAX_SAFE_INTEGER);
         const instructions = entries("instruction", -1, Number.MAX_SAFE_INTEGER);
-        const newest = [...instructions, ...progress].sort((left, right) => right.id - left.id)[0];
+        const workDone = (this.prepare(`
+            SELECT id, agent_name AS by, created_at AS at, body AS text
+            FROM task_work
+            WHERE task_id = :task_id AND id < :before_id
+            ORDER BY id DESC
+            LIMIT :limit
+        `).all({
+            task_id: task.id, before_id: input.beforeWorkId ?? Number.MAX_SAFE_INTEGER, limit: input.workLimit ?? TASK_READ_WORK_DEFAULT,
+        }) as unknown as TaskEntry[]).reverse();
+        const newest = this.prepare(`SELECT ${LAST_TASK_WRITER} AS by FROM task AS T WHERE T.id = :id`).get({ id: task.id }) as { by: string | null };
         const detail: TaskDetail = {
-            ...this.toTaskSummary({ ...task, updated_by: newest?.by ?? null, display_path: display?.display_path ?? null }, agent.workspace_id, nowMs),
+            ...this.toTaskSummary({ ...task, updated_by: newest.by, display_path: display?.display_path ?? null }, agent.workspace_id, nowMs),
             ...this.taskPeople(task.id),
             created_at: task.created_at,
             instructions: instructions,
             progress: progress,
+            work_done: workDone,
         };
         const references = parseList(task.reference_list);
         if(references.length > 0) {
@@ -3850,6 +4007,14 @@ export class RoomStore {
             `).get({ task_id: task.id, first_id: progress[0].id }) as { count: number };
             if(earlier.count > 0) {
                 detail.earlier_progress = earlier.count;
+            }
+        }
+        if(workDone.length > 0) {
+            const earlier = this.prepare(`
+                SELECT COUNT(*) AS count FROM task_work WHERE task_id = :task_id AND id < :first_id
+            `).get({ task_id: task.id, first_id: workDone[0].id }) as { count: number };
+            if(earlier.count > 0) {
+                detail.earlier_work_done = earlier.count;
             }
         }
         return detail;

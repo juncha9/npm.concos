@@ -1,4 +1,4 @@
-export type TabKey = "agents" | "tasks" | "messages" | "settings";
+export type TabKey = "agents" | "tasks" | "messages" | "paths" | "settings";
 export type ThemePreference = "light" | "dark" | "system";
 export type InspectorMode = "agent" | "task" | "message";
 export type WsStatus = "connecting" | "connected" | "disconnected";
@@ -67,6 +67,7 @@ export interface TaskSummary {
 }
 
 export interface TaskEntry {
+    id: number;
     by: string;
     at: string;
     text: string;
@@ -75,6 +76,14 @@ export interface TaskEntry {
 export interface TaskDetail extends TaskSummary {
     instructions?: TaskEntry[];
     progress?: TaskEntry[];
+    /** Undefined from a server older than the work record. */
+    work_done?: TaskEntry[];
+    earlier_work_done?: number;
+}
+
+export interface DoneTaskPage {
+    tasks: TaskSummary[];
+    has_more: boolean;
 }
 
 export interface MessageSummary {
@@ -92,7 +101,10 @@ export interface MessageSummary {
 
 export interface OverviewData {
     agents: AgentSummary[];
+    /** Every task not done, and the newest done ones. */
     tasks: TaskSummary[];
+    /** Undefined from a server that keeps done tasks for a week only. */
+    done_task_counts?: Array<{ workspace_path: string | null; count: number }>;
     messages: MessageSummary[];
     message_count?: number;
     unread_for_person: number;
@@ -157,12 +169,22 @@ export interface DocsLibraryView {
 export interface WorkspaceView {
     projectName: string;
     workspacePath: string;
+    hasConcosJson?: boolean;
+    concosJsonError?: string | null;
     secrets?: {
         hasCredsDir?: boolean;
         hasEnvFile?: boolean;
         gitignoreWarnings?: string[];
     };
     docs?: DocsLibraryView[];
+}
+
+export type SecretFileKind = "env" | "credentials" | "key" | "config";
+
+export interface SecretFilesResponse {
+    workspacePath: string;
+    files: Array<{ path: string; kind: SecretFileKind }>;
+    otherConfigCount: number;
 }
 
 export interface WorkspacesResponse {

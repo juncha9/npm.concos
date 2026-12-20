@@ -49,6 +49,11 @@ export function describeTasks(tasks: TaskCounts): string {
     return `concos: ${parts.join("; ")}. List them with the task tool.`;
 }
 
+/** One line to an agent that edited files on its task and recorded no work there since (2026-12-21 user decision). */
+export function describeWorkDue(taskId: number): string {
+    return `concos: you edited files on #${taskId} since its last work_done. Record what you changed and how, one entry per change, with check_in work_done.`;
+}
+
 /** Text that starts or continues a turn, and the messages it carries in full. */
 export interface NoticeText {
     text: string;

@@ -1,3 +1,13 @@
+export class ApiError extends Error {
+    readonly status: number;
+
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = "ApiError";
+        this.status = status;
+    }
+}
+
 export async function apiRequest<T = unknown>(
     path: string,
     options: { method?: string; body?: unknown } = {},
@@ -31,7 +41,7 @@ export async function apiRequest<T = unknown>(
         const message = (payload && typeof payload === "object" && "error" in payload && typeof (payload as { error?: unknown }).error === "string")
             ? (payload as { error: string }).error
             : `HTTP ${response.status}`;
-        throw new Error(message);
+        throw new ApiError(message, response.status);
     }
 
     return payload as T;

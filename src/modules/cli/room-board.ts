@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH } from "../../_defs";
+import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH, TASK_READ_WORK_MAX } from "../../_defs";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { RoomError } from "../store/room-error";
@@ -1519,7 +1519,7 @@ async function showTask(prompter: Prompter, client: IpcBoardClient, taskId: numb
     const english = options.language == "en";
     let task;
     try {
-        task = await client.getTaskDetail(taskId, TASK_DETAIL_PROGRESS);
+        task = await client.getTaskDetail(taskId, TASK_DETAIL_PROGRESS, TASK_READ_WORK_MAX);
     }
     catch(error) {
         // done long enough to have gone between the list and this read
@@ -1534,7 +1534,7 @@ async function showTask(prompter: Prompter, client: IpcBoardClient, taskId: numb
         if(task.status == "waiting") {
             items.push({ value: "open", key: "open", label: english ? "No longer waiting" : "기다림 풀기", hint: english ? "back in work" : "다시 진행" });
         }
-        items.push({ value: "done", key: "done", label: english ? "Mark done" : "끝으로 표시", hint: english ? "kept a week, then removed" : "일주일 뒤 삭제" });
+        items.push({ value: "done", key: "done", label: english ? "Mark done" : "끝으로 표시", hint: english ? "its record stays" : "기록은 남음" });
     }
     items.push({ value: "delete", key: "delete", label: english ? "Delete" : "삭제", hint: english ? "the task and its whole record, now; cannot be undone" : "task와 기록 전부를 지금 삭제, 되돌릴 수 없음" });
     const action = await selectInPlace(prompter, `#${task.id}`, items, {
@@ -1545,7 +1545,8 @@ async function showTask(prompter: Prompter, client: IpcBoardClient, taskId: numb
     }
     if(action == "delete") {
         const on = task.on == null ? "" : (english ? ` ${task.on.join(", ")} will be taken off it.` : ` ${task.on.join(", ")}의 카드에서 내려갑니다.`);
-        const entries = task.instructions.length + task.progress.length + (task.earlier_progress ?? 0);
+        const entries = task.instructions.length + task.progress.length + (task.earlier_progress ?? 0)
+            + task.work_done.length + (task.earlier_work_done ?? 0);
         const question = english
             ? `Delete task #${task.id} with its ${entries} record entr${entries == 1 ? "y" : "ies"}? This cannot be undone.${on}`
             : `task #${task.id}와 기록 ${entries}개를 삭제할까요? 되돌릴 수 없습니다.${on}`;

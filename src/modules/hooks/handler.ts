@@ -9,7 +9,7 @@ import { ensureServerRunning, requestOnce } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
 import type { RoomStore } from "../store/room-store";
 import { clientPidFromEnvironment, getHostAdapter } from "./adapters";
-import { describeContinue, describeNotices, describeTasks } from "./notices";
+import { describeContinue, describeNotices, describeTasks, describeWorkDue } from "./notices";
 import { HOOK_EVENTS } from "./types";
 import type { HookEvent, HookEventKind, HookResult, HostAdapter } from "./types";
 
@@ -38,6 +38,9 @@ export function processHook(store: RoomStore, event: HookEvent, room = SHARED_RO
     }
     if(outcome.tasks != null) {
         lines.push(describeTasks(outcome.tasks));
+    }
+    if(outcome.workDue != null) {
+        lines.push(describeWorkDue(outcome.workDue));
     }
     // a turn starts where a blocker may have cleared: agents left resolved ones on the card (2026-10-28 report)
     if(outcome.blocker != null) {

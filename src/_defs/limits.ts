@@ -13,10 +13,14 @@ export const TASK_LIST_LIMIT = 30;
 /** Progress entries a task read returns unless asked for more, and the most it returns. */
 export const TASK_READ_PROGRESS_DEFAULT = 5;
 export const TASK_READ_PROGRESS_MAX = 20;
-/** Progress entries kept per task; older ones go. What was asked of a task is never trimmed. */
-export const TASK_PROGRESS_KEEP = 100;
-/** A done task stays this long, so it can be opened again, then goes with its record. */
-export const TASK_DONE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+/** One piece of work on a task's record, in a sentence or two, and how many one call adds. */
+export const MAX_WORK_DONE_LENGTH = 300;
+export const MAX_WORK_DONE_ITEMS = 10;
+/** Work entries a task read returns unless asked for more, and the most it returns. */
+export const TASK_READ_WORK_DEFAULT = 10;
+export const TASK_READ_WORK_MAX = 50;
+/** Done tasks the board loads at once, newest change first; tasks are never removed by age, so it pages to the rest. */
+export const BOARD_DONE_TASK_LIMIT = 100;
 /** New task ids a prompt hook names; the rest are counted. */
 export const HOOK_NEW_TASKS_SHOWN = 3;
 export const MAX_SUMMARY_LENGTH = 2000;

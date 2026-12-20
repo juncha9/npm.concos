@@ -330,16 +330,13 @@ export class McpRouter {
                 this.store.keepAliveForClient(clientPid, CONCOS_VERSION);
             }
             const removed = this.store.cleanUp();
-            if(removed.messages + removed.agents + removed.checkpoints + removed.workspaces + removed.tasks > 0) {
+            if(removed.messages + removed.agents + removed.checkpoints + removed.workspaces > 0) {
                 $logger.debug(`cleaned up ${JSON.stringify(removed)}`);
                 if(removed.agents > 0) {
                     this.eventBus.emit("agents");
                 }
                 if(removed.messages > 0) {
                     this.eventBus.emit("messages");
-                }
-                if(removed.tasks > 0) {
-                    this.eventBus.emit("tasks");
                 }
             }
         }

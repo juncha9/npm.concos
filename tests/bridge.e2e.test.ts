@@ -573,6 +573,8 @@ describe("concos mcp over stdio", () => {
         expect(on.you.task).toBe(1);
         expect((await callTool(master, "inspect_agent", { agent_id: joined.agent_id })).card.task).toBe("#1 Download manager");
         expect((await callTool(master, "task", { action: "list" })).tasks).toEqual([expect.objectContaining({ id: 1, on: ["Worker"], updated_by: "Worker" })]);
+        await callTool(worker, "check_in", { work_done: ["Queued the downloads. One runs at a time."] });
+        expect((await callTool(master, "task", { action: "read", id: 1 })).work_done).toMatchObject([{ text: "Queued the downloads. One runs at a time." }]);
         expect((await callTool(worker, "check_in", { task: "something else" })).you.task_hint).toContain("1 task not done in this project");
 
         await callTool(worker, "task", { action: "update", id: 1, waiting_on: "the user pins it", instruction: "Ship it once out" });

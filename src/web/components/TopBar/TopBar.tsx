@@ -12,6 +12,8 @@ interface TopBarProps {
     activeTab: TabKey;
     searchQuery: string;
     onSearchChange: (value: string) => void;
+    inspectorOpen: boolean;
+    onOpenInspector: () => void;
     showNewTaskForm: boolean;
     onWakeAll: () => void;
     onToggleNewTask: () => void;
@@ -29,7 +31,8 @@ interface TopBarProps {
     endedAgents: AgentSummary[];
     taskMetrics: { open: number; waiting: number; done: number };
     messageMetrics: { visible: number; unread: number };
-    settingsMetrics: { version: string; pid?: number; workspaceCount: number; shimActive: boolean };
+    settingsMetrics: { version: string; pid?: number; shimActive: boolean };
+    pathMetrics: { projects: number; docsFolders: number };
     moduleFlags: { docs: boolean; secrets: boolean } | null;
     agentStatusFilter: string | null;
     agentStatusOptions: UIFilterChipOption[];
@@ -51,6 +54,8 @@ export function TopBar({
     activeTab,
     searchQuery,
     onSearchChange,
+    inspectorOpen,
+    onOpenInspector,
     showNewTaskForm,
     onWakeAll,
     onToggleNewTask,
@@ -61,6 +66,7 @@ export function TopBar({
     taskMetrics,
     messageMetrics,
     settingsMetrics,
+    pathMetrics,
     moduleFlags,
     agentStatusFilter,
     agentStatusOptions,
@@ -79,6 +85,17 @@ export function TopBar({
     const { toggle } = useUIMenuPanel();
     const isMobile = UICommon.useIsMobile();
     const scopeLabel = selectedProject === "all" ? "전체 프로젝트" : selectedProject;
+
+    const searchInput = (
+        <Input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={activeTab === "paths" ? "프로젝트, 경로 검색" : "이름, 작업, 메시지 검색"}
+            aria-label="검색"
+            className={styles.search_input}
+        />
+    );
 
     return (
         <div className={styles.top_bar}>
@@ -103,14 +120,6 @@ export function TopBar({
                 </div>
 
                 <div className={styles.actions_row}>
-                    <Input
-                        type="search"
-                        value={searchQuery}
-                        onChange={(e) => onSearchChange(e.target.value)}
-                        placeholder="이름, 작업, 메시지 검색"
-                        aria-label="검색"
-                        className={styles.search_input}
-                    />
                     {activeTab === "agents" && (
                         <Button variant="primary" size="sm" onPress={onWakeAll}>
                             <Icon icon={ICONS.bell} width={14} height={14} />
@@ -123,10 +132,16 @@ export function TopBar({
                             {showNewTaskForm ? "닫기" : "새 작업"}
                         </Button>
                     )}
-                    {activeTab === "settings" && (
+                    {(activeTab === "settings" || activeTab === "paths") && (
                         <Button variant="secondary" size="sm" onPress={onRefreshSettings}>
                             <Icon icon={ICONS.refresh} width={14} height={14} />
                             새로고침
+                        </Button>
+                    )}
+                    {inspectorOpen === false && (
+                        <Button id="inspector-open" variant="secondary" size="sm" onPress={onOpenInspector}>
+                            <Icon icon={ICONS.panelRight} width={14} height={14} />
+                            상세 열기
                         </Button>
                     )}
                 </div>
@@ -140,7 +155,7 @@ export function TopBar({
                         <span className={styles.metric}>대기 중 <b>{agentMetrics.waiting}</b></span>
                         <span className={styles.metric}>미확인 <b className={agentMetrics.unread > 0 ? styles.warn : ""}>{agentMetrics.unread}</b></span>
                         <span className={styles.metric}>종료 <b>{agentMetrics.ended}</b></span>
-
+                        {searchInput}
                         <div className={styles.metrics_right}>
                             {moduleFlags && (
                                 <>
@@ -198,6 +213,7 @@ export function TopBar({
                         <span className={styles.metric}>진행 중 <b className={styles.ok}>{taskMetrics.open}</b></span>
                         <span className={styles.metric}>대기 중 <b className={taskMetrics.waiting > 0 ? styles.warn : ""}>{taskMetrics.waiting}</b></span>
                         <span className={styles.metric}>완료 <b>{taskMetrics.done}</b></span>
+                        {searchInput}
                         <div className={styles.metrics_right}>
                             <span className={styles.hint}>카드를 끌어 다른 상태로 옮기거나, 클릭해 상세 인스펙터에서 상태를 변경할 수 있습니다.</span>
                         </div>
@@ -208,6 +224,7 @@ export function TopBar({
                     <>
                         <span className={styles.metric}>표시 메시지 <b>{messageMetrics.visible}</b></span>
                         <span className={styles.metric}>미확인 <b className={messageMetrics.unread > 0 ? styles.warn : ""}>{messageMetrics.unread}</b></span>
+                        {searchInput}
                         <div className={styles.metrics_right}>
                             <UIFilterChip
                                 label="종류"
@@ -227,11 +244,31 @@ export function TopBar({
                     </>
                 )}
 
+                {activeTab === "paths" && (
+                    <>
+                        <span className={styles.metric}>프로젝트 <b>{pathMetrics.projects}</b></span>
+                        <span className={styles.metric}>문서 폴더 <b>{pathMetrics.docsFolders}</b></span>
+                        {searchInput}
+                        <div className={styles.metrics_right}>
+                            {moduleFlags && (
+                                <>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
+                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
+                                    </Chip>
+                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
+                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
+                                    </Chip>
+                                </>
+                            )}
+                        </div>
+                    </>
+                )}
+
                 {activeTab === "settings" && (
                     <>
                         <span className={styles.metric}>버전 <b>v{settingsMetrics.version}</b></span>
                         <span className={styles.metric}>PID <b>{settingsMetrics.pid ?? "-"}</b></span>
-                        <span className={styles.metric}>워크스페이스 <b>{settingsMetrics.workspaceCount}</b></span>
+                        {searchInput}
                         <div className={styles.metrics_right}>
                             {moduleFlags && (
                                 <>

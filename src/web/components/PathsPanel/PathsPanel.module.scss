@@ -1,0 +1,196 @@
+@use "@/_styles/imports" as *;
+
+.paths_panel {
+    padding: $space-4 $space-5 $space-8;
+    display: flex;
+    flex-direction: column;
+    gap: $space-4;
+
+    @include mobile {
+        padding: $space-3;
+    }
+}
+
+.card {
+    border: 1px solid $color-border;
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+.card_head {
+    padding: $space-3 $space-4;
+    border-bottom: 1px solid $color-border;
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-1 $space-3;
+}
+
+.card_title {
+    margin: 0;
+    font-size: $text-md;
+    font-weight: 600;
+}
+
+.card_content {
+    padding: 0;
+    gap: 0;
+}
+
+.section {
+    padding: $space-3 $space-4;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+
+    & + & {
+        border-top: 1px solid $color-divider;
+    }
+}
+
+.section_title {
+    margin: 0;
+    min-height: rem(28);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-1;
+    font-size: $text-sm;
+    font-weight: 600;
+}
+
+.count {
+    color: $color-font-sub;
+    font-weight: 400;
+}
+
+.path {
+    min-width: 0;
+    font-size: $text-xs;
+    color: $color-font-sub;
+    overflow-wrap: anywhere;
+}
+
+.none {
+    margin: 0;
+    font-size: $text-sm;
+    color: $color-font-sub;
+    word-break: keep-all;
+}
+
+.loading {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    color: $color-font-sub;
+}
+
+.empty {
+    margin: 0;
+    padding: rem(32) $space-4;
+    text-align: center;
+    color: $color-font-sub;
+}
+
+.inline_alert {
+    padding: $space-2 $space-3;
+    word-break: keep-all;
+}
+
+.docs_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    background: $color-surface-secondary;
+}
+
+.docs_main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
+.docs_name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+}
+
+.folder_list {
+    margin: 0;
+}
+
+.folder_row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: baseline;
+    gap: $space-1 $space-3;
+    padding: $space-2 0;
+    border-top: 1px solid $color-divider;
+
+    &:first-child {
+        border-top: 0;
+    }
+
+    @include content-narrow {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    dt {
+        font-size: $text-xs;
+        color: $color-font-sub;
+        overflow-wrap: anywhere;
+    }
+
+    dd {
+        margin: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: $space-1;
+    }
+}
+
+.file {
+    padding: rem(2) rem(6);
+    border-radius: $radius-sm;
+    background: $color-fg-a08;
+    font-size: $text-xs;
+    overflow-wrap: anywhere;
+}
+
+.more {
+    align-self: flex-start;
+}
+
+.form_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+}
+
+.scope_select {
+    width: rem(160);
+}
+
+.short_input {
+    width: rem(176);
+}
+
+.flex_input {
+    flex: 1;
+    min-width: rem(180);
+}
+
+.form_end {
+    display: flex;
+    justify-content: flex-end;
+    gap: $space-2;
+}

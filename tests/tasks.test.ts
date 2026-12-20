@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TASK_DONE_RETENTION_MS, TASK_PROGRESS_KEEP } from "../src/_defs";
+import { BOARD_DONE_TASK_LIMIT } from "../src/_defs";
 import { processHook } from "../src/modules/hooks/handler";
 import { describeTasks } from "../src/modules/hooks/notices";
 import { openDatabase } from "../src/modules/store/database";
+import { SCHEMA_STEPS } from "../src/modules/store/schema";
 import { RoomStore } from "../src/modules/store/room-store";
 import type { CardUpdate } from "../src/modules/store/room-store";
 
@@ -18,8 +19,8 @@ let master: string;
 let worker: string;
 const NOW = Date.parse("2026-11-27T00:00:00.000Z");
 const join = (name: string, folder = directory) => store.join({ displayName: name, client: "Codex", workingDirectory: folder, workspaceRoot: null, resumeHandle: null }).agent_id;
-const checkIn = (agentId: string, update: CardUpdate, checkpoint: string | null = null) =>
-    store.checkIn(agentId, { update, receivedMessageIds: [], checkpoint, cursor: null, expectedRevision: null });
+const checkIn = (agentId: string, update: CardUpdate, checkpoint: string | null = null, workDone?: string[]) =>
+    store.checkIn(agentId, { update, receivedMessageIds: [], checkpoint, workDone, cursor: null, expectedRevision: null });
 const card = (agentId: string) => database.prepare("SELECT task, task_id FROM agent WHERE id = ?").get(agentId) as { task: string; task_id: number | null };
 const open = (title = "Download manager", by = master) => store.openTask(by, { title, instruction: `Build the ${title}` }).id;
 
@@ -186,26 +187,129 @@ describe("tasks", () => {
         expect(processHook(store, { ...session, kind: "prompt" })!.context).toContain("1 task not done in this project; you are on none; 1 with nobody on it. List");
     });
 
-    it("removes a task a week after it was done, trims old progress, and keeps a project that only a task names", () => {
-        const kept = open("Kept");
-        const gone = open("Gone");
-        for(let index = 0; index < TASK_PROGRESS_KEEP + 5; index++) {
-            store.updateTask({ agentId: worker }, { taskId: kept, progress: `step ${index}` });
+    it("keeps a done task and its whole record however old, and a project that only a task names", () => {
+        const id = open("Kept");
+        for(let index = 0; index < 120; index++) {
+            store.updateTask({ agentId: worker }, { taskId: id, progress: `step ${index}`, workDone: [`change ${index}`] });
         }
-        store.updateTask({ agentId: master }, { taskId: gone, status: "done" });
-        expect(store.cleanUp(NOW + TASK_DONE_RETENTION_MS - 1000).tasks).toBe(0);
+        store.updateTask({ agentId: master }, { taskId: id, status: "done" });
+        const later = NOW + 400 * 24 * 60 * 60 * 1000;
         // every card of the project is long gone by then
-        const removed = store.cleanUp(NOW + TASK_DONE_RETENTION_MS + 1000);
-        expect(removed).toMatchObject({ tasks: 1, agents: 2, workspaces: 0 });
-        expect(database.prepare("SELECT id FROM task").all()).toEqual([{ id: kept }]);
+        expect(store.cleanUp(later)).toMatchObject({ agents: 2, workspaces: 0 });
         expect(database.prepare("SELECT kind, COUNT(*) AS count FROM task_entry GROUP BY kind ORDER BY kind").all()).toEqual([
-            { kind: "instruction", count: 1 }, { kind: "progress", count: TASK_PROGRESS_KEEP },
+            { kind: "instruction", count: 1 }, { kind: "progress", count: 121 },
         ]);
+        expect(database.prepare("SELECT COUNT(*) AS count FROM task_work").get()).toEqual({ count: 120 });
         // a session that comes back to the folder finds the task
-        vi.setSystemTime(NOW + TASK_DONE_RETENTION_MS + 2000);
-        expect(store.listTasks(join("Back")).tasks.map((task) => task.id)).toEqual([kept]);
-        // a number is never given twice
-        expect(open("Next", join("Back 2"))).toBe(3);
+        vi.setSystemTime(later);
+        const back = join("Back");
+        expect(store.listTasks(back).tasks).toEqual([]);
+        expect(store.listTasks(back, { includeDone: true }).tasks.map((task) => task.id)).toEqual([id]);
+    });
+
+    it("records each change made on a task, from the card and by number, and pages through them", () => {
+        const id = open();
+        expect(() => checkIn(worker, {}, null, ["Moved the box"])).toThrow(/your card is on none/);
+        const before = database.prepare("SELECT changed_seq FROM agent WHERE id = ?").get(master);
+        checkIn(worker, { task: id });
+        checkIn(master, {});
+        checkIn(worker, {}, null, [" Moved the search box to the gray row. ", " ", "Shared one input between four screens."]);
+        // the record alone: other agents' cards do not move
+        expect(checkIn(master, {}).changed).toBe(false);
+        expect(database.prepare("SELECT changed_seq FROM agent WHERE id = ?").get(master)).toEqual(before);
+        vi.setSystemTime(NOW + 1000);
+        const updated = store.updateTask({ agentId: master }, { taskId: id, workDone: ["Widened the handle to 8 px."] });
+        expect(updated).toMatchObject({ updated_by: "Master", updated_at: new Date(NOW + 1000).toISOString() });
+        const read = store.readTask(null, { taskId: id });
+        expect(read.work_done.map((entry) => `${entry.by}: ${entry.text}`)).toEqual([
+            "Worker: Moved the search box to the gray row.", "Worker: Shared one input between four screens.", "Master: Widened the handle to 8 px.",
+        ]);
+        expect(read).toMatchObject({ progress: [], updated_by: "Master", worked: ["Master", "Worker"] });
+        expect(read.earlier_work_done).toBeUndefined();
+        const newest = store.readTask(null, { taskId: id, workLimit: 1 });
+        expect(newest).toMatchObject({ work_done: [{ text: "Widened the handle to 8 px." }], earlier_work_done: 2 });
+        expect(store.readTask(null, { taskId: id, workLimit: 1, beforeWorkId: newest.work_done[0].id })).toMatchObject({
+            work_done: [{ text: "Shared one input between four screens." }], earlier_work_done: 1,
+        });
+        store.deleteTask(master, id);
+        expect(database.prepare("SELECT COUNT(*) AS count FROM task_work").get()).toEqual({ count: 0 });
+    });
+
+    it("reminds an agent that edited files on its task and recorded no work, until it does", () => {
+        const session = { host: "claude", sessionId: "editor", cwd: directory, files: [] as string[], client: "Claude Code" };
+        const prompt = () => processHook(store, { ...session, kind: "prompt" })?.context ?? "";
+        const edits = () => processHook(store, { ...session, kind: "file-edited", files: ["src/a.ts"] });
+        const endsTurn = () => processHook(store, { ...session, kind: "turn-end" });
+        const editor = store.requireAgentIdByHandle(/handle=([\w-]+)/.exec(prompt())![1]);
+        const id = open();
+        // edits off any task leave nothing to record
+        edits();
+        expect(prompt()).not.toContain("work_done");
+        checkIn(editor, { task: id });
+        expect(prompt()).not.toContain("work_done");
+        edits();
+        endsTurn();
+        expect(prompt()).toContain(`concos: you edited files on #${id} since its last work_done. Record what you changed and how`);
+        // a checkpoint says where the work stands, not what was changed
+        checkIn(editor, {}, "Committed");
+        expect(prompt()).toContain("since its last work_done");
+        checkIn(editor, {}, null, ["Renamed a.ts"]);
+        expect(prompt()).not.toContain("work_done");
+        // closing with edits not recorded says so once; with the record in the same call it does not
+        edits();
+        expect(store.updateTask({ agentId: editor }, { taskId: id, status: "done" }).work_hint).toContain("add what you changed and how");
+        expect(prompt()).not.toContain("work_done");
+        store.updateTask({ agentId: editor }, { taskId: id, status: "open" });
+        checkIn(editor, { task: id });
+        edits();
+        expect(store.updateTask({ agentId: editor }, { taskId: id, status: "done", workDone: ["Split a.ts"] }).work_hint).toBeUndefined();
+    });
+
+    it("finds tasks by words in their title or record, and pages the board through done ones", () => {
+        const ids: number[] = [];
+        for(let index = 0; index < BOARD_DONE_TASK_LIMIT + 5; index++) {
+            const id = open(`Task ${index}`);
+            ids.push(id);
+            vi.setSystemTime(NOW + (index + 1) * 1000);
+            store.updateTask({ agentId: worker }, { taskId: id, status: "done", workDone: index == 2 ? ["Widened the Handle"] : [] });
+        }
+        const waiting = open("Not done");
+        expect(store.listTasks(master, { query: "HANDLE widened" }).tasks.map((task) => task.id)).toEqual([ids[2]]);
+        expect(store.listTasks(master, { query: `#${ids[4]}` }).tasks.map((task) => task.id)).toEqual([ids[4]]);
+        expect(store.listTasks(master, { query: "handle nothing" }).tasks).toEqual([]);
+        const board = store.boardTasks();
+        expect(board).toHaveLength(BOARD_DONE_TASK_LIMIT + 1);
+        expect(board[0].id).toBe(waiting);
+        expect(store.doneTaskCounts()).toEqual([{ workspace_path: board[0].workspace_path, count: BOARD_DONE_TASK_LIMIT + 5 }]);
+        const rest = store.doneTasks({ beforeTaskId: board.at(-1)!.id, limit: 3 });
+        expect(rest).toMatchObject({ has_more: true });
+        expect(rest.tasks.map((task) => task.id)).toEqual([ids[4], ids[3], ids[2]]);
+        expect(store.doneTasks({ beforeTaskId: ids[2], limit: 3 })).toMatchObject({ has_more: false, tasks: [{ id: ids[1] }, { id: ids[0] }] });
+        expect(store.doneTasks({ workspacePaths: [""], limit: 3 }).tasks).toEqual([]);
+        expect(store.doneTasks({ workspacePaths: [board[0].workspace_path!], query: "handle", limit: 3 }).tasks.map((task) => task.id)).toEqual([ids[2]]);
+    });
+
+    it("adds the work record to a database from before it, keeping every task and entry", async () => {
+        const oldDirectory = path.join(directory, "version21");
+        fs.mkdirSync(oldDirectory);
+        const old = new DatabaseSync(path.join(oldDirectory, "concos.db"));
+        for(const step of SCHEMA_STEPS.slice(0, 21)) old.exec(step);
+        old.exec("PRAGMA user_version = 21");
+        const at = new Date(NOW).toISOString();
+        old.prepare("INSERT INTO task (id, room, title, status, created_at, updated_at, closed_at) VALUES (7, 'main', 'Old', 'done', ?, ?, ?)").run(at, at, at);
+        old.prepare("INSERT INTO task_entry (task_id, kind, body, agent_name, created_at) VALUES (7, 'instruction', 'Asked', 'Master', ?), (7, 'progress', 'Built', 'Worker', ?)").run(at, at);
+        old.close();
+        const upgraded = await openDatabase(oldDirectory);
+        try {
+            const current = new RoomStore(upgraded);
+            expect(current.readTask(null, { taskId: 7 })).toMatchObject({
+                title: "Old", instructions: [{ text: "Asked" }], progress: [{ text: "Built" }], work_done: [], updated_by: "Worker",
+            });
+            current.updateTask({ name: "Meru" }, { taskId: 7, workDone: ["Added after"] });
+            expect(current.readTask(null, { taskId: 7 }).work_done).toMatchObject([{ by: "Meru", text: "Added after" }]);
+            expect(upgraded.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+        }
+        finally { upgraded.close(); }
     });
 
     it("deletes a task with its record: the opener through the tool, the person at the board any", () => {

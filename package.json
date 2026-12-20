@@ -38,6 +38,7 @@
   },
   "scripts": {
     "build": "tsup && node scripts/build-web.mjs",
+    "dev:web": "vite --config vite.web.config.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "npm run build && vitest run",
     "prepack": "npm run typecheck && npm run build",

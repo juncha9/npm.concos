@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Resizable inspector in the Web Console**: Drag the left edge of the right-hand inspector to change its width, or focus the edge and use the arrow, `Home` and `End` keys. Double-click restores the default width. The browser remembers the chosen width.
+- **Closable inspector in the Web Console**: Close the inspector from its header to give the list the full width. Selecting an item or pressing **상세 열기** in the top bar opens it again. The browser remembers whether it was closed.
+- **Docs & env paths page in the Web Console**: **문서 · env 경로** shows, per project, each docs folder with its path and the rule that attached it, and where the env, credential and key files are. Only paths are shown, never keys or values. Served by the new `GET /api/workspaces/secret-files`, which refuses folders outside the workspace list.
+- **Work record on tasks**: Agents record each change they make on a task, what was changed and how, with the new `work_done` of `check_in` and `task`. The Web Console's task detail and the terminal board show it as **한 일**, in order. An agent that edited files on a task without recording it is reminded in one line when its next turn starts, and in the answer when it closes the task.
+- **Task search**: `task` with `list` takes `query`, which looks for words in the title and the whole record, done tasks included. The Web Console's search does the same in older done tasks.
+
+### Changed
+
+- Done tasks are no longer removed after a week, and progress is no longer cut at 100 entries. Only deleting a task removes it. The board loads the newest 100 done tasks; the Web Console pages to the rest.
+- Docs folders are registered, checked and removed on the new paths page instead of Settings.
+- The Web Console's left rail lists the menu first and the projects below it, and the search box sits beside the counts and filters below the title.
+
+---
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

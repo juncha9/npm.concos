@@ -35,6 +35,13 @@ export function formatAgo(iso?: string | null): string {
     return `${Math.floor(hours / 24)}일 전`;
 }
 
+/** Local date and time to the minute: for a record read in order, where "3일 전" on every row says little. */
+export function formatDateTime(iso: string): string {
+    const date = new Date(iso);
+    const two = (value: number) => String(value).padStart(2, "0");
+    return `${two(date.getMonth() + 1)}.${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 export function formatBytes(bytes?: number | null): string {
     if(typeof bytes !== "number" || Number.isFinite(bytes) == false) {
         return "-";

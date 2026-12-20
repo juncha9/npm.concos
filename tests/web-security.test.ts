@@ -20,12 +20,14 @@ function createFakeBackend(): WebBoardBackend {
             messages: [],
             message_count: 0,
             tasks: [],
+            done_task_counts: [],
             activity: { events_per_minute: [0, 1, 2], active_agent_count: 1 },
             unread_for_person: 0,
         }),
         getAgentDetail: () => null,
         getMessageDetail: () => null,
         searchMessages: () => ({ messages: [] }),
+        doneTasks: () => ({ tasks: [], has_more: false }),
         getTaskDetail: (taskId) => ({
             id: taskId,
             status: "open",
@@ -34,6 +36,7 @@ function createFakeBackend(): WebBoardBackend {
             updated_at: "2026-12-19T00:00:00.000Z",
             instructions: [],
             progress: [],
+                work_done: [],
         }),
         editAgentName: () => ({ changed: true }),
         editAgentRole: () => ({ updated: true }),
@@ -120,6 +123,7 @@ function createFakeBackend(): WebBoardBackend {
         submitSecret: (id: string) => ({ saved: true as const, id, file: ".env", key: "API_KEY", wokeAgentId: null }),
         dismissSecret: (id: string) => ({ dismissed: true, id }),
         listWorkspaces: () => ({ workspaces: [], sharedDocs: [] }),
+        listSecretFiles: async (workspacePath) => ({ workspacePath, files: [], otherConfigCount: 0 }),
         upsertWorkspaceDocs: () => ({
             settings: {
                 webUi: { enabled: true, port: 0 },

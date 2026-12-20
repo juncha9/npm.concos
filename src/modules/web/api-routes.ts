@@ -321,13 +321,24 @@ export async function handleApiRequest(
             return true;
         }
 
+        if(method === "GET" && pathname === "/api/tasks/done") {
+            sendJson(response, 200, backend.doneTasks({
+                project: url.searchParams.get("project"),
+                query: url.searchParams.get("query"),
+                beforeTaskId: parseOptionalPositiveInteger(url.searchParams.get("beforeTaskId"), "beforeTaskId") ?? null,
+            }));
+            return true;
+        }
+
         const taskIdMatch = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
         if(taskIdMatch != null) {
             const taskId = parsePositiveInteger(decodeSegment(taskIdMatch[1]), "taskId");
             if(method === "GET") {
                 const progressLimit = parseOptionalPositiveInteger(url.searchParams.get("progressLimit"), "progressLimit");
                 const beforeEntryId = parseOptionalPositiveInteger(url.searchParams.get("beforeEntryId"), "beforeEntryId");
-                sendJson(response, 200, backend.getTaskDetail(taskId, progressLimit, beforeEntryId ?? null));
+                const workLimit = parseOptionalPositiveInteger(url.searchParams.get("workLimit"), "workLimit");
+                const beforeWorkId = parseOptionalPositiveInteger(url.searchParams.get("beforeWorkId"), "beforeWorkId");
+                sendJson(response, 200, backend.getTaskDetail(taskId, { progressLimit, beforeEntryId, workLimit, beforeWorkId }));
                 return true;
             }
             if(method === "DELETE") {
@@ -391,6 +402,15 @@ export async function handleApiRequest(
 
         if(method === "GET" && pathname === "/api/workspaces") {
             sendJson(response, 200, backend.listWorkspaces());
+            return true;
+        }
+
+        if(method === "GET" && pathname === "/api/workspaces/secret-files") {
+            const workspacePath = url.searchParams.get("workspacePath");
+            if(workspacePath == null || workspacePath.trim() === "") {
+                throw new BadRequestError("workspacePath is required.");
+            }
+            sendJson(response, 200, await backend.listSecretFiles(workspacePath.trim()));
             return true;
         }
 

@@ -159,7 +159,11 @@ interface KanbanColumnProps {
     status: TaskStatus;
     label: string;
     tasks: TaskSummary[];
+    /** Tasks the column has, when the server holds more than `tasks`. */
+    total: number;
     visibleLimit: number;
+    canSearchOlder: boolean;
+    onSearchOlder: () => void;
     selectedTaskId: number | null;
     onSelect: (taskId: number) => void;
     onShowMore: () => void;
@@ -170,7 +174,10 @@ function KanbanColumn({
     status,
     label,
     tasks,
+    total,
     visibleLimit,
+    canSearchOlder,
+    onSearchOlder,
     selectedTaskId,
     onSelect,
     onShowMore,
@@ -178,7 +185,7 @@ function KanbanColumn({
 }: KanbanColumnProps) {
     const { setNodeRef, isOver } = useDroppable({ id: containerId(status) });
     const visibleTasks = tasks.slice(0, visibleLimit);
-    const remainingCount = Math.max(0, tasks.length - visibleTasks.length);
+    const remainingCount = Math.max(0, total - visibleTasks.length);
     const isExpanded = visibleLimit > COLUMN_PAGE_SIZE && tasks.length > COLUMN_PAGE_SIZE;
 
     return (
@@ -192,7 +199,7 @@ function KanbanColumn({
                     <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-hidden="true" />
                     <span>{label}</span>
                 </span>
-                <Chip variant="soft" size="sm" className={`${styles.count_chip} tabular`}>{tasks.length}</Chip>
+                <Chip variant="soft" size="sm" className={`${styles.count_chip} tabular`}>{total}</Chip>
             </div>
 
             <SortableContext items={visibleTasks.map((t) => taskItemId(t.id))} strategy={verticalListSortingStrategy}>
@@ -212,7 +219,7 @@ function KanbanColumn({
                 </div>
             </SortableContext>
 
-            {(remainingCount > 0 || isExpanded) && (
+            {(remainingCount > 0 || isExpanded || canSearchOlder) && (
                 <div className={styles.col_more}>
                     {remainingCount > 0 && (
                         <Button
@@ -224,6 +231,11 @@ function KanbanColumn({
                             onPress={onShowMore}
                         >
                             더보기 ({remainingCount}건 남음)
+                        </Button>
+                    )}
+                    {remainingCount === 0 && canSearchOlder && (
+                        <Button variant="secondary" size="sm" className={styles.more_btn} data-action="kanban-search-older" onPress={onSearchOlder}>
+                            이전 완료 작업에서 찾기
                         </Button>
                     )}
                     {isExpanded && (
@@ -250,6 +262,11 @@ interface TasksKanbanProps {
     showNewTaskForm: boolean;
     selectedTaskId: number | null;
     filterResetKey?: string;
+    /** Done tasks of the project, also those not loaded; null while searching. */
+    doneTotal: number | null;
+    /** While searching: done tasks not loaded yet can still be searched. */
+    canSearchOlderDone: boolean;
+    onLoadOlderDone: () => void;
     onCloseNewTask: () => void;
     onCreateTask: (payload: { title: string; instruction: string; waitingOn?: string }) => Promise<boolean>;
     onSelectTask: (taskId: number) => void;
@@ -262,6 +279,9 @@ export function TasksKanban({
     showNewTaskForm,
     selectedTaskId,
     filterResetKey,
+    doneTotal,
+    canSearchOlderDone,
+    onLoadOlderDone,
     onCloseNewTask,
     onCreateTask,
     onSelectTask,
@@ -407,16 +427,22 @@ export function TasksKanban({
                 onDragEnd={handleDragEnd}
             >
                 <div className={styles.board}>
-                    {COLUMNS.map((col) => (
+                    {COLUMNS.map((col) => ({ ...col, tasks: tasks.filter((t) => t.status === col.status) })).map((col) => (
                         <KanbanColumn
                             key={col.status}
                             status={col.status}
                             label={col.label}
-                            tasks={tasks.filter((t) => t.status === col.status)}
+                            tasks={col.tasks}
+                            total={col.status === "done" ? Math.max(doneTotal ?? 0, col.tasks.length) : col.tasks.length}
                             visibleLimit={visibleLimits[col.status]}
+                            canSearchOlder={col.status === "done" && canSearchOlderDone}
+                            onSearchOlder={onLoadOlderDone}
                             selectedTaskId={selectedTaskId}
                             onSelect={onSelectTask}
                             onShowMore={() => {
+                                if(col.status === "done" && visibleLimits.done + COLUMN_PAGE_SIZE > col.tasks.length && (doneTotal ?? 0) > col.tasks.length) {
+                                    onLoadOlderDone();
+                                }
                                 setVisibleLimits((prev) => ({
                                     ...prev,
                                     [col.status]: prev[col.status] + COLUMN_PAGE_SIZE,

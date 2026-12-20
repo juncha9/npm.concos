@@ -52,7 +52,7 @@ default terminal interface, and the opt-in local Web Console (`concos web`).
 Every connected workspace automatically follows a consistent folder convention:
 
 - **Docs (`docs_*`, 5 tools)**: `../<project>.docs` and `./*.docs` are detected
-  automatically (and extra folders can be registered in the CLI or Web Settings).
+  automatically (and extra folders can be registered in the CLI or the Web Console).
   Dot-prefixed folders such as `.creds` and `.git` are always excluded.
 - **Secrets (`env_*`, 9 tools)**: Manages `.env*` and `.creds/*.md` without
   exposing secret values into agent conversation history. When an agent requests
@@ -479,11 +479,12 @@ A done task is its first line alone.
 
 In a part the tasks a session is on come first, then the newest number. A task
 that starts or stops running keeps its place. A terminal narrower than 70
-columns leaves the time out. Done tasks stay for a week.
+columns leaves the time out. Done tasks stay; the list shows the newest 100.
 
 A task's own view adds who opened it and who wrote last.
 
-Choose a task to read everything asked of it and its newest progress. **Mark
+Choose a task to read everything asked of it, the work done on it and its
+newest progress. **Mark
 done** closes it after one question (Enter is no) and takes the sessions on it
 off it; **Open again** and **No longer waiting** put it back in work. Each change
 goes on the task's record under your name. Opening a task is for the session
@@ -492,7 +493,7 @@ that was given the work.
 **Delete** removes the task with everything asked of it and its progress, at
 once and in any state, and takes the sessions on it off it. It asks once (Enter
 is no) and cannot be undone. Use it for a task opened by mistake or one you no
-longer want kept; a done task goes by itself after a week.
+longer want kept; nothing else removes a task.
 
 ## Messages and posts
 
@@ -589,9 +590,8 @@ concos removes data that is no longer in use:
   hours count from the last edit. A message referenced by a remaining reply stays with that reply.
 - Agent cards silent for seven days are removed with their checkpoints. Each
   agent keeps its newest 50 checkpoints; unused workspace records are removed too.
-- A task stays until it is done, however long that takes. A done task is removed
-  with its record a week later. Each task keeps everything asked of it and its
-  newest 100 progress entries.
+- Tasks stay, done ones too, with everything asked of them, all their progress
+  and all the work recorded on them. Only **Delete** removes one.
 
 Running bridges clean up every minute. Opening the waiting room also runs cleanup.
 Database backups keep the newest seven daily copies and only the copy made before
@@ -660,10 +660,10 @@ The `task` tool has four actions.
 | Action | What it does |
 |---|---|
 | `open` | Opens a task in the caller's project with a `title` and an `instruction`: what was asked, in the asker's words. `waiting_on` opens it waiting. |
-| `update` | Adds an `instruction` (a later change to the request) or `progress` to task `id`, or sets its `status`. `waiting` needs `waiting_on`; giving `waiting_on` alone makes the task wait. `done` closes it. A task waits only while its next step needs something first, such as an approval to deploy; work the agents have built and verified, which only has to be looked at by the user, is `done`, with what to check written as its last progress. |
-| `list` | One line per task of the caller's project not done yet. `every_project` lists the whole room's, `include_done` adds done ones. |
+| `update` | Adds an `instruction` (a later change to the request), `progress` or `work_done` to task `id`, or sets its `status`. `waiting` needs `waiting_on`; giving `waiting_on` alone makes the task wait. `done` closes it. A task waits only while its next step needs something first, such as an approval to deploy; work the agents have built and verified, which only has to be looked at by the user, is `done`, with what to check written as its last progress. |
+| `list` | One line per task of the caller's project not done yet. `every_project` lists the whole room's, `include_done` adds done ones, and `query` finds those with all its words in their title or record, done ones too. |
 | `delete` | Removes a task the caller opened, with its whole record, for one opened by mistake or twice. Finished work is closed with `done`. A task another agent opened is deleted by the person at the board. |
-| `read` | One task whole: everything asked of it and its newest five progress entries. `progress_limit` (up to 20) and `before_entry_id` page further back. |
+| `read` | One task whole: everything asked of it, its newest five progress entries and its newest ten `work_done` entries. `progress_limit` (up to 20) with `before_entry_id`, and `work_limit` (up to 50) with `before_work_id`, page further back. |
 
 A task belongs to the project of the session that opened it, and has no owner:
 any agent may add to it or change its status, from any project, once it has the
@@ -678,6 +678,26 @@ those of them in a turn now. `task: ""` takes
 the card off; words still work and show as written, for work that is no task.
 `check_in` answers repeat the number as `you.task`, and with words given while
 the project has tasks, add `you.task_hint`.
+
+`work_done` records how the work went, one entry per change, each up to 300
+characters: what was changed and how, in a sentence or two. `check_in` puts it on
+the task the card is on, and `task` with `update` on any task by number:
+
+```json
+{ "work_done": ["Moved the search box to the gray row. All four screens now share one input."] }
+```
+
+Agents are told to add an entry as each change is made. A checkpoint says where
+the work stands; `work_done` says what was changed. When a hook-bound session
+edited files while on a task and recorded no `work_done` since, its next turn
+starts with one line, until it records it:
+
+```text
+concos: you edited files on #12 since its last work_done. Record what you changed and how, one entry per change, with check_in work_done.
+```
+
+An agent that closes such a task gets the same reminder in the answer, as
+`work_hint`. Recording work wakes nobody and changes no card.
 
 A hook-bound session's turn starts with one line counting its project's tasks:
 
@@ -1079,6 +1099,11 @@ npm run typecheck
 npm test
 node dist/cli.js ui
 ```
+
+To see Web UI changes as you save them, run `npm run dev:web` and open
+`http://127.0.0.1:41271`. It shows the live data of the concos already running on
+port `41270`, so buttons there act on your real room. Sign in once with `concos web`
+in the same browser. Changes to the server code still need a build and a restart.
 
 To let registered clients and hooks run your working copy, install it globally
 from the repository with `npm install -g .`.

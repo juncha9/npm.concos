@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import { Alert, Button, Card, Chip, Input, Label } from "@heroui/react";
 import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
-import { formatAgo, formatTokens, projectName } from "@/_libs/format";
+import { formatAgo, formatDateTime, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
@@ -20,9 +20,11 @@ interface InspectorPaneProps {
     onDeleteEndedAgent: (agentId: string) => Promise<void>;
     onMoveTaskStatus: (task: TaskDetail, nextStatus: TaskStatus) => void;
     onDeleteTask: (taskId: number) => Promise<void>;
+    onShowEarlierWork: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
     onDeleteMessage: (messageId: number) => Promise<void>;
     onGotoMessages: () => void;
+    onClose: () => void;
 }
 
 export function InspectorPane({
@@ -37,9 +39,11 @@ export function InspectorPane({
     onDeleteEndedAgent,
     onMoveTaskStatus,
     onDeleteTask,
+    onShowEarlierWork,
     onSelectMessage,
     onDeleteMessage,
     onGotoMessages,
+    onClose,
 }: InspectorPaneProps) {
     const [nameDraft, setNameDraft] = useState("");
     const [roleDraft, setRoleDraft] = useState("");
@@ -55,6 +59,12 @@ export function InspectorPane({
 
     const nameDirty = nameDraft.trim().length > 0 && nameDraft.trim() !== currentAgentName.trim();
     const roleDirty = roleDraft.trim() !== currentAgentRole.trim();
+
+    const closeButton = (
+        <Button id="inspector-close" variant="ghost" size="sm" isIconOnly aria-label="상세 패널 닫기" onPress={onClose}>
+            <Icon icon={ICONS.x} width={16} height={16} />
+        </Button>
+    );
 
     const streamCard = (
         <Card className={styles.card}>
@@ -111,6 +121,7 @@ export function InspectorPane({
                 <div className={styles.head}>
                     <strong>{agent.name}</strong>
                     <AgentStatusTag agent={agent} />
+                    {closeButton}
                 </div>
 
                 <div className={styles.body}>
@@ -267,6 +278,7 @@ export function InspectorPane({
                 <div className={styles.head}>
                     <strong>#{taskDetail.id} {taskDetail.title}</strong>
                     <TaskStatusTag status={taskDetail.status} />
+                    {closeButton}
                 </div>
 
                 <div className={styles.body}>
@@ -291,7 +303,7 @@ export function InspectorPane({
                                     triggerLabel="삭제"
                                     triggerVariant="danger-soft"
                                     title={`작업 #${taskDetail.id} 삭제`}
-                                    description="작업과 진행 기록을 모두 삭제합니다."
+                                    description="작업과 기록을 모두 삭제합니다."
                                     confirmLabel="삭제"
                                     danger
                                     onConfirm={() => onDeleteTask(taskDetail.id)}
@@ -326,6 +338,38 @@ export function InspectorPane({
                         </Card.Content>
                     </Card>
 
+                    {taskDetail.work_done != null && (
+                        <Card className={styles.card}>
+                            <Card.Header className={styles.card_header}>
+                                <Card.Title className={styles.card_title}>
+                                    한 일 ({taskDetail.work_done.length + (taskDetail.earlier_work_done ?? 0)})
+                                </Card.Title>
+                            </Card.Header>
+                            <Card.Content className={styles.card_content}>
+                                {taskDetail.earlier_work_done != null && (
+                                    <Button variant="secondary" size="sm" onPress={() => onShowEarlierWork(taskDetail.id)}>
+                                        이전 기록 더보기 ({taskDetail.earlier_work_done}건 남음)
+                                    </Button>
+                                )}
+                                {taskDetail.work_done.length === 0 ? (
+                                    <small className={styles.muted}>아직 기록된 한 일이 없습니다.</small>
+                                ) : (
+                                    <ol className={styles.work_list}>
+                                        {taskDetail.work_done.map((entry, idx, entries) => (
+                                            <li key={entry.id} className={styles.work_item}>
+                                                <div className={styles.stream_head}>
+                                                    <span>{entries[idx - 1]?.by === entry.by ? "" : entry.by}</span>
+                                                    <time className="tabular" dateTime={entry.at}>{formatDateTime(entry.at)}</time>
+                                                </div>
+                                                <p className={styles.pre_wrap}>{entry.text}</p>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                            </Card.Content>
+                        </Card>
+                    )}
+
                     <Card className={styles.card}>
                         <Card.Header className={styles.card_header}>
                             <Card.Title className={styles.card_title}>진행 기록 ({(taskDetail.progress ?? []).length})</Card.Title>
@@ -359,6 +403,7 @@ export function InspectorPane({
                 <div className={styles.head}>
                     <strong>메시지 #{messageDetail.id}</strong>
                     <MessageKindTag kind={messageDetail.kind} posted={messageDetail.posted} />
+                    {closeButton}
                 </div>
 
                 <div className={styles.body}>
@@ -398,6 +443,7 @@ export function InspectorPane({
             <div className={styles.head}>
                 <strong>상세 인스펙터</strong>
                 <Chip variant="soft" size="sm">대기</Chip>
+                {closeButton}
             </div>
             <div className={styles.body}>
                 <Card className={styles.card}>

@@ -22,6 +22,7 @@ function createSpyBackend() {
             messages: [],
             message_count: messageLimit ?? 50,
             tasks: [],
+            done_task_counts: [],
             activity: { events_per_minute: [1, 2, 3], active_agent_count: 2 },
             unread_for_person: 1,
         })),
@@ -86,6 +87,7 @@ function createSpyBackend() {
             };
         }),
         searchMessages: vi.fn(() => ({ messages: [] })),
+        doneTasks: vi.fn(() => ({ tasks: [], has_more: false })),
         getTaskDetail: vi.fn((taskId: number) => {
             if(taskId === 404) {
                 throw new RoomError("Task #404 not found.");
@@ -98,6 +100,7 @@ function createSpyBackend() {
                 updated_at: "2026-12-19T00:00:00.000Z",
                 instructions: [],
                 progress: [],
+                work_done: [],
             };
         }),
         editAgentName: vi.fn(() => ({ changed: true })),
@@ -178,6 +181,7 @@ function createSpyBackend() {
         submitSecret: vi.fn((id: string) => ({ saved: true as const, id, file: ".env", key: "API_KEY", wokeAgentId: null })),
         dismissSecret: vi.fn((id: string) => ({ dismissed: true, id })),
         listWorkspaces: vi.fn(() => ({ workspaces: [], sharedDocs: [] })),
+        listSecretFiles: async (workspacePath) => ({ workspacePath, files: [], otherConfigCount: 0 }),
         upsertWorkspaceDocs: vi.fn(() => ({
             settings: {
                 webUi: { enabled: true, port: 0 },
@@ -327,8 +331,10 @@ describe("web UI HTTP API and static asset serving", () => {
         expect((await requestJson(server, cookie, "POST", "/api/messages/tidy-notices")).statusCode).toBe(403);
         expect(backend.askTidyNotices).not.toHaveBeenCalled();
 
-        expect((await requestJson(server, cookie, "GET", "/api/tasks/122?progressLimit=15&beforeEntryId=9")).statusCode).toBe(200);
-        expect(backend.getTaskDetail).toHaveBeenCalledWith(122, 15, 9);
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/122?progressLimit=15&beforeEntryId=9&workLimit=40&beforeWorkId=3")).statusCode).toBe(200);
+        expect(backend.getTaskDetail).toHaveBeenCalledWith(122, { progressLimit: 15, beforeEntryId: 9, workLimit: 40, beforeWorkId: 3 });
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/done?project=akms&query=usb&beforeTaskId=9")).json).toEqual({ tasks: [], has_more: false });
+        expect(backend.doneTasks).toHaveBeenCalledWith({ project: "akms", query: "usb", beforeTaskId: 9 });
         expect((await requestJson(server, cookie, "GET", "/api/tasks/404")).statusCode).toBe(400);
 
         expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "waiting", waitingOn: "사용자 확인" })).json).toMatchObject({ id: 122, status: "waiting" });

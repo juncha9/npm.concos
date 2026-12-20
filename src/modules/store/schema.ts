@@ -405,4 +405,24 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- The newest task id a prompt hook counted for the agent; later ones in its project are new to it.
     ALTER TABLE agent ADD COLUMN task_notified_id INTEGER NOT NULL DEFAULT 0;
     `,
+    `
+    -- What was done on a task, one change per row in a sentence or two: the trail of how the work
+    -- went. Beside task_entry, whose 'progress' holds milestones and status changes. Only added to.
+    CREATE TABLE task_work (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id     INTEGER NOT NULL,
+        body        TEXT    NOT NULL,
+        agent_name  TEXT    NOT NULL,
+        created_at  TEXT    NOT NULL,
+
+        CONSTRAINT fk_task_work_task_id
+            FOREIGN KEY (task_id) REFERENCES task (id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX idx_task_work_task_id ON task_work (task_id);
+
+    -- When the agent first edited a file on its task since it last recorded work there; null with
+    -- nothing to record. Its next prompt reminds it.
+    ALTER TABLE agent ADD COLUMN work_due_since TEXT;
+    `,
 ];

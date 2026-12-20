@@ -92,42 +92,7 @@ export function LeftRail({
             </UIMenuPanel.Header>
 
             <UIMenuPanel.Content selectedVariant="surface">
-                <UIMenuLabel variant="secondary" label="프로젝트" className={styles.first_label} />
-
-                <UIMenuButton
-                    label="전체 프로젝트"
-                    startItem={{ icon: ICONS.folder }}
-                    isSelected={selectedProject === "all"}
-                    endItem={{
-                        node: (
-                            <span className={styles.row_end}>
-                                {anyBlocked && <span className={styles.dot_err} aria-label="막힘 있음" />}
-                                <span className={`${styles.row_cnt} tabular`}>{totalLiveAgents}</span>
-                            </span>
-                        ),
-                    }}
-                    onClick={() => onSelectProject("all")}
-                />
-
-                {projects.map((proj) => (
-                    <UIMenuButton
-                        key={proj.name}
-                        label={proj.name}
-                        startItem={{ icon: ICONS.folder }}
-                        isSelected={selectedProject === proj.name}
-                        endItem={{
-                            node: (
-                                <span className={styles.row_end}>
-                                    {proj.blockedCount > 0 && <span className={styles.dot_err} aria-label="막힘 있음" />}
-                                    <span className={`${styles.row_cnt} tabular`}>{proj.liveCount}</span>
-                                </span>
-                            ),
-                        }}
-                        onClick={() => onSelectProject(proj.name)}
-                    />
-                ))}
-
-                <UIMenuLabel variant="secondary" label="메뉴" />
+                <UIMenuLabel variant="secondary" label="메뉴" className={styles.first_label} />
 
                 <UIMenuButton
                     label="에이전트 현황"
@@ -175,12 +140,55 @@ export function LeftRail({
                 />
 
                 <UIMenuButton
-                    label="워크스페이스 · 설정"
+                    label="문서 · env 경로"
+                    startItem={{ icon: ICONS.key }}
+                    isSelected={activeTab === "paths"}
+                    data-tab="paths"
+                    onClick={() => onSelectTab("paths")}
+                />
+
+                <UIMenuButton
+                    label="설정"
                     startItem={{ icon: ICONS.settings }}
                     isSelected={activeTab === "settings"}
                     data-tab="settings"
                     onClick={() => onSelectTab("settings")}
                 />
+
+                <UIMenuLabel variant="secondary" label="프로젝트" />
+
+                <UIMenuButton
+                    label="전체 프로젝트"
+                    startItem={{ icon: ICONS.folder }}
+                    isSelected={selectedProject === "all"}
+                    endItem={{
+                        node: (
+                            <span className={styles.row_end}>
+                                {anyBlocked && <span className={styles.dot_err} aria-label="막힘 있음" />}
+                                <span className={`${styles.row_cnt} tabular`}>{totalLiveAgents}</span>
+                            </span>
+                        ),
+                    }}
+                    onClick={() => onSelectProject("all")}
+                />
+
+                {projects.map((proj) => (
+                    <UIMenuButton
+                        key={proj.name}
+                        label={proj.name}
+                        startItem={{ icon: ICONS.folder }}
+                        isSelected={selectedProject === proj.name}
+                        endItem={{
+                            node: (
+                                <span className={styles.row_end}>
+                                    {proj.blockedCount > 0 && <span className={styles.dot_err} aria-label="막힘 있음" />}
+                                    <span className={`${styles.row_cnt} tabular`}>{proj.liveCount}</span>
+                                </span>
+                            ),
+                        }}
+                        onClick={() => onSelectProject(proj.name)}
+                    />
+                ))}
             </UIMenuPanel.Content>
 
             <UIMenuPanel.Footer

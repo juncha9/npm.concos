@@ -243,6 +243,18 @@ describe("workspace modules end-to-end integration (docs + secrets + Web UI + Wa
             expect(demoWs.secrets.hasEnvFile).toBe(true);
             expect(demoWs.docs.some((d: { source: string }) => d.source == "auto-sibling")).toBe(true);
 
+            // Secret file paths of a listed workspace: paths and kinds only, and no scan of any other folder
+            const secretFilesUrl = (folder: string): string => `${baseUrl}/api/workspaces/secret-files?workspacePath=${encodeURIComponent(folder)}`;
+            const filesRes = await httpRequest({ url: secretFilesUrl(projectDir), headers: { Cookie: cookie } });
+            expect(filesRes.status).toBe(200);
+            expect(JSON.parse(filesRes.body)).toMatchObject({
+                files: [{ path: ".creds/db.md", kind: "credentials" }, { path: ".env", kind: "env" }],
+                otherConfigCount: 0,
+            });
+            expect(filesRes.body).not.toContain(secretValue);
+            const refusedRes = await httpRequest({ url: secretFilesUrl(path.dirname(projectDir)), headers: { Cookie: cookie } });
+            expect(refusedRes.status).toBe(400);
+
             const checkRes = await httpRequest({
                 url: `${baseUrl}/api/workspaces/docs/check`,
                 method: "POST",

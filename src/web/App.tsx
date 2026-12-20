@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { UIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Toast, toast } from "@heroui/react";
 import { ACTION_LABELS, TASK_STATUS_LABELS } from "@/_defs/labels";
@@ -7,6 +8,7 @@ import type {
     ClientStatusItem,
     ConfirmModalState,
     DocsFolderCheckResult,
+    DoneTaskPage,
     InspectorMode,
     MessageSummary,
     OverviewData,
@@ -31,10 +33,24 @@ import { InspectorPane } from "@/components/InspectorPane/InspectorPane";
 import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
 import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
 import { AppModals } from "@/components/Modals/AppModals";
+import { ResizableInspector } from "@/components/ResizableInspector/ResizableInspector";
+import { PathsPanel } from "@/components/PathsPanel/PathsPanel";
 import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
 import { TasksKanban } from "@/components/TasksKanban/TasksKanban";
 import { TopBar } from "@/components/TopBar/TopBar";
 import styles from "./App.module.scss";
+
+/** Tabs that show settings and workspace data, reloaded while one of them is open. */
+const SETTINGS_DATA_TABS: TabKey[] = ["paths", "settings"];
+
+/** Work entries the task detail shows at first, and how many more each press adds. */
+const TASK_WORK_PAGE_SIZE = 20;
+
+interface OlderDoneTasks {
+    key: string;
+    tasks: TaskSummary[];
+    hasMore: boolean;
+}
 
 export function App() {
     const [railCollapsed, setRailCollapsed] = useState<boolean>(() => {
@@ -45,6 +61,7 @@ export function App() {
     const [selectedProject, setSelectedProject] = useState<string>("all");
     const [searchQuery, setSearchQuery] = useState<string>("");
     const [searchResults, setSearchResults] = useState<MessageSummary[] | null>(null);
+    const taskFilterKey = `${selectedProject}\0${searchQuery.trim()}`;
 
     const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
     const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -52,17 +69,23 @@ export function App() {
     const [clients, setClients] = useState<ClientStatusItem[] | null>(null);
     const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
     const [workspacesInfo, setWorkspacesInfo] = useState<WorkspacesResponse | null>(null);
+    const [pathsRefreshCount, setPathsRefreshCount] = useState(0);
     const [docsCheckResult, setDocsCheckResult] = useState<DocsFolderCheckResult | null>(null);
 
     const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
     const [showNewTaskForm, setShowNewTaskForm] = useState(false);
 
+    const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
+        return window.localStorage.getItem("concos-inspector-open") !== "false";
+    });
     const [inspectorMode, setInspectorMode] = useState<InspectorMode>("agent");
     const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
     const [agentDetail, setAgentDetail] = useState<AgentDetail | null>(null);
     const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
     const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
+    // done tasks past the ones the overview carries, for the project and search in `key`
+    const [olderDone, setOlderDone] = useState<OlderDoneTasks | null>(null);
     const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
     const [messageDetail, setMessageDetail] = useState<MessageSummary | null>(null);
 
@@ -78,6 +101,7 @@ export function App() {
     const wsRef = useRef<WebSocket | null>(null);
     const refreshTimerRef = useRef<number | null>(null);
     const webUiClosedRef = useRef(false);
+    const taskWorkLimitRef = useRef(TASK_WORK_PAGE_SIZE);
     const activeTabRef = useRef<TabKey>("agents");
     const inspectorRef = useRef<{ mode: InspectorMode; agentId: string | null; taskId: number | null; messageId: number | null }>({
         mode: "agent",
@@ -189,7 +213,7 @@ export function App() {
                 setAgentDetail(detail);
             }
             else if(cur.mode === "task" && cur.taskId != null) {
-                const detail = await apiRequest<TaskDetail>(`/api/tasks/${cur.taskId}?progressLimit=10`).catch(() => null);
+                const detail = await apiRequest<TaskDetail>(`/api/tasks/${cur.taskId}?progressLimit=10&workLimit=${taskWorkLimitRef.current}`).catch(() => null);
                 setTaskDetail(detail);
             }
             else if(cur.mode === "message" && cur.messageId != null) {
@@ -197,7 +221,7 @@ export function App() {
                 setMessageDetail(detail);
             }
 
-            if(activeTabRef.current === "settings") {
+            if(SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
                 await refreshSettingsData();
             }
         }
@@ -244,7 +268,7 @@ export function App() {
                         void refreshPendingSecrets();
                         return;
                     }
-                    if((payload?.kind === "workspaces" || payload?.kind === "settings") && activeTabRef.current === "settings") {
+                    if((payload?.kind === "workspaces" || payload?.kind === "settings") && SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
                         void refreshSettingsData();
                     }
                 }
@@ -325,7 +349,13 @@ export function App() {
         const scopedAgentsAll = allAgents.filter((a) => matchesScope(a.workspace_path));
         const scopedLive = scopedAgentsAll.filter((a) => !a.ended);
         const scopedEnded = scopedAgentsAll.filter((a) => a.ended);
+        const loadedTaskIds = new Set(allTasks.map((t) => t.id));
+        const olderTasks = olderDone?.key === taskFilterKey ? olderDone.tasks.filter((t) => loadedTaskIds.has(t.id) === false) : [];
         const scopedTasks = allTasks.filter((t) => matchesScope(t.workspace_path));
+        const scopedDoneCount = scopedTasks.filter((t) => t.status === "done").length;
+        const doneTotal = overview?.done_task_counts
+            ?.filter((entry) => matchesScope(entry.workspace_path ?? undefined))
+            .reduce((sum, entry) => sum + entry.count, 0) ?? scopedDoneCount;
 
         const workingCount = scopedLive.filter((a) => a.status === "working" && !a.blocker).length;
         const waitingCount = scopedLive.filter((a) => a.status === "waiting" && !a.blocker).length;
@@ -362,6 +392,13 @@ export function App() {
                 .filter(Boolean).join(" ").toLowerCase();
             return hay.includes(q);
         });
+        if(q) {
+            // the server also matched their records, which the overview does not carry
+            const titleMatched = new Set(visibleTasks.map((t) => t.id));
+            const recordMatched = new Set(olderDone?.key === taskFilterKey ? olderDone.tasks.map((t) => t.id) : []);
+            visibleTasks.push(...scopedTasks.filter((t) => recordMatched.has(t.id) && titleMatched.has(t.id) === false));
+        }
+        visibleTasks.push(...olderTasks);
 
         const rawMessages = searchResults ?? (overview?.messages ?? []);
         const scopedAgentIds = new Set(scopedAgentsAll.map((a) => a.agent_id));
@@ -421,6 +458,7 @@ export function App() {
             scopedEnded,
             flaggedAgents,
             scopedTasks,
+            doneTotal,
             visibleAgents,
             visibleTasks,
             visibleMessages,
@@ -435,7 +473,7 @@ export function App() {
             taskMetrics: {
                 open: scopedTasks.filter((t) => t.status === "open").length,
                 waiting: scopedTasks.filter((t) => t.status === "waiting").length,
-                done: scopedTasks.filter((t) => t.status === "done").length,
+                done: doneTotal,
             },
             messageMetrics: {
                 visible: visibleMessages.length,
@@ -446,17 +484,33 @@ export function App() {
             warnings,
             overlapDanger,
         };
-    }, [overview, selectedProject, searchQuery, searchResults, agentStatusFilter, messageKindFilter]);
+    }, [overview, selectedProject, searchQuery, searchResults, agentStatusFilter, messageKindFilter, olderDone, taskFilterKey]);
+
+    const scopedWorkspaces = (workspacesInfo?.workspaces ?? []).filter(
+        (ws) => selectedProject === "all" || ws.projectName === selectedProject,
+    );
 
     // Handlers
     const handleSelectTab = (tab: TabKey) => {
         setActiveTab(tab);
-        if(tab === "settings") {
+        if(SETTINGS_DATA_TABS.includes(tab)) {
             void refreshSettingsData();
         }
     };
 
+    const changeInspectorOpen = (next: boolean) => {
+        setInspectorOpen(next);
+        window.localStorage.setItem("concos-inspector-open", String(next));
+    };
+
+    // The pressed button disappears with the change, so focus moves to the one that undoes it.
+    const toggleInspector = (next: boolean) => {
+        flushSync(() => changeInspectorOpen(next));
+        document.getElementById(next ? "inspector-close" : "inspector-open")?.focus();
+    };
+
     const handleSelectAgent = async (agentId: string) => {
+        changeInspectorOpen(true);
         setInspectorMode("agent");
         setSelectedAgentId(agentId);
         const detail = await apiRequest<AgentDetail>(`/api/agents/${encodeURIComponent(agentId)}`).catch(() => null);
@@ -464,13 +518,49 @@ export function App() {
     };
 
     const handleSelectTask = async (taskId: number) => {
+        changeInspectorOpen(true);
         setInspectorMode("task");
         setSelectedTaskId(taskId);
-        const detail = await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10`).catch(() => null);
+        taskWorkLimitRef.current = TASK_WORK_PAGE_SIZE;
+        const detail = await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10&workLimit=${TASK_WORK_PAGE_SIZE}`).catch(() => null);
         setTaskDetail(detail);
     };
 
+    const handleShowEarlierWork = async (taskId: number) => {
+        // the next refresh asks for as many, so an opened record does not fold back
+        taskWorkLimitRef.current += TASK_WORK_PAGE_SIZE;
+        try {
+            setTaskDetail(await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10&workLimit=${taskWorkLimitRef.current}`));
+        }
+        catch(err) {
+            setErrorMessage(`이전 기록을 불러오지 못했습니다: ${(err as Error).message}`);
+        }
+    };
+
+    const handleLoadOlderDone = async () => {
+        const query = searchQuery.trim();
+        const loaded = olderDone?.key === taskFilterKey ? olderDone.tasks : [];
+        let before = loaded[loaded.length - 1]?.id;
+        if(before == null && query === "") {
+            const done = derived.scopedTasks.filter((t) => t.status === "done");
+            done.sort((a, b) => Date.parse(b.updated_at ?? "0") - Date.parse(a.updated_at ?? "0") || b.id - a.id);
+            before = done[done.length - 1]?.id;
+        }
+        const params = new URLSearchParams();
+        if(selectedProject !== "all") params.set("project", selectedProject === projectName(null) ? "" : selectedProject);
+        if(query) params.set("query", query);
+        if(before != null) params.set("beforeTaskId", String(before));
+        try {
+            const page = await apiRequest<DoneTaskPage>(`/api/tasks/done?${params.toString()}`);
+            setOlderDone({ key: taskFilterKey, tasks: [...loaded, ...page.tasks], hasMore: page.has_more });
+        }
+        catch(err) {
+            setErrorMessage(`이전 완료 작업을 불러오지 못했습니다: ${(err as Error).message}`);
+        }
+    };
+
     const handleSelectMessage = async (messageId: number) => {
+        changeInspectorOpen(true);
         setInspectorMode("message");
         setSelectedMessageId(messageId);
         const detail = await apiRequest<MessageSummary>(`/api/messages/${messageId}`).catch(() => null);
@@ -536,6 +626,8 @@ export function App() {
                             activeTab={activeTab}
                             searchQuery={searchQuery}
                             onSearchChange={setSearchQuery}
+                            inspectorOpen={inspectorOpen}
+                            onOpenInspector={() => toggleInspector(true)}
                             showNewTaskForm={showNewTaskForm}
                             onWakeAll={async () => {
                                 try {
@@ -549,6 +641,11 @@ export function App() {
                             onToggleNewTask={() => setShowNewTaskForm((v) => !v)}
                             onRefreshSettings={async () => {
                                 await refreshSettingsData();
+                                if(activeTab === "paths") {
+                                    setPathsRefreshCount((count) => count + 1);
+                                    showToast("경로를 다시 불러왔습니다.");
+                                    return;
+                                }
                                 showToast("설정과 런타임 상태를 새로고침했습니다.");
                             }}
                             agentMetrics={derived.agentMetrics}
@@ -559,8 +656,11 @@ export function App() {
                             settingsMetrics={{
                                 version: runtimeInfo?.server?.version ?? serverInfo?.version ?? "-",
                                 pid: runtimeInfo?.server?.pid ?? serverInfo?.pid,
-                                workspaceCount: workspacesInfo?.workspaces.length ?? 0,
                                 shimActive: Boolean(runtimeInfo?.nativeShim?.active),
+                            }}
+                            pathMetrics={{
+                                projects: scopedWorkspaces.length,
+                                docsFolders: new Set(scopedWorkspaces.flatMap((ws) => (ws.docs ?? []).map((lib) => lib.root))).size,
                             }}
                             moduleFlags={moduleFlags}
                             agentStatusFilter={agentStatusFilter}
@@ -627,7 +727,13 @@ export function App() {
                                     loading={overview == null}
                                     showNewTaskForm={showNewTaskForm}
                                     selectedTaskId={inspectorMode === "task" ? selectedTaskId : null}
-                                    filterResetKey={`${selectedProject}\0${searchQuery.trim()}`}
+                                    filterResetKey={taskFilterKey}
+                                    doneTotal={searchQuery.trim() === "" ? derived.doneTotal : null}
+                                    canSearchOlderDone={
+                                        searchQuery.trim() !== "" && derived.doneTotal > 0 && overview?.done_task_counts != null
+                                        && (olderDone?.key !== taskFilterKey || olderDone.hasMore)
+                                    }
+                                    onLoadOlderDone={() => { void handleLoadOlderDone(); }}
                                     onCloseNewTask={() => setShowNewTaskForm(false)}
                                     onCreateTask={async (payload) => {
                                         try {
@@ -674,41 +780,13 @@ export function App() {
                                 />
                             )}
 
-                            {activeTab === "settings" && (
-                                <SettingsPanel
-                                    webUiClosed={webUiClosed}
-                                    clients={clients}
-                                    runtimeInfo={runtimeInfo}
+                            {activeTab === "paths" && (
+                                <PathsPanel
                                     workspacesInfo={workspacesInfo}
                                     selectedProject={selectedProject}
                                     searchQuery={searchQuery}
+                                    refreshCount={pathsRefreshCount}
                                     docsCheckResult={docsCheckResult}
-                                    onClientPreview={async (host, label, action) => {
-                                        try {
-                                            const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
-                                                method: "POST",
-                                                body: { action },
-                                            });
-                                            if(preview.empty) {
-                                                showToast(`${label}에 변경할 설정이 없습니다.`);
-                                                return;
-                                            }
-                                            setPreviewModal({ host, label, action, data: preview });
-                                        }
-                                        catch(err) {
-                                            setErrorMessage(`미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
-                                        }
-                                    }}
-                                    onToggleModule={async (moduleName, nextEnabled) => {
-                                        try {
-                                            await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
-                                            showToast(`${moduleName === "docs" ? "Docs" : "Secrets"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
-                                            await refreshSettingsData();
-                                        }
-                                        catch(err) {
-                                            setErrorMessage(`모듈 설정을 변경하지 못했습니다: ${(err as Error).message}`);
-                                        }
-                                    }}
                                     onCheckDocsFolder={async (root, exclude) => {
                                         if(!root) {
                                             setErrorMessage("검사할 문서 폴더 경로를 입력하세요.");
@@ -755,6 +833,41 @@ export function App() {
                                         }
                                         catch(err) {
                                             setErrorMessage(`문서 폴더를 제거하지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                />
+                            )}
+
+                            {activeTab === "settings" && (
+                                <SettingsPanel
+                                    webUiClosed={webUiClosed}
+                                    clients={clients}
+                                    runtimeInfo={runtimeInfo}
+                                    searchQuery={searchQuery}
+                                    onClientPreview={async (host, label, action) => {
+                                        try {
+                                            const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
+                                                method: "POST",
+                                                body: { action },
+                                            });
+                                            if(preview.empty) {
+                                                showToast(`${label}에 변경할 설정이 없습니다.`);
+                                                return;
+                                            }
+                                            setPreviewModal({ host, label, action, data: preview });
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
+                                        }
+                                    }}
+                                    onToggleModule={async (moduleName, nextEnabled) => {
+                                        try {
+                                            await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
+                                            showToast(`${moduleName === "docs" ? "Docs" : "Secrets"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
+                                            await refreshSettingsData();
+                                        }
+                                        catch(err) {
+                                            setErrorMessage(`모듈 설정을 변경하지 못했습니다: ${(err as Error).message}`);
                                         }
                                     }}
                                     onSaveWebPort={async (rawPort) => {
@@ -827,90 +940,97 @@ export function App() {
                         </div>
                     </main>
 
-                    <InspectorPane
-                        mode={inspectorMode}
-                        agentDetail={agentDetail}
-                        taskDetail={taskDetail}
-                        messageDetail={messageDetail}
-                        recentMessages={overview?.messages ?? []}
-                        onSaveAgentName={async (agentId, displayName) => {
-                            try {
-                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/name`, { method: "PATCH", body: { displayName } });
-                                showToast("이름을 변경했습니다.");
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`이름을 변경하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onSaveAgentRole={async (agentId, role) => {
-                            try {
-                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/role`, { method: "PATCH", body: { role } });
-                                showToast("역할을 변경했습니다.");
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onRetireAgent={async (agentId) => {
-                            try {
-                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/takedown`, { method: "POST" });
-                                showToast("에이전트 카드를 내렸습니다.");
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onDeleteEndedAgent={async (agentId) => {
-                            try {
-                                await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/ended`, { method: "DELETE" });
-                                if(selectedAgentId === agentId) {
-                                    setSelectedAgentId(null);
-                                    setAgentDetail(null);
-                                }
-                                showToast("종료 카드를 삭제했습니다.");
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`삭제하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
-                        onDeleteTask={async (taskId) => {
-                            try {
-                                await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
-                                if(selectedTaskId === taskId) {
-                                    setSelectedTaskId(null);
-                                    setTaskDetail(null);
-                                    setInspectorMode("agent");
-                                }
-                                showToast(`작업 #${taskId}를 삭제했습니다.`);
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onSelectMessage={(id) => { void handleSelectMessage(id); }}
-                        onDeleteMessage={async (id) => {
-                            try {
-                                await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
-                                if(selectedMessageId === id) {
-                                    setSelectedMessageId(null);
-                                    setMessageDetail(null);
-                                    setInspectorMode("agent");
-                                }
-                                showToast(`메시지 #${id}를 삭제했습니다.`);
-                                await refreshData();
-                            }
-                            catch(err) {
-                                setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
-                            }
-                        }}
-                        onGotoMessages={() => setActiveTab("messages")}
-                    />
+                    {inspectorOpen && (
+                        <ResizableInspector>
+                            <InspectorPane
+                                onClose={() => toggleInspector(false)}
+                                mode={inspectorMode}
+                                agentDetail={agentDetail}
+                                taskDetail={taskDetail}
+                                messageDetail={messageDetail}
+                                recentMessages={overview?.messages ?? []}
+                                onSaveAgentName={async (agentId, displayName) => {
+                                    try {
+                                        await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/name`, { method: "PATCH", body: { displayName } });
+                                        showToast("이름을 변경했습니다.");
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`이름을 변경하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onSaveAgentRole={async (agentId, role) => {
+                                    try {
+                                        await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/role`, { method: "PATCH", body: { role } });
+                                        showToast("역할을 변경했습니다.");
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onRetireAgent={async (agentId) => {
+                                    try {
+                                        await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/takedown`, { method: "POST" });
+                                        showToast("에이전트 카드를 내렸습니다.");
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onDeleteEndedAgent={async (agentId) => {
+                                    try {
+                                        await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/ended`, { method: "DELETE" });
+                                        if(selectedAgentId === agentId) {
+                                            setSelectedAgentId(null);
+                                            setAgentDetail(null);
+                                        }
+                                        showToast("종료 카드를 삭제했습니다.");
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`삭제하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
+                                onShowEarlierWork={(taskId) => { void handleShowEarlierWork(taskId); }}
+                                onDeleteTask={async (taskId) => {
+                                    try {
+                                        await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
+                                        setOlderDone((prev) => prev && { ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) });
+                                        if(selectedTaskId === taskId) {
+                                            setSelectedTaskId(null);
+                                            setTaskDetail(null);
+                                            setInspectorMode("agent");
+                                        }
+                                        showToast(`작업 #${taskId}를 삭제했습니다.`);
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onSelectMessage={(id) => { void handleSelectMessage(id); }}
+                                onDeleteMessage={async (id) => {
+                                    try {
+                                        await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
+                                        if(selectedMessageId === id) {
+                                            setSelectedMessageId(null);
+                                            setMessageDetail(null);
+                                            setInspectorMode("agent");
+                                        }
+                                        showToast(`메시지 #${id}를 삭제했습니다.`);
+                                        await refreshData();
+                                    }
+                                    catch(err) {
+                                        setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
+                                    }
+                                }}
+                                onGotoMessages={() => setActiveTab("messages")}
+                            />
+                        </ResizableInspector>
+                    )}
                 </div>
 
                 <AppModals

@@ -271,6 +271,7 @@ All state-changing routes enforce `Host`, `Origin`, `HttpOnly; SameSite=Strict` 
 | `POST /api/secrets/dismiss` | Body `{ id: string }` → `{ dismissed: true, id: string }` |
 | `PATCH /api/settings/modules` | Body `{ docs?: boolean, secrets?: boolean }` → `{ settings: ConcosSettings }` |
 | `GET /api/workspaces` | `{ workspaces: WorkspaceInspection[], sharedDocs: ResolvedDocsLibrary[] }` (includes active workspaces from `RoomStore` + configured profiles from `settings.json`) |
+| `GET /api/workspaces/secret-files?workspacePath=` | `{ workspacePath: string, files: { path: string, kind: "env" \| "credentials" \| "key" \| "config" }[], otherConfigCount: number }` (root-relative paths only, never keys or values; refused for a folder that is not in the workspace list; JSON/YAML files are only counted) |
 | `PUT /api/workspaces/docs` | Body `{ scope: "workspace" \| "shared", workspacePath?: string, name: string, root: string, exclude?: string[], maxBytes?: number }` → `{ settings: ConcosSettings, inspection?: WorkspaceInspection }` |
 | `DELETE /api/workspaces/docs` | Body `{ scope: "workspace" \| "shared", workspacePath?: string, name: string }` → `{ settings: ConcosSettings }` |
 | `POST /api/workspaces/docs/check` | Body `{ root: string, exclude?: string[] }` → `FolderCheck` |
@@ -285,7 +286,7 @@ All state-changing routes enforce `Host`, `Origin`, `HttpOnly; SameSite=Strict` 
     - Dismiss button calls `POST /api/secrets/dismiss`.
 - **Settings tab extensions**:
   - **Modules section**: Toggle switches for `Docs (librian)` and `Secrets (env-tweezers)`.
-  - **Workspaces & Docs section**: Lists detected workspaces with their auto-detected `*.docs`, custom docs folders, `.creds`/`.env` detection status, `.gitignore` warnings, plus Add/Remove docs folder form with folder Check preview.
+- **Docs & env paths tab**: One card per workspace with its docs folders (path and the rule that attached it), the paths of its env and secret files grouped by folder, `.gitignore` warnings, plus Add/Remove docs folder form with folder Check preview.
 
 ### 6.4 CLI UI (`src/modules/cli/`)
 - Main menu / settings adds:

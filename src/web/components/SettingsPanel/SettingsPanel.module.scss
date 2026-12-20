@@ -98,45 +98,8 @@
     font-size: $text-sm;
 }
 
-.inline_alert {
-    padding: $space-2 $space-3;
-    word-break: keep-all;
-}
-
-.docs_item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $space-2;
-    padding: $space-2 $space-3;
-    border-radius: $radius-md;
-    background: $color-surface-secondary;
-}
-
-.sub_form {
-    display: flex;
-    flex-direction: column;
-    gap: $space-2;
-}
-
-.scope_select {
-    width: rem(160);
-}
-
 .short_input {
     width: rem(176);
-}
-
-.flex_input {
-    flex: 1;
-    min-width: rem(180);
-}
-
-.form_end {
-    display: flex;
-    justify-content: flex-end;
-    gap: $space-2;
 }
 
 .port_form {

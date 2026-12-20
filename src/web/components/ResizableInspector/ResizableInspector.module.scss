@@ -1,0 +1,59 @@
+@use "@/_styles/imports" as *;
+
+$handle-width: rem(8);
+
+.resizable_inspector {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--inspector-width);
+    padding-left: $handle-width;
+
+    // stacked under the list, where there is no width to share
+    @include tablet {
+        width: 100%;
+        padding-left: 0;
+    }
+}
+
+.handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: $handle-width;
+    border-left: 1px solid $color-border;
+    background: $color-surface-secondary;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+    transition: background-color 120ms ease;
+
+    // the grip, kept at mid-screen while a long list scrolls
+    &::after {
+        content: "";
+        position: sticky;
+        top: calc(50vh - #{rem(16)});
+        display: block;
+        width: rem(3); // centres in the 7px left beside the border
+        height: rem(32);
+        margin: 0 auto;
+        border-radius: $radius-pill;
+        background: $color-muted;
+        transition: background-color 120ms ease;
+    }
+
+    &:hover,
+    &:focus-visible,
+    &[data-dragging="true"] {
+        background: $color-primary-soft;
+
+        &::after {
+            background: $color-primary;
+        }
+    }
+
+    @include tablet {
+        display: none;
+    }
+}

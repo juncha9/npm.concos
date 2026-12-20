@@ -1,8 +1,6 @@
 @use "@/_styles/imports" as *;
 
 .inspector_pane {
-    width: $inspector-width;
-    flex-shrink: 0;
     background: $color-background;
     border-left: 1px solid $color-border;
     display: flex;
@@ -13,7 +11,6 @@
     overflow: hidden;
 
     @include tablet {
-        width: 100%;
         position: static;
         height: auto;
         border-left: 0;
@@ -33,6 +30,7 @@
     flex-shrink: 0;
 
     strong {
+        flex: 1;
         font-size: $text-md;
         font-weight: 600;
         @include truncate(1);
@@ -196,6 +194,43 @@
     font-size: $text-xs;
     color: $color-font-sub;
     margin-bottom: $space-1;
+}
+
+.work_list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+// one change per item, strung on a line down the left
+.work_item {
+    position: relative;
+    padding: 0 0 $space-4 $space-4;
+
+    &::before {
+        content: "";
+        position: absolute;
+        top: rem(4);
+        left: 0;
+        width: rem(8);
+        height: rem(8);
+        border-radius: 50%;
+        background: $color-font-sub;
+    }
+
+    &:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: rem(16);
+        bottom: 0;
+        left: rem(4);
+        width: 1px;
+        background: $color-border;
+    }
+
+    &:last-child {
+        padding-bottom: 0;
+    }
 }
 
 .pre_wrap {

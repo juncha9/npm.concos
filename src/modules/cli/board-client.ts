@@ -147,8 +147,8 @@ export class IpcBoardClient {
         });
     }
 
-    getTaskDetail(taskId: number, progressLimit?: number): Promise<TaskDetail> {
-        return this.call("getTaskDetail", { taskId, progressLimit });
+    getTaskDetail(taskId: number, progressLimit?: number, workLimit?: number): Promise<TaskDetail> {
+        return this.call("getTaskDetail", { taskId, progressLimit, workLimit });
     }
 
     editAgentName(agentId: string, displayName: string): Promise<{ changed: boolean }> {

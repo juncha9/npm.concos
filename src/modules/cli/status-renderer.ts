@@ -587,7 +587,7 @@ function pendingWakeText(message: PendingMessage, english: boolean): string {
 }
 
 /** One message in full, for the board's message view; the room report shows only first lines. */
-/** A task whole for the board: its state, everything asked of it, and its newest progress. */
+/** A task whole for the board: its state, everything asked of it, and its newest work and progress. */
 export function renderTaskDetail(task: TaskDetail, options: StatusRenderOptions = {}): string {
     const english = options.language == "en";
     const nowMs = options.nowMs ?? Date.now();
@@ -627,6 +627,11 @@ export function renderTaskDetail(task: TaskDetail, options: StatusRenderOptions 
         }
     };
     section(english ? "Asked" : "지시", task.instructions);
+    let workTitle = english ? "Work done" : "한 일";
+    if(task.earlier_work_done != null) {
+        workTitle += english ? ` (newest ${task.work_done.length}, ${task.earlier_work_done} earlier)` : ` (최근 ${task.work_done.length}개, 이전 ${task.earlier_work_done}개)`;
+    }
+    section(workTitle, task.work_done);
     let progressTitle = english ? "Progress" : "진행";
     if(task.earlier_progress != null) {
         progressTitle += english ? ` (newest ${task.progress.length}, ${task.earlier_progress} earlier)` : ` (최근 ${task.progress.length}개, 이전 ${task.earlier_progress}개)`;

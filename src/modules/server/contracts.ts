@@ -4,6 +4,7 @@ import type { FolderCheck } from "../docs/folder-check";
 import type { HookEventKind } from "../hooks/types";
 import type {
     BoardTask,
+    DoneTaskPage,
     MessageSearchResult,
     PendingMessage,
     RoomOverviewAgent,
@@ -169,6 +170,16 @@ export interface WorkspaceListResponse {
     sharedDocs: ResolvedDocsLibrary[];
 }
 
+export type SecretFileKind = "env" | "credentials" | "key" | "config";
+
+/** Where a workspace keeps the files the secrets module handles. Paths only, never keys or values. */
+export interface SecretFileListResponse {
+    workspacePath: string;
+    files: { path: string; kind: SecretFileKind }[];
+    /** JSON and YAML files the secrets module also opens; most are ordinary config, so only their number is given. */
+    otherConfigCount: number;
+}
+
 export interface UpsertDocsFolderInput {
     scope: "workspace" | "shared";
     workspacePath?: string;
@@ -184,13 +195,23 @@ export interface RemoveDocsFolderInput {
     name: string;
 }
 
+/** Which of a task's newest progress and work to return; each pages on its own ids. */
+export interface TaskDetailOptions {
+    progressLimit?: number | null;
+    beforeEntryId?: number | null;
+    workLimit?: number | null;
+    beforeWorkId?: number | null;
+}
+
 export interface WebBoardBackend {
     getServerInfo(): ServerInfo;
     getOverview(messageLimit?: number): {
         agents: RoomOverviewAgent[];
         messages: RoomOverviewMessage[];
         message_count: number;
+        /** Every task not done, and the newest done ones; `doneTasks` pages to the rest. */
         tasks: BoardTask[];
+        done_task_counts: { workspace_path: string | null; count: number }[];
         activity: { events_per_minute: number[]; active_agent_count: number };
         unread_for_person: number;
     };
@@ -201,7 +222,9 @@ export interface WebBoardBackend {
     } | null;
     getMessageDetail(messageId: number): RoomOverviewMessage | null;
     searchMessages(input: { query?: string; topic?: string; sender?: string; limit?: number }): MessageSearchResult;
-    getTaskDetail(taskId: number, progressLimit?: number, beforeEntryId?: number | null): TaskDetail;
+    /** `project`: the folder name the console groups by, which more than one folder can have; empty for tasks of no project. */
+    doneTasks(input: { project?: string | null; query?: string | null; beforeTaskId?: number | null }): DoneTaskPage;
+    getTaskDetail(taskId: number, options?: TaskDetailOptions): TaskDetail;
     editAgentName(agentId: string, displayName: string): { changed: boolean };
     editAgentRole(agentId: string, role: string): { updated: true };
     sendMessage(input: { to: string[] | "all"; text: string; kind?: MessageKind; topics?: string[]; replyTo?: number | null }): { id: number };
@@ -226,6 +249,7 @@ export interface WebBoardBackend {
     submitSecret(id: string, value: string): Promise<SecretSubmitResponse> | SecretSubmitResponse;
     dismissSecret(id: string): Promise<{ dismissed: boolean; id: string }> | { dismissed: boolean; id: string };
     listWorkspaces(): WorkspaceListResponse;
+    listSecretFiles(workspacePath: string): Promise<SecretFileListResponse>;
     upsertWorkspaceDocs(input: UpsertDocsFolderInput): Promise<{ settings: ConcosSettings; inspection?: WorkspaceInspection }> | { settings: ConcosSettings; inspection?: WorkspaceInspection };
     removeWorkspaceDocs(input: RemoveDocsFolderInput): Promise<{ settings: ConcosSettings }> | { settings: ConcosSettings };
     checkDocsFolder(root: string, exclude?: string[]): FolderCheck;

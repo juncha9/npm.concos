@@ -26,6 +26,10 @@ import {
     RECIPIENT_ALL,
     TASK_READ_PROGRESS_DEFAULT,
     TASK_READ_PROGRESS_MAX,
+    TASK_READ_WORK_DEFAULT,
+    TASK_READ_WORK_MAX,
+    MAX_WORK_DONE_ITEMS,
+    MAX_WORK_DONE_LENGTH,
     TASK_STATUSES,
 } from "../../_defs";
 import type { AgentStatus, MessageKind, TaskStatus } from "../../_defs";
@@ -90,7 +94,7 @@ function fullyDeliveredMessageIds(toolName: string, result: unknown): number[] {
 export const SERVER_INSTRUCTIONS = [
     "concos is one local room shared across projects. Your card stays in the workspace where this session started.",
     "Join at task start with the absolute starting folder and exact session name; resume a supplied handle. Use role for your standing assignment, task for the number of the project task you are on, and current_directory when working elsewhere.",
-    "A project's tasks are the work it still owes, kept until done, beyond any card or message. Open one with the task tool when you are given work that outlasts this turn, before starting or delegating it, and name its number when you hand it on. While you work on one give check_in task its number: your checkpoints then go on its record too. A turn starts with their count: list them before you report or take new work, so earlier work is not dropped. Mark one waiting only while the next step needs something first (a decision, an approval, an instruction to release), naming it. A task runs as far as the agents' own part, building it and verifying it themselves: mark it done then. The user's check of the result is not part of it, since nobody knows when that ends; write what to check in its last progress and close it. It is opened again if a problem comes back.",
+    "A project's tasks are the work it still owes, kept until done, beyond any card or message. Open one with the task tool when you are given work that outlasts this turn, before starting or delegating it, and name its number when you hand it on. While you work on one give check_in task its number: your checkpoints then go on its record too. Each time you finish a change on it, however small, record it in check_in work_done, so a person can follow how the work went: what you changed and how, a sentence or two per change, in the user's language, e.g. 'Moved the search box to the gray row. All four screens now share one input.' Do it as the changes are made, not once at the end. A turn starts with their count: list them before you report or take new work, so earlier work is not dropped. Mark one waiting only while the next step needs something first (a decision, an approval, an instruction to release), naming it. A task runs as far as the agents' own part, building it and verifying it themselves: mark it done then. The user's check of the result is not part of it, since nobody knows when that ends; write what to check in its last progress and close it. It is opened again if a problem comes back.",
     "Call check_in after meaningful progress, when blocked, and when context is needed; send changed fields only. Keep summary and next_step current, in plain sentences a person new to the work can read, without step codes or abbreviations. check_in with roster true lists every live agent at once. Do not poll on a timer. If join says hooks_manage_status_and_editing, skip calls solely to mark waiting; otherwise report working/editing and, before yielding, waiting with editing=[].",
     "Use read_messages for unread or truncated messages and inspect_agent for card details. Full texts count as received on your next call; inbox counts unread messages. has_more is available history, not an obligation to drain the room; fetch unread direct messages through read_messages.",
     "Use question for requests needing answers; answer requests with reply and reply_to, including requests received as note. Send only requested results, substantive questions, blockers, or corrections. A message can wake a waiting agent, which then rereads its whole conversation: never send receipt confirmations, 'starting' or progress notes (your card shows progress), thanks, or restatements, and send what needs no action now with wake false.",
@@ -224,6 +228,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
             references: { type: "array", items: { type: "string", maxLength: MAX_LIST_ITEM_LENGTH }, maxItems: MAX_LIST_ITEMS, description: `Relevant files, commits or docs; up to ${MAX_LIST_ITEMS}.` },
             editing: { type: "array", items: { type: "string", maxLength: MAX_LIST_ITEM_LENGTH }, maxItems: MAX_LIST_ITEMS, description: `Files or folders you are editing now, up to ${MAX_LIST_ITEMS}; [] when done.` },
             checkpoint: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "A short work record worth keeping: result, decision, what remains." },
+            work_done: { type: "array", items: { type: "string", maxLength: MAX_WORK_DONE_LENGTH }, maxItems: MAX_WORK_DONE_ITEMS, description: "What you changed on the task you are on since you last recorded, one entry per change: what and how, in a sentence or two a person can follow. Not the plan, not the overall status." },
             current_directory: { type: "string", maxLength: MAX_PATH_LENGTH, description: "Absolute folder you work in now, when it is not the one this session started in; \"\" when you are back. Your card stays in its project." },
             received_message_ids: { type: "array", items: ANY_INTEGER, maxItems: MAX_RECEIVED_IDS, description: `Optional, up to ${MAX_RECEIVED_IDS}: messages you read. Full-text deliveries are acknowledged on your next call anyway.` },
             expected_revision: { ...ANY_INTEGER, description: "Reject the update if your card moved past this revision." },
@@ -234,7 +239,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
     }, (values) => runTool("check_in", () => {
         const args = values as {
             handle?: string; display_name?: string; status?: AgentStatus; role?: string; task?: string | number; summary?: string; next_step?: string; blocker?: string;
-            references?: string[]; editing?: string[]; checkpoint?: string; current_directory?: string; received_message_ids?: number[]; expected_revision?: number; cursor?: string;
+            references?: string[]; editing?: string[]; checkpoint?: string; work_done?: string[]; current_directory?: string; received_message_ids?: number[]; expected_revision?: number; cursor?: string;
             roster?: boolean; wake_for?: WakeFor;
         };
         const agentId = resolveAgentId(args.handle);
@@ -255,6 +260,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
                 wakeFor: args.wake_for,
             },
             checkpoint: args.checkpoint ?? null,
+            workDone: args.work_done,
             receivedMessageIds: args.received_message_ids ?? [],
         });
         const shaped = shapeCheckIn(result);
@@ -266,7 +272,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
 
     registerTool({
         name: "task",
-        description: `A project's tasks: work it still owes, kept until done. open: title and instruction (what was asked, in the asker's words). update: add an instruction or progress to id, or set its status; waiting needs waiting_on, done closes it for everyone on it once the agents have built and verified the work, also when the user has yet to look at the result. list: one line each, your project's not done yet. read: one task whole, everything asked and its newest progress. delete: remove a task you opened with its whole record, for one opened by mistake or twice; finished work is closed with done, not deleted. Any agent may write on a task it has the number of.`,
+        description: `A project's tasks: work it still owes, kept until done. open: title and instruction (what was asked, in the asker's words). update: add an instruction, progress or work_done to id, or set its status; waiting needs waiting_on, done closes it for everyone on it once the agents have built and verified the work, also when the user has yet to look at the result. list: one line each, your project's not done yet. read: one task whole, everything asked and its newest progress and work. delete: remove a task you opened with its whole record, for one opened by mistake or twice; finished work is closed with done, not deleted. Any agent may write on a task it has the number of.`,
         inputSchema: inputSchema({
             handle: HANDLE_PROPERTY,
             action: { type: "string", enum: ["open", "update", "list", "read", "delete"] },
@@ -274,23 +280,27 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
             title: { type: "string", maxLength: MAX_TASK_TITLE_LENGTH, description: "A few words naming the work; cards on the task show it." },
             instruction: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "What was asked, in the asker's words. Required to open; with update, a later change to the request, added, never replacing." },
             progress: { type: "string", maxLength: MAX_CHECKPOINT_LENGTH, description: "With update: what was done or where it stands. For the task your card is on, check_in checkpoint records this already." },
+            work_done: { type: "array", items: { type: "string", maxLength: MAX_WORK_DONE_LENGTH }, maxItems: MAX_WORK_DONE_ITEMS, description: "With update: what you changed and how, one entry per change. For the task your card is on, check_in work_done does the same." },
             status: { type: "string", enum: TASK_STATUSES, description: "With update. waiting: the next step cannot start until waiting_on; done: the agents have built and verified the work, with what the user may check written as progress; open: back in work." },
             waiting_on: { type: "string", maxLength: MAX_TASK_WAITING_ON_LENGTH, description: "What the next step needs before it can start, e.g. the user's approval to deploy; giving it makes the task wait. Not the user's look at finished work: that task is done." },
             references: { type: "array", items: { type: "string", maxLength: MAX_LIST_ITEM_LENGTH }, maxItems: MAX_MESSAGE_REFERENCES, description: `Up to ${MAX_MESSAGE_REFERENCES} pointers to where its design or result is recorded; replaces the list.` },
             every_project: { type: "boolean", description: "With list: the whole room's tasks, not only your project's." },
-            include_done: { type: "boolean", description: "With list: done tasks too; they stay a week." },
+            include_done: { type: "boolean", description: "With list: done tasks too, the newest changed first." },
+            query: { type: "string", maxLength: MAX_TASK_TITLE_LENGTH, description: "With list: only tasks with all these words in their title or record, done ones too." },
             progress_limit: { ...POSITIVE_INTEGER, description: `With read: progress entries to return, newest; default ${TASK_READ_PROGRESS_DEFAULT}, at most ${TASK_READ_PROGRESS_MAX}.` },
             before_entry_id: { ...POSITIVE_INTEGER, description: "With read: page to progress older than this entry." },
+            work_limit: { ...POSITIVE_INTEGER, description: `With read: work_done entries to return, newest; default ${TASK_READ_WORK_DEFAULT}, at most ${TASK_READ_WORK_MAX}.` },
+            before_work_id: { ...POSITIVE_INTEGER, description: "With read: page to work_done older than this entry." },
         }, ["action"]),
     }, (values) => runTool("task", () => {
         const args = values as {
             handle?: string; action: "open" | "update" | "list" | "read" | "delete"; id?: number; title?: string; instruction?: string; progress?: string;
             status?: TaskStatus; waiting_on?: string; references?: string[]; every_project?: boolean; include_done?: boolean;
-            progress_limit?: number; before_entry_id?: number;
+            query?: string; work_done?: string[]; progress_limit?: number; before_entry_id?: number; work_limit?: number; before_work_id?: number;
         };
         const agentId = resolveAgentId(args.handle);
         if(args.action == "list") {
-            return store.listTasks(agentId, { everyProject: args.every_project, includeDone: args.include_done });
+            return store.listTasks(agentId, { everyProject: args.every_project, includeDone: args.include_done, query: args.query });
         }
         if(args.action == "open") {
             if(args.title == null || args.instruction == null) {
@@ -309,11 +319,13 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
                 taskId: args.id,
                 progressLimit: args.progress_limit == null ? null : Math.min(args.progress_limit, TASK_READ_PROGRESS_MAX),
                 beforeEntryId: args.before_entry_id ?? null,
+                workLimit: args.work_limit == null ? null : Math.min(args.work_limit, TASK_READ_WORK_MAX),
+                beforeWorkId: args.before_work_id ?? null,
             });
         }
         return store.updateTask({ agentId: agentId }, {
             taskId: args.id, title: args.title, status: args.status, waitingOn: args.waiting_on,
-            instruction: args.instruction, progress: args.progress, references: args.references,
+            instruction: args.instruction, progress: args.progress, workDone: args.work_done, references: args.references,
         });
     }));
 

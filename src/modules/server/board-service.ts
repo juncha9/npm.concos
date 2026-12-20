@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SHARED_ROOM } from "../../_defs";
+import { BOARD_DONE_TASK_LIMIT, SHARED_ROOM } from "../../_defs";
 import type { MessageKind, TaskStatus } from "../../_defs";
 import { getMcpClient, HOOK_CLIENTS, MCP_CLIENTS } from "../cli/clients";
 import { readRuntimeData } from "../cli/runtime-screen";
@@ -29,10 +29,13 @@ import type { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
+import { findAdapter } from "../secrets/format/registry";
 import type { SecretPromptHub } from "../secrets/prompt-hub";
+import { LocalEnvStore } from "../secrets/store";
 import { RoomError } from "../store/room-error";
 import type {
     BoardTask,
+    DoneTaskPage,
     MessageSearchResult,
     PendingMessage,
     RoomOverviewAgent,
@@ -64,8 +67,10 @@ import type {
     PreviewFileDiff,
     RemoveDocsFolderInput,
     RuntimeInfoResponse,
+    SecretFileListResponse,
     SecretSubmitResponse,
     ServerInfo,
+    TaskDetailOptions,
     UpsertDocsFolderInput,
     WebBoardBackend,
     WebUiSettingsUpdateResult,
@@ -134,6 +139,7 @@ export class BoardService implements WebBoardBackend {
         messages: RoomOverviewMessage[];
         message_count: number;
         tasks: BoardTask[];
+        done_task_counts: { workspace_path: string | null; count: number }[];
         activity: { events_per_minute: number[]; active_agent_count: number };
         unread_for_person: number;
     } {
@@ -145,6 +151,7 @@ export class BoardService implements WebBoardBackend {
             messages: overview.messages,
             message_count: overview.message_count,
             tasks: tasks,
+            done_task_counts: this.store.doneTaskCounts(),
             activity: overview.activity,
             unread_for_person: unreadForPerson,
         };
@@ -188,12 +195,18 @@ export class BoardService implements WebBoardBackend {
         });
     }
 
-    getTaskDetail(taskId: number, progressLimit?: number, beforeEntryId?: number | null): TaskDetail {
-        return this.store.readTask(null, {
-            taskId: taskId,
-            progressLimit: progressLimit ?? null,
-            beforeEntryId: beforeEntryId ?? null,
-        });
+    doneTasks(input: { project?: string | null; query?: string | null; beforeTaskId?: number | null }): DoneTaskPage {
+        let workspacePaths: string[] | null = null;
+        if(input.project != null) {
+            workspacePaths = this.store.doneTaskCounts()
+                .map((entry) => entry.workspace_path ?? "")
+                .filter((workspacePath) => path.basename(workspacePath) == input.project);
+        }
+        return this.store.doneTasks({ workspacePaths: workspacePaths, query: input.query, beforeTaskId: input.beforeTaskId, limit: BOARD_DONE_TASK_LIMIT });
+    }
+
+    getTaskDetail(taskId: number, options: TaskDetailOptions = {}): TaskDetail {
+        return this.store.readTask(null, { taskId: taskId, ...options });
     }
 
     editAgentName(agentId: string, displayName: string): { changed: boolean } {
@@ -517,9 +530,8 @@ export class BoardService implements WebBoardBackend {
         return { dismissed: dismissed, id: id.trim() };
     }
 
-    listWorkspaces(): WorkspaceListResponse {
-        const server = this.getServerInfo();
-        const settings = loadSettings(server.dataDirectory);
+    /** Folders the room's agents started in, plus folders configured in settings. */
+    private knownWorkspacePaths(settings: ConcosSettings): string[] {
         const overview = this.store.getRoomOverview(SHARED_ROOM, 0);
 
         const seenKeys = new Set<string>();
@@ -543,7 +555,44 @@ export class BoardService implements WebBoardBackend {
         for(const profile of settings.workspaces) {
             addWorkspacePath(profile.workspacePath);
         }
+        return workspacePaths;
+    }
 
+    async listSecretFiles(workspacePath: string): Promise<SecretFileListResponse> {
+        const settings = loadSettings(this.getServerInfo().dataDirectory);
+        // only folders already in the list: the browser must not be able to scan any folder on disk
+        const requestedKey = canonicalPathKey(workspacePath);
+        const root = this.knownWorkspacePaths(settings).find((known) => canonicalPathKey(known) == requestedKey);
+        if(root == null) {
+            throw new RoomError("Unknown workspace.");
+        }
+
+        const files: SecretFileListResponse["files"] = [];
+        let otherConfigCount = 0;
+        for(const file of await new LocalEnvStore(root).listFiles()) {
+            const format = findAdapter(file)?.id;
+            if(format == "json" || format == "yaml") {
+                otherConfigCount += 1;
+            }
+            else if(format == "dotenv") {
+                files.push({ path: file, kind: "env" });
+            }
+            else if(format == "credstore") {
+                files.push({ path: file, kind: "credentials" });
+            }
+            else if(format == "opaque") {
+                files.push({ path: file, kind: "key" });
+            }
+            else {
+                files.push({ path: file, kind: "config" });
+            }
+        }
+        return { workspacePath: root, files: files, otherConfigCount: otherConfigCount };
+    }
+
+    listWorkspaces(): WorkspaceListResponse {
+        const settings = loadSettings(this.getServerInfo().dataDirectory);
+        const workspacePaths = this.knownWorkspacePaths(settings);
         const workspaces: WorkspaceInspection[] = workspacePaths.map((workspacePath) => inspectWorkspace(workspacePath, settings));
         const sharedDocs: ResolvedDocsLibrary[] = settings.sharedDocs.map((entry) => {
             const resolvedRoot = path.resolve(entry.root);
@@ -914,11 +963,11 @@ export class BoardService implements WebBoardBackend {
                     limit: typeof params.limit == "number" ? params.limit : undefined,
                 });
             case "getTaskDetail":
-                return this.getTaskDetail(
-                    Number(params.taskId),
-                    typeof params.progressLimit == "number" ? params.progressLimit : undefined,
-                    typeof params.beforeEntryId == "number" ? params.beforeEntryId : null,
-                );
+                return this.getTaskDetail(Number(params.taskId), {
+                    progressLimit: typeof params.progressLimit == "number" ? params.progressLimit : null,
+                    beforeEntryId: typeof params.beforeEntryId == "number" ? params.beforeEntryId : null,
+                    workLimit: typeof params.workLimit == "number" ? params.workLimit : null,
+                });
             case "editAgentName":
                 return this.editAgentName(String(params.agentId), String(params.displayName));
             case "editAgentRole":
@@ -1000,9 +1049,6 @@ export class BoardService implements WebBoardBackend {
                 }
                 if(removed.messages > 0) {
                     this.eventBus.emit("messages");
-                }
-                if(removed.tasks > 0) {
-                    this.eventBus.emit("tasks");
                 }
                 return removed;
             }
