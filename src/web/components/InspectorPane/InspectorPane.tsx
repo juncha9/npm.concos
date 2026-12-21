@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
 import { Alert, Button, Card, Chip, Input, Label } from "@heroui/react";
-import type { AgentDetail, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
+import type { AgentDetail, FileSelection, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatDateTime, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
@@ -17,6 +17,7 @@ interface InspectorPaneProps {
     agentDetail: AgentDetail | null;
     taskDetail: TaskDetail | null;
     messageDetail: MessageSummary | null;
+    fileDetail: FileSelection | null;
     recentMessages: MessageSummary[];
     onSaveAgentName: (agentId: string, name: string) => Promise<void>;
     onSaveAgentRole: (agentId: string, role: string) => Promise<void>;
@@ -25,6 +26,7 @@ interface InspectorPaneProps {
     onMoveTaskStatus: (task: TaskDetail, nextStatus: TaskStatus) => void;
     onDeleteTask: (taskId: number) => Promise<void>;
     onShowEarlierWork: (taskId: number) => void;
+    onSelectAgent: (agentId: string) => void;
     onSelectTask: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
     onDeleteMessage: (messageId: number) => Promise<void>;
@@ -38,6 +40,7 @@ export function InspectorPane({
     agentDetail,
     taskDetail,
     messageDetail,
+    fileDetail,
     recentMessages,
     onSaveAgentName,
     onSaveAgentRole,
@@ -46,6 +49,7 @@ export function InspectorPane({
     onMoveTaskStatus,
     onDeleteTask,
     onShowEarlierWork,
+    onSelectAgent,
     onSelectTask,
     onSelectMessage,
     onDeleteMessage,
@@ -383,6 +387,68 @@ export function InspectorPane({
                                     danger
                                     onConfirm={() => onDeleteMessage(messageDetail.id)}
                                 />
+                            </div>
+                        </Card.Content>
+                    </Card>
+
+                    {streamCard}
+                </div>
+            </aside>
+        );
+    }
+
+    if(mode === "file" && fileDetail != null) {
+        const isOverlap = fileDetail.editors.length > 1;
+        const normalized = fileDetail.path.replace(/\\/g, "/");
+        const baseName = normalized.split("/").pop() || fileDetail.path;
+
+        return (
+            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+                <div className={styles.head}>
+                    <strong className="mono">{baseName}</strong>
+                    {isOverlap && <Chip variant="soft" size="sm" color="danger">겹침 {fileDetail.editors.length}</Chip>}
+                    {closeButton}
+                </div>
+
+                <div className={styles.body}>
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>파일 경로</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            <code className={styles.mono_small}>{fileDetail.path}</code>
+                            <div className={styles.chip_row}>
+                                <Chip variant="soft" size="sm">{fileDetail.project}</Chip>
+                            </div>
+                        </Card.Content>
+                    </Card>
+
+                    <Card className={styles.card}>
+                        <Card.Header className={styles.card_header}>
+                            <Card.Title className={styles.card_title}>편집 중인 에이전트 ({fileDetail.editors.length})</Card.Title>
+                        </Card.Header>
+                        <Card.Content className={styles.card_content}>
+                            {isOverlap && (
+                                <Alert status="danger" className={styles.inline_alert}>
+                                    <Alert.Indicator />
+                                    <Alert.Content>
+                                        <Alert.Description>
+                                            둘 이상의 에이전트가 같은 파일을 편집하고 있습니다. 충돌을 피하려면 한쪽 작업을 먼저 마무리하도록 조율하세요.
+                                        </Alert.Description>
+                                    </Alert.Content>
+                                </Alert>
+                            )}
+                            <div className={styles.chip_row}>
+                                {fileDetail.editors.map((editor) => (
+                                    <Button
+                                        key={editor.agent_id}
+                                        size="sm"
+                                        variant={editor.blocker ? "danger-soft" : "secondary"}
+                                        onPress={() => onSelectAgent(editor.agent_id)}
+                                    >
+                                        {editor.name}
+                                    </Button>
+                                ))}
                             </div>
                         </Card.Content>
                     </Card>

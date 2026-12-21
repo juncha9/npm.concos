@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { UIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Toast, toast } from "@heroui/react";
 import { ACTION_LABELS, TASK_STATUS_LABELS } from "@/_defs/labels";
 import type {
     AgentDetail,
+    AgentsViewMode,
     ClientStatusItem,
     ConfirmModalState,
     DocsFolderCheckResult,
     DoneTaskPage,
+    FileSelection,
     InspectorMode,
     MessageSummary,
     OverviewData,
@@ -39,6 +41,8 @@ import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
 import { TasksKanban } from "@/components/TasksKanban/TasksKanban";
 import { TopBar } from "@/components/TopBar/TopBar";
 import styles from "./App.module.scss";
+
+const AgentsGraph = lazy(() => import("@/components/AgentsGraph/AgentsGraph"));
 
 /** Tabs that show settings and workspace data, reloaded while one of them is open. */
 const SETTINGS_DATA_TABS: TabKey[] = ["paths", "settings"];
@@ -77,6 +81,9 @@ export function App() {
     const [pathsRefreshCount, setPathsRefreshCount] = useState(0);
 
     const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
+    const [agentsViewMode, setAgentsViewMode] = useState<AgentsViewMode>(() => {
+        return window.localStorage.getItem("concos-agents-view") === "graph" ? "graph" : "list";
+    });
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
     const [showNewTaskForm, setShowNewTaskForm] = useState(false);
 
@@ -98,6 +105,7 @@ export function App() {
     const [olderDone, setOlderDone] = useState<OlderDoneTasks | null>(null);
     const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
     const [messageDetail, setMessageDetail] = useState<MessageSummary | null>(null);
+    const [selectedFile, setSelectedFile] = useState<FileSelection | null>(null);
 
     const [secretModalOpen, setSecretModalOpen] = useState(false);
     const [waitingModal, setWaitingModal] = useState<WaitingModalState | null>(null);
@@ -539,6 +547,7 @@ export function App() {
             setTaskDetail(null);
             setSelectedMessageId(null);
             setMessageDetail(null);
+            setSelectedFile(null);
             if(isCompactWorkspace == true) {
                 setInspectorOpen(false);
             }
@@ -620,6 +629,17 @@ export function App() {
         setMessageDetail(detail);
     };
 
+    const handleSelectFile = (file: FileSelection) => {
+        changeInspectorOpen(true);
+        setInspectorMode("file");
+        setSelectedFile(file);
+    };
+
+    const handleChangeAgentsViewMode = (mode: AgentsViewMode) => {
+        setAgentsViewMode(mode);
+        window.localStorage.setItem("concos-agents-view", mode);
+    };
+
     // the message ticker (left menu slot or top band) opens the message in 메시지 기록
     const handleOpenTickerMessage = (messageId: number) => {
         handleSelectTab("messages");
@@ -646,6 +666,16 @@ export function App() {
         : null;
     const hasInspector = INSPECTOR_TABS.includes(activeTab);
     const activeErrorMessage = actionError ?? fetchError;
+    const isAgentsGraphView = activeTab === "agents" && agentsViewMode === "graph";
+    const selectedGraphKey = inspectorMode === "agent" && selectedAgentId != null
+        ? `a:${selectedAgentId}`
+        : inspectorMode === "task" && selectedTaskId != null
+            ? `t:${selectedTaskId}`
+            : inspectorMode === "message" && selectedMessageId != null
+                ? `m:${selectedMessageId}`
+                : inspectorMode === "file" && selectedFile != null
+                    ? `f:${selectedFile.path}`
+                    : null;
 
     return (
         <UIMenuPanel.Provider
@@ -695,6 +725,8 @@ export function App() {
                             inspectorOpen={inspectorOpen}
                             onOpenInspector={() => toggleInspector(true)}
                             showNewTaskForm={showNewTaskForm}
+                            agentsViewMode={agentsViewMode}
+                            onAgentsViewModeChange={handleChangeAgentsViewMode}
                             wakingAll={wakingAll}
                             onWakeAll={async () => {
                                 if(wakingAllRef.current == true) return;
@@ -783,8 +815,8 @@ export function App() {
                             isOverlapDanger={derived.overlapDanger}
                         />
 
-                        <div className={styles.center_body}>
-                            {activeTab === "agents" && (
+                        <div className={`${styles.center_body} ${isAgentsGraphView ? styles.center_body_graph : ""}`}>
+                            {activeTab === "agents" && agentsViewMode === "list" && (
                                 <AgentsTable
                                     agents={derived.visibleAgents}
                                     loading={overview == null}
@@ -797,6 +829,29 @@ export function App() {
                                         setSearchQuery("");
                                     }}
                                 />
+                            )}
+
+                            {activeTab === "agents" && agentsViewMode === "graph" && (
+                                <Suspense fallback={<div className={styles.graph_loading}>관계도 캔버스를 불러오는 중입니다…</div>}>
+                                    <AgentsGraph
+                                        agents={derived.visibleAgents}
+                                        tasks={derived.visibleTasks}
+                                        messages={derived.visibleMessages}
+                                        activitySeries={overview?.activity?.events_per_minute ?? []}
+                                        selectedProject={selectedProject}
+                                        hasFilter={agentStatusFilter != null || selectedProject !== "all" || searchQuery.trim().length > 0}
+                                        selectedKey={selectedGraphKey}
+                                        onSelectAgent={(id) => { void handleSelectAgent(id); }}
+                                        onSelectTask={(id) => { void handleSelectTask(id); }}
+                                        onSelectMessage={(id) => { void handleSelectMessage(id); }}
+                                        onSelectFile={handleSelectFile}
+                                        onResetFilters={() => {
+                                            setAgentStatusFilter(null);
+                                            setSelectedProject("all");
+                                            setSearchQuery("");
+                                        }}
+                                    />
+                                </Suspense>
                             )}
 
                             {activeTab === "tasks" && (
@@ -1007,7 +1062,9 @@ export function App() {
                                 agentDetail={selectedAgentId != null ? agentDetail : null}
                                 taskDetail={selectedTaskId != null ? taskDetail : null}
                                 messageDetail={selectedMessageId != null ? messageDetail : null}
+                                fileDetail={selectedFile}
                                 recentMessages={overview?.messages ?? []}
+                                onSelectAgent={(id) => { void handleSelectAgent(id); }}
                                 onSaveAgentName={async (agentId, displayName) => {
                                     try {
                                         await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/name`, { method: "PATCH", body: { displayName } });

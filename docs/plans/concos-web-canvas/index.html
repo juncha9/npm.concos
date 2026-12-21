@@ -1,0 +1,3100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>concos web 캔버스 보기 시안</title>
+<style>
+[hidden] { display: none !important; }
+:root {
+    --bg: oklch(0.975 0.004 260);
+    --surface: oklch(1 0 0);
+    --surface-2: oklch(0.962 0.005 260);
+    --border: oklch(0.905 0.006 260);
+    --text: oklch(0.23 0.015 260);
+    --text-muted: oklch(0.49 0.012 260);
+    --accent: oklch(0.555 0.215 268);
+    --accent-soft: color-mix(in oklab, var(--accent) 11%, var(--surface));
+    --ok: oklch(0.5 0.13 150);
+    --warn: oklch(0.6 0.14 65);
+    --danger: oklch(0.55 0.2 25);
+    --idle: oklch(0.6 0.01 260);
+    --code: oklch(0.955 0.005 260);
+    --band-bg: oklch(0.25 0.02 265);
+    --band-fg: oklch(0.97 0.005 260);
+    color-scheme: light;
+}
+:root[data-theme="dark"] {
+    --bg: oklch(0.17 0.01 260);
+    --surface: oklch(0.215 0.012 260);
+    --surface-2: oklch(0.25 0.012 260);
+    --border: oklch(0.33 0.012 260);
+    --text: oklch(0.94 0.005 260);
+    --text-muted: oklch(0.71 0.01 260);
+    --accent: oklch(0.685 0.175 270);
+    --ok: oklch(0.76 0.15 150);
+    --warn: oklch(0.8 0.14 75);
+    --danger: oklch(0.7 0.18 25);
+    --idle: oklch(0.62 0.01 260);
+    --code: oklch(0.25 0.012 260);
+    --band-bg: oklch(0.9 0.01 265);
+    --band-fg: oklch(0.2 0.015 265);
+    color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scrollbar-gutter: stable; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Pretendard, "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+code, .mono { font-family: ui-monospace, Consolas, "Cascadia Mono", monospace; font-size: 0.92em; }
+code { background: var(--code); padding: 1px 5px; border-radius: 5px; }
+button { font: inherit; color: inherit; }
+.t-accent { color: var(--accent); }
+.t-danger { color: var(--danger); }
+.t-warn { color: var(--warn); }
+.t-ok { color: var(--ok); }
+.t-idle { color: var(--idle); }
+
+/* ---------- review band (comparison tool, not part of the product) ---------- */
+.rv-band {
+    position: sticky; top: 0; z-index: 60;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    padding: 10px 24px;
+    background: var(--band-bg); color: var(--band-fg);
+    font-size: 13px;
+}
+.rv-tag { font-weight: 700; letter-spacing: 0.02em; padding: 2px 8px; border: 1px dashed currentColor; border-radius: 6px; opacity: 0.85; }
+.rv-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-btn {
+    border: 1px solid color-mix(in oklab, var(--band-fg) 35%, transparent);
+    background: transparent; border-radius: 999px; padding: 4px 12px; cursor: pointer; white-space: nowrap;
+}
+.rv-btn[aria-pressed="true"] { background: var(--band-fg); color: var(--band-bg); font-weight: 700; border-color: var(--band-fg); }
+.rv-btn:focus-visible { outline: 2px solid var(--band-fg); outline-offset: 2px; }
+.rv-hint { flex: 1 1 260px; opacity: 0.85; min-width: 0; }
+.rv-band a { color: inherit; }
+
+/* ---------- document prose ---------- */
+.doc { max-width: 1480px; margin: 0 auto; padding: 28px 24px 8px; }
+.doc h1 { font-size: 24px; margin: 0 0 6px; }
+.doc h2 { font-size: 18px; margin: 36px 0 10px; }
+.doc h3 { font-size: 15px; margin: 22px 0 8px; }
+.prose { max-width: 700px; }
+.prose p { margin: 0 0 10px; }
+.meta { color: var(--text-muted); font-size: 13px; margin-bottom: 18px; }
+.pill-status { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 9px; border-radius: 999px; background: color-mix(in oklab, var(--warn) 16%, var(--surface)); color: var(--text); margin-right: 6px; }
+.case-list { padding-left: 18px; margin: 6px 0 0; max-width: 700px; }
+.case-list li { margin-bottom: 6px; }
+table.tbl { border-collapse: collapse; width: 100%; max-width: 1100px; font-size: 13px; margin: 6px 0 4px; }
+.tbl th, .tbl td { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
+.tbl th { background: var(--surface-2); font-weight: 700; white-space: nowrap; }
+.tbl tr.is-active td { background: var(--accent-soft); }
+.caption { color: var(--text-muted); font-size: 12.5px; margin: 8px 0 0; }
+
+/* ---------- mockup: app shell ---------- */
+.stage { max-width: 1480px; margin: 0 auto; padding: 8px 24px 0; }
+.app {
+    display: grid; grid-template-columns: 236px minmax(0, 1fr) 344px;
+    height: 760px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
+    background: var(--bg);
+}
+.rail { display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--bg); min-height: 0; }
+.rail-head { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px; }
+.brand { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); color: var(--surface); display: grid; place-items: center; font-weight: 800; font-size: 14px; }
+.brand-name { font-weight: 800; }
+.brand-ver { color: var(--text-muted); font-size: 12px; }
+.ws { margin-left: auto; font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 5px; }
+.ws::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.rail-sec { font-size: 12px; color: var(--text-muted); padding: 14px 16px 6px; }
+.rail-item { display: flex; align-items: center; gap: 8px; margin: 1px 8px; padding: 7px 10px; border-radius: 10px; font-size: 13.5px; }
+button.rail-item { width: calc(100% - 16px); border: 0; background: transparent; text-align: left; cursor: pointer; }
+button.rail-item:hover { background: color-mix(in oklab, var(--surface) 60%, transparent); }
+.rail-item.on { background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-weight: 700; }
+.rail-item .cnt { margin-left: auto; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rail-item .dot-d { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); margin-left: auto; }
+.rail-item .dot-d + .cnt { margin-left: 6px; }
+.ico { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.center { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.topbar { border-bottom: 1px solid var(--border); background: var(--surface); }
+.tb-row { display: flex; align-items: center; gap: 12px; padding: 10px 18px; min-width: 0; }
+.tb-row + .tb-row { border-top: 1px solid var(--border); background: var(--bg); padding-top: 8px; padding-bottom: 8px; }
+.crumb { color: var(--text-muted); font-size: 14px; white-space: nowrap; }
+.tb-title { font-size: 15px; font-weight: 800; margin: 0; white-space: nowrap; }
+.spacer { flex: 1; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; padding: 2px; background: var(--bg); }
+.seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--border); font-weight: 700; }
+.btn-primary { border: 0; background: var(--accent); color: var(--surface); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.metrics { display: flex; gap: 12px; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; }
+.metrics b { color: var(--text); font-variant-numeric: tabular-nums; margin-left: 3px; }
+.metrics b.d { color: var(--danger); }
+.search { flex: 0 1 300px; border: 1px solid var(--border); border-radius: 999px; padding: 5px 14px; color: var(--text-muted); font-size: 13px; background: var(--surface); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.viewport { position: relative; min-height: 0; overflow: hidden; background: var(--bg); }
+.vp-pane { position: absolute; inset: 0; }
+.cv { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.cv.panning { cursor: grabbing; }
+canvas.cv { background: var(--bg); }
+.viewbar {
+    position: absolute; top: 12px; right: 12px; z-index: 5;
+    display: flex; gap: 4px; padding: 4px; border-radius: 12px;
+    background: var(--surface); box-shadow: 0 0 0 1px var(--border), 0 6px 18px color-mix(in oklab, var(--text) 10%, transparent);
+}
+.vb-btn { border: 0; background: transparent; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.vb-btn:hover { background: var(--surface-2); }
+.vb-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.vb-sep { width: 1px; background: var(--border); margin: 3px 2px; }
+.legend {
+    position: absolute; left: 12px; bottom: 12px; z-index: 5; max-width: min(560px, calc(100% - 24px));
+    display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 7px 12px; border-radius: 12px; font-size: 12px; color: var(--text-muted);
+    background: color-mix(in oklab, var(--surface) 92%, transparent); box-shadow: 0 0 0 1px var(--border);
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.lg-line { width: 22px; height: 0; border-top: 2px solid var(--text-muted); }
+.lg-line.dash { border-top-style: dashed; }
+.lg-line.danger { border-color: var(--danger); }
+.lg-line.accent { border-color: var(--accent); }
+.lg-box { width: 14px; height: 10px; border-radius: 3px; border: 1.5px solid var(--text-muted); }
+.lg-box.danger { border-color: var(--danger); }
+.lg-dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); }
+
+/* list view (baseline) */
+.list-scroll { position: absolute; inset: 0; overflow: auto; padding: 14px 18px 24px; }
+.notice { display: flex; gap: 10px; padding: 10px 14px; border-radius: 12px; background: color-mix(in oklab, var(--danger) 7%, var(--surface)); border: 1px solid color-mix(in oklab, var(--danger) 25%, var(--border)); margin-bottom: 14px; font-size: 13px; }
+.notice b { color: var(--danger); }
+.grp-h { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; margin: 12px 0 8px; }
+.grp-h .cnt { color: var(--text-muted); font-weight: 400; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.card {
+    text-align: left; border: 1px solid var(--border); background: var(--surface); border-radius: 14px; padding: 12px 14px;
+    cursor: pointer; display: grid; gap: 3px; min-width: 0;
+}
+.card:hover { border-color: color-mix(in oklab, var(--accent) 50%, var(--border)); }
+.card.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.card-top { display: flex; align-items: center; gap: 8px; }
+.card-name { font-weight: 800; }
+.card-sub { color: var(--text-muted); font-size: 12px; }
+.card-task { font-size: 13px; }
+.card-blk { color: var(--danger); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; background: color-mix(in oklab, currentColor 13%, var(--surface)); }
+.pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* inspector (DOM, shared by every view) */
+.insp { border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+.insp-head { display: flex; align-items: center; gap: 8px; padding: 13px 16px; border-bottom: 1px solid var(--border); background: var(--surface); min-height: 52px; }
+.insp-title { font-weight: 800; font-size: 14.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.insp-body { flex: 1; overflow: auto; padding: 12px; display: grid; align-content: start; gap: 10px; }
+.box { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
+.box-h { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--border); background: var(--surface-2); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; text-align: left; max-width: 100%; }
+.chip:hover { border-color: var(--accent); }
+.chip.t-danger { background: color-mix(in oklab, var(--danger) 9%, var(--surface)); border-color: color-mix(in oklab, var(--danger) 35%, var(--border)); }
+.chip.t-warn { background: color-mix(in oklab, var(--warn) 12%, var(--surface)); }
+.alert { display: grid; gap: 2px; padding: 9px 12px; border-radius: 10px; font-size: 13px; background: color-mix(in oklab, currentColor 8%, var(--surface)); border: 1px solid color-mix(in oklab, currentColor 25%, var(--border)); }
+.alert span { color: var(--text); }
+.muted { color: var(--text-muted); margin: 0; font-size: 13px; }
+.msg-row { border: 0; background: var(--surface-2); border-radius: 10px; padding: 8px 10px; text-align: left; cursor: pointer; display: grid; gap: 2px; font-size: 12.5px; width: 100%; }
+.msg-row:hover { outline: 1px solid var(--accent); }
+.msg-row .mr-h { color: var(--text-muted); font-size: 12px; }
+dl.kv { display: grid; grid-template-columns: 76px 1fr; gap: 5px 10px; margin: 0; font-size: 12.5px; }
+dl.kv dt { color: var(--text-muted); }
+dl.kv dd { margin: 0; min-width: 0; }
+.acts { display: flex; gap: 6px; justify-content: flex-end; }
+.btn-soft { border: 0; background: var(--surface-2); border-radius: 999px; padding: 5px 12px; font-size: 12.5px; cursor: pointer; }
+.btn-soft:hover { background: var(--accent-soft); color: var(--accent); }
+
+/* B live log: one row docked at the bottom of the viewport */
+.blog {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 5;
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px; overflow: hidden;
+    background: color-mix(in oklab, var(--surface) 94%, transparent); box-shadow: 0 0 0 1px var(--border); border-radius: 12px;
+}
+.blog-h { font-size: 12px; font-weight: 700; color: var(--text-muted); padding: 0 4px; white-space: nowrap; display: flex; gap: 6px; }
+.blog-h span { font-weight: 400; }
+.blog ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; min-width: 0; overflow: hidden; }
+.blog li button { border: 0; background: var(--surface-2); text-align: left; padding: 4px 10px; border-radius: 999px; font-size: 12px; cursor: pointer; display: flex; gap: 6px; white-space: nowrap; }
+.blog li button:hover { outline: 1px solid var(--accent); }
+.blog li .tm { color: var(--text-muted); }
+.blog li.fresh button { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.legend.top { top: 12px; bottom: auto; max-width: calc(100% - 380px); }
+.ab-hud-top {
+    position: absolute; top: 10px; left: 12px; right: 12px; z-index: 6;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+}
+.ab-hud-top > * { position: static; pointer-events: auto; max-width: 100%; }
+.ab-hud-top .viewbar { margin-left: auto; flex-wrap: wrap; }
+/* cosmos deep-space frosted glass HUD */
+.cosmos-deep .legend,
+.cosmos-deep .viewbar,
+.cosmos-deep .blog {
+    background: rgba(11, 16, 33, 0.78);
+    color: rgba(218, 228, 255, 0.88);
+    box-shadow: 0 0 0 1px rgba(138, 164, 255, 0.22), 0 8px 24px rgba(2, 4, 14, 0.45);
+    backdrop-filter: blur(8px);
+}
+.cosmos-deep .vb-btn:hover { background: rgba(138, 164, 255, 0.14); }
+.cosmos-deep .vb-btn[aria-pressed="true"] { background: rgba(110, 145, 255, 0.28); color: #c7d9ff; }
+.cosmos-deep .vb-sep { background: rgba(138, 164, 255, 0.2); }
+.cosmos-deep .spark-wrap { border-right-color: rgba(138, 164, 255, 0.2); }
+.cosmos-deep .spark-lbl, .cosmos-deep .blog-h, .cosmos-deep .blog li .tm { color: rgba(176, 194, 240, 0.76); }
+.cosmos-deep .blog li button { background: rgba(138, 164, 255, 0.1); color: #e8eeff; }
+.cosmos-deep .blog li.fresh button { background: rgba(96, 150, 255, 0.28); color: #dbe7ff; }
+/* spatial ambient node map (option E: no sci-fi gimmick, no rigid cards) */
+.sp-wrap {
+    position: relative; width: 100%; height: 100%; overflow: hidden;
+    background:
+        radial-gradient(circle at 50% 46%, color-mix(in oklab, var(--accent) 5%, var(--bg)) 0%, var(--bg) 72%);
+}
+.sp-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2; }
+.sp-lbl {
+    position: absolute; pointer-events: auto; cursor: pointer;
+    padding: 6px 10px; border-radius: 12px;
+    background: transparent; border: 1px solid transparent;
+    transition: background 0.15s, border-color 0.15s, opacity 0.18s;
+    display: grid; gap: 2px; min-width: 0;
+}
+.sp-lbl:hover { background: color-mix(in oklab, var(--surface) 78%, transparent); border-color: var(--border); backdrop-filter: blur(6px); }
+.sp-lbl.sel { background: color-mix(in oklab, var(--surface) 88%, transparent); border-color: color-mix(in oklab, var(--accent) 55%, var(--border)); backdrop-filter: blur(6px); }
+.sp-lbl.dim { opacity: 0.18; }
+.sp-lbl.r { text-align: right; }
+.sp-lbl.r .sp-r1 { justify-content: flex-end; }
+.sp-r1 { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.sp-name { font-weight: 800; font-size: 13.5px; color: var(--text); }
+.sp-role { font-size: 11.5px; color: var(--text-muted); }
+.sp-st { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.sp-st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sp-task {
+    border: 0; background: transparent; padding: 0; margin: 0; text-align: inherit; cursor: pointer;
+    font-size: 12.5px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+.sp-task:hover { color: var(--accent); text-decoration: underline; }
+.sp-task .tid { color: var(--text-muted); font-weight: 700; margin-right: 4px; }
+.sp-act { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-act.blk { color: var(--danger); font-weight: 600; }
+.sp-zone-hdr {
+    position: absolute; pointer-events: auto; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--border); background: color-mix(in oklab, var(--surface) 86%, transparent);
+    backdrop-filter: blur(6px); border-radius: 999px; padding: 4px 12px; font-size: 12px;
+}
+.sp-zone-hdr:hover { border-color: var(--accent); color: var(--accent); }
+.sp-zone-hdr b { font-weight: 800; color: var(--text); }
+.sp-zone-hdr span { color: var(--text-muted); }
+.sp-zone-hdr .go { color: var(--accent); font-weight: 700; }
+.sp-unassigned {
+    position: absolute; pointer-events: auto; cursor: pointer; transform: translate(-50%, -50%);
+    display: inline-flex; align-items: center; gap: 7px;
+    border: 1px dashed var(--border); background: color-mix(in oklab, var(--surface) 80%, transparent);
+    border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--text-muted); white-space: nowrap;
+}
+.sp-unassigned:hover, .sp-unassigned.sel { border-color: var(--accent); color: var(--text); border-style: solid; }
+.sp-unassigned b { color: var(--text); font-weight: 600; }
+.sp-orb-g { cursor: grab; }
+.sp-orb-g:active { cursor: grabbing; }
+.sp-pill-g { cursor: pointer; }
+.sp-pill-g rect { fill: var(--surface); stroke: var(--danger); stroke-width: 1.2; }
+.sp-pill-g.sel rect { stroke: var(--accent); stroke-width: 2; }
+.sp-pill-g text { font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 700; fill: var(--danger); }
+.sp-msg-pill { cursor: pointer; }
+.sp-msg-pill rect { fill: var(--accent); }
+.sp-msg-pill text { font-size: 11px; font-weight: 800; fill: var(--surface); }
+.spark-wrap { display: flex; align-items: center; gap: 6px; padding-right: 8px; border-right: 1px solid var(--border); flex: none; }
+.spark-lbl { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+.spark-svg { width: 92px; height: 22px; display: block; flex: none; }
+.ab-pulse-dot { pointer-events: none; }
+.ab-pulse-tail { fill: none; stroke-width: 3.4; stroke-linecap: round; pointer-events: none; }
+.ab-ripple { fill: none; stroke-width: 2.2; pointer-events: none; }
+.ab-qring { fill: none; stroke: var(--accent); stroke-width: 2.4; pointer-events: none; }
+
+/* ---------- SVG views (A, C) ---------- */
+.lane-r { fill: color-mix(in oklab, var(--surface-2) 75%, transparent); stroke: var(--border); stroke-dasharray: 6 6; pointer-events: none; }
+.lane-t { font-size: 13px; font-weight: 800; fill: var(--text); cursor: pointer; }
+.lane-c { font-size: 12px; fill: var(--text-muted); pointer-events: none; }
+.col-h { font-size: 11.5px; fill: var(--text-muted); font-weight: 600; pointer-events: none; }
+.n { cursor: pointer; }
+.n .n-r { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+.n:hover .n-r { stroke: color-mix(in oklab, var(--accent) 55%, var(--border)); }
+.n.sel .n-r { stroke: var(--accent); stroke-width: 2.2; }
+.n-stripe { fill: var(--danger); }
+.n-title { font-size: 13px; font-weight: 700; fill: var(--text); }
+.n-sub { font-size: 11.5px; fill: var(--text-muted); }
+.n-mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; fill: var(--text); }
+.n-file.hot .n-r { stroke: var(--danger); stroke-width: 1.6; fill: color-mix(in oklab, var(--danger) 7%, var(--surface)); }
+.n-file.hot.sel .n-r { stroke: var(--accent); stroke-width: 2.2; }
+.n-warn { font-size: 11px; font-weight: 800; fill: var(--danger); }
+.n-task.wait .n-r { fill: color-mix(in oklab, var(--warn) 11%, var(--surface)); stroke: color-mix(in oklab, var(--warn) 60%, var(--border)); }
+.n-task.unassigned .n-r { stroke-dasharray: 5 4; }
+.sp { fill: color-mix(in oklab, currentColor 15%, var(--surface)); }
+.sp-t { fill: currentColor; font-size: 11px; font-weight: 800; }
+.e { fill: none; stroke: var(--text-muted); stroke-width: 1.2; opacity: 0.55; transition: opacity 0.15s; }
+.e-edit { stroke-dasharray: 4 4; }
+.e-edit.hot { stroke: var(--danger); opacity: 0.95; stroke-width: 1.7; }
+.e-task { opacity: 0.55; }
+.e-task.work { stroke: var(--accent); opacity: 0.85; stroke-width: 1.6; }
+.e-msg { opacity: 0.5; }
+.e-msg.hot { stroke: var(--accent); stroke-width: 2.4; opacity: 1; }
+.hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; pointer-events: stroke; }
+.e-msg-g:hover .e-msg { opacity: 1; stroke-width: 2.4; }
+.e-lbl rect { fill: var(--surface); stroke: var(--border); }
+.e-lbl text { font-size: 11px; fill: var(--text-muted); }
+.e-lbl.hot rect { fill: var(--accent); stroke: none; }
+.e-lbl.hot text { fill: var(--surface); font-weight: 800; }
+.e-lbl.danger rect { stroke: var(--danger); }
+.e-lbl.danger text { fill: var(--danger); font-weight: 700; }
+.ah { fill: var(--text-muted); }
+.ah-hot { fill: var(--accent); }
+.dim { opacity: 0.12 !important; }
+.faint { opacity: 0.12 !important; }
+.lit { opacity: 1 !important; }
+
+.room { fill: var(--surface-2); stroke: var(--border); stroke-width: 1.2; }
+.room-t { font-size: 14px; font-weight: 800; fill: var(--text); cursor: pointer; }
+.room-c { font-size: 12px; fill: var(--text-muted); pointer-events: none; }
+.board { fill: var(--surface); stroke: var(--border); }
+.board-t { font-size: 11px; fill: var(--text-muted); font-weight: 600; pointer-events: none; }
+.sticky { cursor: pointer; }
+.sticky rect { fill: color-mix(in oklab, var(--accent) 6%, var(--surface)); stroke: var(--border); }
+.sticky.wait rect { fill: color-mix(in oklab, var(--warn) 16%, var(--surface)); stroke: color-mix(in oklab, var(--warn) 55%, var(--border)); }
+.sticky.unassigned rect { stroke-dasharray: 4 3; }
+.sticky.sel rect { stroke: var(--accent); stroke-width: 2.2; }
+.sticky text { font-size: 11.5px; fill: var(--text); }
+.sticky .s-id { fill: var(--text-muted); font-size: 11px; }
+.desk { cursor: pointer; }
+.desk .d-r { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.desk:hover .d-r { stroke: color-mix(in oklab, var(--accent) 55%, var(--border)); }
+.desk.blk .d-r { stroke: var(--danger); stroke-dasharray: 6 4; stroke-width: 1.7; }
+.desk.sel .d-r { stroke: var(--accent); stroke-width: 2.4; stroke-dasharray: none; }
+.monitor { fill: var(--surface-2); stroke: var(--border); }
+.chair { fill: color-mix(in oklab, var(--text-muted) 28%, var(--surface-2)); }
+.lamp { fill: currentColor; }
+.lamp-t { fill: currentColor; font-size: 11.5px; font-weight: 800; }
+.desk-n { font-size: 13px; font-weight: 800; fill: var(--text); }
+.desk-s { font-size: 11.5px; fill: var(--text-muted); }
+.ov { cursor: pointer; }
+.ov line { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 6 5; }
+.ov .hitl { stroke: transparent; stroke-width: 16; stroke-dasharray: none; }
+.ov rect { fill: var(--surface); stroke: var(--danger); }
+.ov text { fill: var(--danger); font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 700; }
+.ov.sel rect { stroke-width: 2.2; }
+.bubble { cursor: pointer; }
+.bubble rect, .bubble path { fill: var(--surface); stroke: var(--border); }
+.bubble text { font-size: 11.5px; fill: var(--text); font-weight: 600; }
+.bubble.hot rect, .bubble.hot path { fill: var(--accent); stroke: var(--accent); }
+.bubble.hot text { fill: var(--surface); font-weight: 800; }
+.bubble.sel rect { stroke: var(--text); stroke-width: 2; }
+@media (prefers-reduced-motion: no-preference) {
+    .lamp.t-accent { animation: lamp 1.6s ease-in-out infinite; }
+    @keyframes lamp { 50% { opacity: 0.35; } }
+}
+
+.toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80;
+    background: var(--text); color: var(--bg); border-radius: 999px; padding: 8px 16px; font-size: 13px;
+    opacity: 0; transition: opacity 0.2s; pointer-events: none;
+}
+.toast.on { opacity: 1; }
+
+@media (max-width: 1180px) {
+    .app { grid-template-columns: minmax(0, 1fr) 320px; }
+    .rail { display: none; }
+    .tb-row { flex-wrap: wrap; }
+}
+@media (max-width: 860px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 600px auto; height: auto; }
+    .insp { border-left: 0; border-top: 1px solid var(--border); }
+    .insp-body { max-height: 520px; }
+    .metrics { display: none; }
+    .blog { display: none; }
+    .tb-row { flex-wrap: wrap; }
+}
+@media print {
+    .rv-band, .viewbar { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="rv-band" role="region" aria-label="시안 비교 도구">
+    <span class="rv-tag">시안 비교</span>
+    <div class="rv-group" role="group" aria-label="보기 시안">
+        <button type="button" class="rv-btn" data-variant="list">현재 목록</button>
+        <button type="button" class="rv-btn" data-variant="a">안 A · 관계도</button>
+        <button type="button" class="rv-btn" data-variant="b">안 B · 실시간 흐름</button>
+        <button type="button" class="rv-btn" data-variant="ab">안 A+B · 관계도+흐름</button>
+        <button type="button" class="rv-btn" data-variant="sp">안 E · 공간 맵</button>
+        <button type="button" class="rv-btn" data-variant="cosmos">안 D · 우주 성좌</button>
+        <button type="button" class="rv-btn" data-variant="c">안 C · 대기실 오피스</button>
+    </div>
+    <div class="rv-group" role="group" aria-label="테마">
+        <button type="button" class="rv-btn" data-theme-set="light">밝게</button>
+        <button type="button" class="rv-btn" data-theme-set="dark">어둡게</button>
+    </div>
+    <span class="rv-hint" id="rv-hint"></span>
+    <a href="#s3">조작표</a>
+    <a href="#s4">비교표</a>
+</div>
+
+<main>
+<section class="doc" id="s1">
+    <h1>concos web 캔버스 보기 시안</h1>
+    <div class="meta"><span class="pill-status">방향 확정 · 안 A+B</span>2026-12-21 · 기록: <code>docs/web-canvas-views-design.md</code> · 대상: <code>에이전트 현황</code> 탭의 대안 보기</div>
+    <div class="prose">
+        <p><b>AK:A 개발01</b>이 태블릿 드로어 작업(#13)을 하다 멈췄습니다. 마스터에게 "드로어 전환 기준을 1180px로 확정해도 될까요?"라고 질문(#41)을 보냈지만 마스터는 아직 읽지 않았습니다. 그사이 개발01은 마스터와 같은 <code>App.tsx</code>를, 개발02와 같은 <code>TopBar.tsx</code>를 고치고 있습니다.</p>
+        <p>지금 화면에서는 이 이야기가 세 탭에 흩어져 있습니다. 에이전트 현황에는 막힘 카드와 편집 겹침 한 줄이, 작업 칸반에는 #13 카드가, 메시지 기록에는 #41이 있습니다. 사용자는 세 곳을 오가며 막힘과 겹침과 안 읽은 질문이 한 사건이라는 것을 직접 이어 붙여야 합니다.</p>
+        <p>각 시안이 이 상황에서 바꾸는 것은 다음과 같습니다.</p>
+    </div>
+    <ul class="case-list">
+        <li><b>안 A · 관계도</b>: 개발01 하나에서 겹친 파일 두 개, 작업 #13, 마스터로 가는 "질문 · 안 읽음" 화살표가 한 장에 이어집니다. <b>문제만 강조</b>를 누르면 나머지가 흐려집니다.</li>
+        <li><b>안 B · 실시간 흐름</b>: 답을 기다리는 질문을 받은 마스터 주위에 맥박 고리가 계속 뛰어, 누가 답을 밀리고 있는지가 먼저 보입니다. 메시지와 체크인이 오갈 때마다 빛이 움직입니다.</li>
+        <li><b>안 A+B · 관계도+흐름</b>: 안 A의 파일·에이전트·작업 3열 구조 위에, 안 B의 메시지 이동 빛·체크인 파문·미답변 질문 맥박 테두리와 하단 30분 활동·실시간 기록 바를 그대로 얹어 구조와 움직임을 한 화면에서 봅니다.</li>
+        <li><b>안 E · 공간 맵</b>: 과한 SF·별빛 컨셉과 딱딱한 사각형 카드를 둘 다 덜어냈습니다. 부드럽게 빛나는 원형 코어 옆에 테두리 없는 3줄 정보(역할 · Task · 현재 활동/막힘)가 떠 있고, 좌측 레일에서 고른 단일 프로젝트 안에서 편집 겹침과 메시지 빛 흐름을 넉넉한 공간으로 봅니다.</li>
+        <li><b>안 D · 우주 성좌</b>: 카드 상자를 없애고 프로젝트를 성운·궤도계로, 에이전트를 컨텍스트 링이 감긴 행성으로, 작업을 공전 위성으로, 동시 편집 파일을 행성 사이 붉은 에너지 아크로, 메시지를 혜성 빛으로 표현합니다.</li>
+        <li><b>안 C · 대기실 오피스</b>: 프로젝트 방 안에서 개발01과 마스터 책상 사이에 <code>App.tsx</code> 빨간 점선이, 마스터 책상 위에 "개발01의 질문 · 안 읽음" 말풍선이 보입니다.</li>
+        <li><b>현재 목록</b>: 비교 기준선입니다. 실제 제품에서도 목록이 기본 보기로 남습니다.</li>
+    </ul>
+    <h2 id="s2">시안</h2>
+    <p class="prose muted" id="variant-lead"></p>
+</section>
+
+<div class="stage">
+<div class="app" id="app">
+    <aside class="rail" aria-label="메뉴">
+        <div class="rail-head"><span class="brand">c</span><span class="brand-name">concos</span><span class="brand-ver">v1.3.3</span><span class="ws">연결됨</span></div>
+        <div class="rail-sec">메뉴</div>
+        <div class="rail-item on"><svg class="ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg>에이전트 현황<span class="dot-d"></span><span class="cnt">7</span></div>
+        <div class="rail-item"><svg class="ico" viewBox="0 0 24 24"><path d="M5 4v16M12 4v10M19 4v6"/></svg>작업 칸반<span class="cnt">6</span></div>
+        <div class="rail-item"><svg class="ico" viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg>메시지 기록<span class="cnt">5</span></div>
+        <div class="rail-item"><svg class="ico" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2"/></svg>문서 · env 경로</div>
+        <div class="rail-item"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>설정</div>
+        <div class="rail-sec">프로젝트</div>
+        <button type="button" class="rail-item" data-proj="all"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>전체 프로젝트<span class="dot-d"></span><span class="cnt">7</span></button>
+        <button type="button" class="rail-item on" data-proj="concos"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>npm.concos<span class="dot-d"></span><span class="cnt">4</span></button>
+        <button type="button" class="rail-item" data-proj="librian"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>npm.librian<span class="cnt">1</span></button>
+        <button type="button" class="rail-item" data-proj="env"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>npm.env-tweezers<span class="cnt">2</span></button>
+    </aside>
+
+    <section class="center">
+        <header class="topbar">
+            <div class="tb-row">
+                <span class="crumb" id="tb-crumb">npm.concos /</span>
+                <h2 class="tb-title">에이전트 현황</h2>
+                <span class="spacer"></span>
+                <div class="seg" role="group" aria-label="보기 방식">
+                    <button type="button" id="seg-list"><svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>목록</button>
+                    <button type="button" id="seg-canvas"><svg class="ico" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="10" cy="18" r="2.5"/><path d="M8 7l7.5 1M7 8l2.3 7.6M16.5 10l-4.6 6"/></svg>캔버스</button>
+                </div>
+                <button type="button" class="btn-primary" data-toast="모두 깨우기는 시안이라 동작하지 않습니다.">모두 깨우기</button>
+            </div>
+            <div class="tb-row">
+                <div class="metrics"><span>작업 중<b>3</b></span><span>막힘<b class="d">1</b></span><span>대기 중<b>1</b></span><span>완료<b>1</b></span><span>안 읽은 메시지<b>3</b></span></div>
+                <span class="spacer"></span>
+                <div class="search">에이전트 이름, 역할, 작업 검색</div>
+            </div>
+        </header>
+        <div class="viewport" id="viewport">
+            <div class="vp-pane" id="v-list"><div class="list-scroll" id="list-scroll"></div></div>
+
+            <div class="vp-pane" id="v-a" hidden>
+                <svg class="cv" id="svg-a" aria-label="에이전트 관계도">
+                    <defs>
+                        <marker id="ah-a-msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+                        <marker id="ah-a-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-hot" d="M0,0 L10,5 L0,10 z"/></marker>
+                        <marker id="ah-a-task" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+                    </defs>
+                    <g id="root-a"></g>
+                </svg>
+                <div class="viewbar">
+                    <button type="button" class="vb-btn" id="a-problems" aria-pressed="false">문제만 강조</button>
+                    <button type="button" class="vb-btn" id="a-arrange">자동 정렬</button>
+                    <span class="vb-sep"></span>
+                    <button type="button" class="vb-btn" data-fit="a">전체 맞춤</button>
+                    <button type="button" class="vb-btn" data-zoom="a" data-f="0.8" aria-label="축소">−</button>
+                    <button type="button" class="vb-btn" data-zoom="a" data-f="1.25" aria-label="확대">+</button>
+                </div>
+                <div class="legend">
+                    <span><i class="lg-box"></i>왼쪽 파일 · 가운데 에이전트 · 오른쪽 작업</span>
+                    <span><i class="lg-line dash danger"></i>같은 파일을 둘 이상이 편집</span>
+                    <span><i class="lg-line accent"></i>안 읽은 질문</span>
+                    <span><i class="lg-line"></i>메시지 · 작업 배정</span>
+                </div>
+            </div>
+
+            <div class="vp-pane" id="v-b" hidden>
+                <canvas class="cv" id="cv-b" aria-label="실시간 흐름 캔버스"></canvas>
+                <div class="viewbar">
+                    <button type="button" class="vb-btn" id="b-play" aria-pressed="false">일시정지</button>
+                    <button type="button" class="vb-btn" id="b-speed">속도 1배</button>
+                    <span class="vb-sep"></span>
+                    <button type="button" class="vb-btn" data-fit="b">전체 맞춤</button>
+                    <button type="button" class="vb-btn" data-zoom="b" data-f="0.8" aria-label="축소">−</button>
+                    <button type="button" class="vb-btn" data-zoom="b" data-f="1.25" aria-label="확대">+</button>
+                </div>
+                <div class="legend top">
+                    <span><i class="lg-dot"></i>원 = 에이전트, 테두리 색과 글자 = 상태</span>
+                    <span><i class="lg-line accent"></i>움직이는 빛 = 메시지</span>
+                    <span><i class="lg-line dash danger"></i>같은 파일 편집</span>
+                    <span>뛰는 고리 = 답을 기다리는 질문</span>
+                </div>
+                <div class="blog" aria-live="polite">
+                    <div class="blog-h">실시간 기록<span id="b-state">재생 중</span></div>
+                    <ul id="b-log"></ul>
+                </div>
+            </div>
+
+            <div class="vp-pane" id="v-ab" hidden>
+                <svg class="cv" id="svg-ab" aria-label="에이전트 관계도와 실시간 흐름">
+                    <defs>
+                        <marker id="ah-ab-msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+                        <marker id="ah-ab-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-hot" d="M0,0 L10,5 L0,10 z"/></marker>
+                        <marker id="ah-ab-task" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+                    </defs>
+                    <g id="root-ab"><g id="graph-ab"></g><g id="fx-ab"></g></g>
+                </svg>
+                <div class="ab-hud-top">
+                    <div class="legend">
+                        <span><i class="lg-box"></i>파일 · 에이전트 · 작업</span>
+                        <span><i class="lg-line dash danger"></i>편집 겹침</span>
+                        <span><i class="lg-line accent"></i>질문 · 메시지 빛</span>
+                        <span>맥박 = 답 대기</span>
+                    </div>
+                    <div class="viewbar">
+                        <button type="button" class="vb-btn" id="ab-problems" aria-pressed="false">문제만 강조</button>
+                        <button type="button" class="vb-btn" id="ab-arrange">자동 정렬</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" id="ab-play" aria-pressed="false">일시정지</button>
+                        <button type="button" class="vb-btn" id="ab-speed">속도 1배</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" data-fit="ab">전체 맞춤</button>
+                        <button type="button" class="vb-btn" data-zoom="ab" data-f="0.8" aria-label="축소">−</button>
+                        <button type="button" class="vb-btn" data-zoom="ab" data-f="1.25" aria-label="확대">+</button>
+                    </div>
+                </div>
+                <div class="blog" aria-live="polite">
+                    <div class="spark-wrap">
+                        <span class="spark-lbl">30분 활동</span>
+                        <svg class="spark-svg" id="ab-spark" viewBox="0 0 92 22" aria-hidden="true"></svg>
+                    </div>
+                    <div class="blog-h">실시간<span id="ab-state">재생 중</span></div>
+                    <ul id="ab-log"></ul>
+                </div>
+            </div>
+
+            <div class="vp-pane" id="v-sp" hidden>
+                <div class="sp-wrap">
+                    <svg class="cv" id="svg-sp" aria-label="공간형 에이전트 맵">
+                        <defs>
+                            <pattern id="sp-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+                                <circle cx="12" cy="12" r="1" fill="var(--border)" opacity="0.72"/>
+                            </pattern>
+                            <radialGradient id="sp-glow-accent"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/></radialGradient>
+                            <radialGradient id="sp-glow-danger"><stop offset="0%" stop-color="var(--danger)" stop-opacity="0.34"/><stop offset="100%" stop-color="var(--danger)" stop-opacity="0"/></radialGradient>
+                            <radialGradient id="sp-glow-warn"><stop offset="0%" stop-color="var(--warn)" stop-opacity="0.28"/><stop offset="100%" stop-color="var(--warn)" stop-opacity="0"/></radialGradient>
+                            <radialGradient id="sp-glow-ok"><stop offset="0%" stop-color="var(--ok)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--ok)" stop-opacity="0"/></radialGradient>
+                            <radialGradient id="sp-glow-idle"><stop offset="0%" stop-color="var(--idle)" stop-opacity="0.16"/><stop offset="100%" stop-color="var(--idle)" stop-opacity="0"/></radialGradient>
+                            <marker id="ah-sp-msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+                            <marker id="ah-sp-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-hot" d="M0,0 L10,5 L0,10 z"/></marker>
+                        </defs>
+                        <rect width="100%" height="100%" fill="url(#sp-dots)" pointer-events="none"/>
+                        <g id="root-sp"><g id="graph-sp"></g><g id="fx-sp"></g></g>
+                    </svg>
+                    <div class="sp-overlay" id="sp-overlay"></div>
+                </div>
+                <div class="ab-hud-top">
+                    <div class="legend">
+                        <button type="button" class="vb-btn" id="sp-back" hidden style="padding:2px 8px;margin:-2px 2px -2px -4px;font-weight:700;">← 전체 프로젝트</button>
+                        <span><i class="lg-dot"></i>원형 코어 = 에이전트 · 링 = 컨텍스트</span>
+                        <span><i class="lg-line dash danger"></i>편집 겹침</span>
+                        <span><i class="lg-line accent"></i>안 읽은 질문 · 메시지 빛</span>
+                    </div>
+                    <div class="viewbar">
+                        <button type="button" class="vb-btn" id="sp-detail" aria-pressed="true">상세 라벨</button>
+                        <button type="button" class="vb-btn" id="sp-problems" aria-pressed="false">문제만 강조</button>
+                        <button type="button" class="vb-btn" id="sp-arrange">정렬</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" id="sp-play" aria-pressed="false">일시정지</button>
+                        <button type="button" class="vb-btn" id="sp-speed">속도 1배</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" data-fit="sp">전체 맞춤</button>
+                        <button type="button" class="vb-btn" data-zoom="sp" data-f="0.8" aria-label="축소">−</button>
+                        <button type="button" class="vb-btn" data-zoom="sp" data-f="1.25" aria-label="확대">+</button>
+                    </div>
+                </div>
+                <div class="blog" aria-live="polite">
+                    <div class="spark-wrap">
+                        <span class="spark-lbl">30분 활동</span>
+                        <svg class="spark-svg" id="sp-spark" viewBox="0 0 92 22" aria-hidden="true"></svg>
+                    </div>
+                    <div class="blog-h">실시간<span id="sp-state">재생 중</span></div>
+                    <ul id="sp-log"></ul>
+                </div>
+            </div>
+
+            <div class="vp-pane cosmos-deep" id="v-cosmos" hidden>
+                <canvas class="cv" id="cv-cosmos" aria-label="우주 성좌 에이전트 캔버스"></canvas>
+                <div class="ab-hud-top">
+                    <div class="legend">
+                        <span><i class="lg-dot"></i>행성 = 에이전트 · 궤도 호 = 컨텍스트</span>
+                        <span>위성 = 작업</span>
+                        <span><i class="lg-line dash danger"></i>붉은 아크 = 편집 겹침</span>
+                        <span><i class="lg-line accent"></i>혜성 = 메시지 · 펄사 = 답 대기</span>
+                    </div>
+                    <div class="viewbar">
+                        <button type="button" class="vb-btn" id="cos-problems" aria-pressed="false">문제만 강조</button>
+                        <button type="button" class="vb-btn" id="cos-sky" aria-pressed="true">심우주</button>
+                        <button type="button" class="vb-btn" id="cos-arrange">궤도 정렬</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" id="cos-play" aria-pressed="false">일시정지</button>
+                        <button type="button" class="vb-btn" id="cos-speed">속도 1배</button>
+                        <span class="vb-sep"></span>
+                        <button type="button" class="vb-btn" data-fit="cosmos">전체 맞춤</button>
+                        <button type="button" class="vb-btn" data-zoom="cosmos" data-f="0.8" aria-label="축소">−</button>
+                        <button type="button" class="vb-btn" data-zoom="cosmos" data-f="1.25" aria-label="확대">+</button>
+                    </div>
+                </div>
+                <div class="blog" aria-live="polite">
+                    <div class="spark-wrap">
+                        <span class="spark-lbl">30분 활동</span>
+                        <svg class="spark-svg" id="cos-spark" viewBox="0 0 92 22" aria-hidden="true"></svg>
+                    </div>
+                    <div class="blog-h">실시간<span id="cos-state">재생 중</span></div>
+                    <ul id="cos-log"></ul>
+                </div>
+            </div>
+
+            <div class="vp-pane" id="v-c" hidden>
+                <svg class="cv" id="svg-c" aria-label="대기실 오피스 평면도"><g id="root-c"></g></svg>
+                <div class="viewbar">
+                    <button type="button" class="vb-btn" data-fit="c">전체 맞춤</button>
+                    <button type="button" class="vb-btn" data-zoom="c" data-f="0.8" aria-label="축소">−</button>
+                    <button type="button" class="vb-btn" data-zoom="c" data-f="1.25" aria-label="확대">+</button>
+                </div>
+                <div class="legend">
+                    <span><i class="lg-box"></i>방 = 프로젝트, 책상 = 에이전트</span>
+                    <span>벽 보드 메모 = 작업</span>
+                    <span><i class="lg-line dash danger"></i>같은 파일 편집</span>
+                    <span>말풍선 = 안 읽은 메시지</span>
+                    <span><i class="lg-box danger"></i>점선 책상 = 막힘</span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <aside class="insp" aria-label="상세">
+        <div class="insp-head" id="insp-head"></div>
+        <div class="insp-body" id="insp-body"></div>
+    </aside>
+</div>
+<p class="caption">그림 1: 같은 방 상태를 다섯 가지 보기로 그린 시안입니다. 어느 보기에서 고르든 오른쪽 상세 영역은 같은 DOM 화면을 씁니다. 모든 데이터는 고정 예시이고 외부 요청이 없으며, 실시간 흐름·우주 성좌의 이벤트는 setTimeout으로 재생합니다. 목록 외 보기는 SVG와 2D canvas로 흉내 낸 것이며 실제 구현 라이브러리는 비교표에 적었습니다.</p>
+</div>
+
+<section class="doc" id="s3">
+    <h2>조작표</h2>
+    <h3>안 A · 관계도</h3>
+    <table class="tbl" data-for="a">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>노드 클릭</td><td>오른쪽 상세에 에이전트, 작업, 파일 정보를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>화살표 클릭</td><td>그 메시지의 상세를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>노드 끌기</td><td>위치를 옮깁니다. 프로젝트 영역이 따라 늘어납니다. 위치를 브라우저에 저장할지는 미정입니다.</td><td>없음</td></tr>
+            <tr><td>노드 위에 올리기</td><td>그 노드에 이어진 선만 진하게 보여 줍니다.</td><td>없음</td></tr>
+            <tr><td>문제만 강조</td><td>막힘, 편집 겹침, 안 읽은 질문, 대기 작업에 이어진 것만 남기고 흐리게 합니다.</td><td>없음</td></tr>
+            <tr><td>자동 정렬</td><td>파일 · 에이전트 · 작업 3열로 다시 배치합니다.</td><td>없음</td></tr>
+            <tr><td>전체 맞춤, −, +, 빈 곳 끌기</td><td>보기 맞춤, 축소, 확대, 화면 이동. Ctrl+휠로도 확대합니다. 휠만 굴리면 페이지가 스크롤됩니다.</td><td>없음</td></tr>
+        </tbody>
+    </table>
+    <h3>안 B · 실시간 흐름</h3>
+    <table class="tbl" data-for="b">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>에이전트 원 클릭</td><td>오른쪽 상세에 에이전트 정보를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>실시간 기록 행 클릭</td><td>그 메시지나 에이전트를 선택합니다.</td><td>없음</td></tr>
+            <tr><td>일시정지 · 재생</td><td>움직임을 멈추거나 다시 재생합니다. 탭이 가려지거나 다른 보기로 가면 자동으로 멈춥니다. 동작 줄이기 설정이면 처음부터 정지 화면입니다.</td><td>재생 중 매 프레임 그리기</td></tr>
+            <tr><td>속도</td><td>예시 이벤트 재생 속도를 1배와 2배로 바꿉니다. 시안 전용이며 실제 화면은 WebSocket 이벤트가 올 때만 움직입니다.</td><td>없음</td></tr>
+            <tr><td>전체 맞춤, −, +, 빈 곳 끌기</td><td>보기 맞춤, 축소, 확대, 화면 이동.</td><td>없음</td></tr>
+        </tbody>
+    </table>
+    <h3>안 A+B · 관계도 + 실시간 흐름</h3>
+    <table class="tbl" data-for="ab">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>노드 · 화살표 클릭</td><td>오른쪽 상세에 에이전트, 작업, 파일, 메시지 정보를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>노드 끌기</td><td>위치를 옮깁니다. 날아가는 메시지 빛과 곡선도 새 위치를 따라 실시간으로 꺾입니다.</td><td>없음</td></tr>
+            <tr><td>문제만 강조 · 자동 정렬</td><td>막힘·편집 겹침·안 읽은 질문·대기 작업만 남기고 나머지를 흐리게 하거나 3열로 되돌립니다.</td><td>없음</td></tr>
+            <tr><td>일시정지 · 속도</td><td>메시지 빛·체크인 파문·질문 맥박 애니메이션을 멈추거나 배속을 바꿉니다. 탭이 가려지거나 동작 줄이기 설정이면 자동 정지합니다.</td><td>이벤트 재생 중 SVG 좌표만 갱신</td></tr>
+            <tr><td>하단 30분 활동 · 실시간 기록 칩 클릭</td><td>최근 분당 활동 추이를 보고, 이벤트 칩을 눌러 해당 메시지나 에이전트 상세로 바로 이동합니다.</td><td>없음</td></tr>
+            <tr><td>전체 맞춤, −, +, 빈 곳 끌기</td><td>보기 맞춤, 축소, 확대, 화면 이동. Ctrl+휠로도 확대합니다.</td><td>없음</td></tr>
+        </tbody>
+    </table>
+    <h3>안 E · 공간 맵 (Spatial)</h3>
+    <table class="tbl" data-for="sp">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>좌측 프로젝트 클릭 / ← 전체 프로젝트</td><td>단일 프로젝트 풀화면 공간 맵과 전체 프로젝트 분리 영역 사이를 전환합니다. 프로젝트 간 불필요한 선을 긋지 않습니다.</td><td>없음</td></tr>
+            <tr><td>원형 코어 · 플로팅 텍스트 클릭</td><td>에이전트 상세를 띄웁니다. 텍스트 안의 <code>#번호 작업명</code>을 누르면 해당 작업 상세로 바로 이동합니다.</td><td>없음</td></tr>
+            <tr><td>원형 코어 끌기</td><td>코어와 옆의 3줄 플로팅 정보를 함께 옮깁니다. 겹침 곡선과 메시지 빛도 실시간으로 따라옵니다.</td><td>없음</td></tr>
+            <tr><td>상세 라벨 · 문제만 강조 · 정렬</td><td>3줄 상세 정보(역할·Task·현재 활동/막힘)와 간략 표시 전환, 문제 요소만 강조, 기본 배치 복원.</td><td>없음</td></tr>
+            <tr><td>일시정지 · 속도 · 하단 30분 활동 바</td><td>실시간 메시지 빛과 체크인 파문 제어, 이벤트 칩 클릭 선택. 탭 비표시·동작 줄이기 시 자동 정지.</td><td>이벤트 시 SVG 좌표만 갱신</td></tr>
+        </tbody>
+    </table>
+    <h3>안 D · 우주 성좌 (Cosmos)</h3>
+    <table class="tbl" data-for="cosmos">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>행성(에이전트) · 위성(작업) · 성계 중심(프로젝트) · 붉은 다이아(겹친 파일) 클릭</td><td>오른쪽 DOM 상세에 해당 정보를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>행성 끌기</td><td>행성과 딸린 작업 위성을 원하는 궤도로 옮깁니다. 붉은 겹침 아크와 혜성 경로도 실시간으로 따라옵니다.</td><td>없음</td></tr>
+            <tr><td>문제만 강조</td><td>막힘 행성, 겹침 아크, 미답변 질문 펄사, 대기 위성만 밝히고 나머지 천체를 은은하게 가라앉힙니다.</td><td>없음</td></tr>
+            <tr><td>심우주 · 성도 전환</td><td>라이트 모드에서도 깊은 밤하늘(심우주) 창으로 볼지, 맑은 천구 성도(밝은 배경)로 볼지 바꿉니다.</td><td>없음</td></tr>
+            <tr><td>일시정지 · 속도 · 궤도 정렬</td><td>혜성·펄사·별빛 애니메이션 제어 및 초기 성계 궤도 복귀. 탭 비표시·동작 줄이기 시 자동 정지.</td><td>재생 중 2D canvas 프레임 렌더</td></tr>
+            <tr><td>하단 30분 활동 · 실시간 칩 · 팬/줌</td><td>최근 활동 추이 확인, 이벤트 칩 클릭 선택, 빈 공간 끌기 이동 및 Ctrl+휠 확대.</td><td>없음</td></tr>
+        </tbody>
+    </table>
+    <h3>안 C · 대기실 오피스</h3>
+    <table class="tbl" data-for="c">
+        <thead><tr><th>조작</th><th>하는 일</th><th>비용</th></tr></thead>
+        <tbody>
+            <tr><td>책상 클릭</td><td>에이전트 상세를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>벽 보드 메모 클릭</td><td>작업 상세를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>말풍선 클릭</td><td>안 읽은 메시지 상세를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>빨간 점선 클릭</td><td>겹친 파일 상세를 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>방 이름 클릭</td><td>프로젝트 요약을 띄웁니다.</td><td>없음</td></tr>
+            <tr><td>전체 맞춤, −, +, 빈 곳 끌기</td><td>보기 맞춤, 축소, 확대, 화면 이동.</td><td>없음</td></tr>
+        </tbody>
+    </table>
+
+    <h2 id="s4">비교표</h2>
+    <table class="tbl" id="cmp">
+        <thead><tr><th>방향</th><th>무엇이 달라지나</th><th>이럴 때 유리</th><th>비용 (번들 크기는 추정)</th></tr></thead>
+        <tbody>
+            <tr data-for="list"><td>현재 목록</td><td>프로젝트별 카드, 겹침은 위쪽 한 줄 경고</td><td>이름과 작업 글을 훑을 때, 키보드로 이동할 때</td><td>추가 비용 없음. 관계는 사용자가 머릿속으로 잇습니다.</td></tr>
+            <tr data-for="a"><td>안 A · 관계도</td><td>파일, 에이전트, 작업, 메시지 관계가 한 장</td><td>겹침과 병목의 원인을 찾을 때</td><td><code>@xyflow/react</code> 약 50 kB gzip, 지연 로드. 에이전트가 30명을 넘으면 프로젝트 접기가 필요합니다.</td></tr>
+            <tr data-for="b"><td>안 B · 실시간 흐름</td><td>움직임으로 지금 오가는 것을 보여 줌</td><td>화면을 띄워 두고 지켜볼 때</td><td>라이브러리 0 kB(2D canvas). 클릭 판정과 이동·확대를 직접 구현하고, 재생 중에는 매 프레임 그립니다.</td></tr>
+            <tr data-for="ab"><td>안 A+B · 관계도+흐름</td><td>안 A의 3열 관계도 위에 메시지 이동 빛, 체크인 파문, 미답변 맥박 테두리, 하단 30분 활동·기록 바를 결합</td><td>원인 추적과 실시간 관제를 한 화면에서 같이 쓰고 싶을 때</td><td><code>@xyflow/react</code> 약 50 kB gzip(지연 로드) + 경량 SVG 오버레이(추가 라이브러리 0 kB). 이벤트가 없을 때는 정지해 CPU를 쓰지 않습니다.</td></tr>
+            <tr data-for="sp"><td>안 E · 공간 맵</td><td>SF 장식·딱딱한 카드 둘 다 빼고, 도트 그리드·부드러운 상태 발광 코어 + 테두리 없는 3줄 DOM 텍스트 + 프로젝트 단위 집중 뷰로 구성</td><td>우주 같은 개방감은 살리되 실무 도구 톤으로 역할·Task·현재 상태까지 한눈에 읽고 싶을 때</td><td>추가 라이브러리 <strong>0 kB</strong>(경량 SVG + 동기화된 DOM 라벨). 프로젝트당 화면을 쓰므로 인원이 늘어도 덜 복잡합니다.</td></tr>
+            <tr data-for="cosmos"><td>안 D · 우주 성좌</td><td>카드 상자 대신 성운·궤도·행성(컨텍스트 호)·위성(작업)·붉은 겹침 아크·혜성 메시지로 방 전체를 시각화</td><td>우주 콘셉트로 몰입감 있는 관제 + 관계·충돌·흐름을 함께 보고 싶을 때</td><td>추가 라이브러리 <strong>0 kB</strong>(순수 2D canvas, <code>dpr &lt;= 2</code>). 클릭 판정·드래그·궤도 배치를 직접 구현하며, 유휴·비표시 시 렌더링 정지.</td></tr>
+            <tr data-for="c"><td>안 C · 대기실 오피스</td><td>방과 책상 공간 비유</td><td>처음 보는 사람에게 보여 줄 때, 큰 화면 데모</td><td><code>Konva</code> 약 45 kB gzip 또는 SVG. 방·책상 배치 규칙과 인원이 늘 때 방을 넓히는 규칙을 설계해야 합니다.</td></tr>
+        </tbody>
+    </table>
+
+    <h2>모든 캔버스 안에 공통으로 적용할 규칙</h2>
+    <ul class="case-list">
+        <li>캔버스는 <code>에이전트 현황</code> 탭의 대안 보기입니다. 위쪽의 <b>목록 · 캔버스</b> 버튼으로 바꾸고, 기본값과 키보드 경로는 목록입니다.</li>
+        <li>캔버스에서 무엇을 고르든 기존 오른쪽 상세(<code>InspectorPane</code>)가 열립니다. 글, 입력, 버튼은 DOM에 남습니다.</li>
+        <li><code>문서 · env 경로</code>, <code>설정</code>, 메시지 검색과 모든 입력 화면은 지금 그대로 DOM입니다.</li>
+        <li>캔버스 코드는 지연 로드하고, 기기 픽셀 비율은 2로 제한하고, 보기가 가려지거나 동작 줄이기 설정이면 움직임을 멈추고, 테마가 바뀌면 CSS 토큰에서 색을 다시 읽습니다.</li>
+        <li>API는 바꾸지 않습니다. <code>GET /api/overview</code>와 기존 WebSocket 갱신만 읽습니다.</li>
+    </ul>
+
+    <h2>정해야 할 것</h2>
+    <ul class="case-list">
+        <li>어느 방향으로 갈지: A, B, A+B, E(공간 맵), D(우주 성좌), C 중 선택.</li>
+        <li>캔버스 보기를 기본값으로 둘 수 있게 할지.</li>
+        <li>안 A에서 끌어 옮긴 위치를 브라우저에 저장할지, 늘 자동 정렬할지.</li>
+    </ul>
+    <p style="height:40px"></p>
+</section>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+    "use strict";
+
+    // ---------- canned data (same shape as OverviewData) ----------
+    const PROJECTS = [
+        { id: "concos", name: "npm.concos" },
+        { id: "librian", name: "npm.librian" },
+        { id: "env", name: "npm.env-tweezers" },
+    ];
+    const AGENTS = [
+        { id: "m", name: "AK:A 마스터", client: "Antigravity CLI", project: "concos", status: "working", task: 12, role: "총괄 · 기획", activity: "Before/After 시안 비교 보고서 정리 중", editing: ["src/web/App.tsx"], ctx: "249k", updated: "방금" },
+        { id: "d1", name: "AK:A 개발01", client: "Claude Code", project: "concos", status: "blocked", task: 13, role: "프론트엔드", blocker: "드로어 전환 기준(1180px) 확정 답변 대기", editing: ["src/web/App.tsx", "src/web/components/TopBar/TopBar.tsx"], ctx: "128k / 200k", updated: "2분 전" },
+        { id: "d2", name: "AK:A 개발02", client: "Codex", project: "concos", status: "working", task: 14, role: "프론트엔드", activity: "TopBar · TasksKanban 카드 여백 조정 중", editing: ["src/web/components/TopBar/TopBar.tsx", "src/web/components/TasksKanban/TasksKanban.tsx"], ctx: "61k / 400k", updated: "방금" },
+        { id: "q", name: "AK:A 검수02", client: "Codex", project: "concos", status: "finished", task: null, role: "테스트 · 검수", summary: "빌드 · 통합 테스트 17건 통과", editing: [], ctx: "-", updated: "12분 전" },
+        { id: "l1", name: "AK:L 문서", client: "Claude Code", project: "librian", status: "working", task: 7, role: "인덱서", activity: "증분 파일 감시 및 캐시 무효화 구현 중", editing: ["src/indexer.ts"], ctx: "88k / 200k", updated: "1분 전" },
+        { id: "e1", name: "AK:E 비밀", client: "Cursor", project: "env", status: "waiting", task: 3, role: "env 파서", activity: "키 정렬 옵션 사용자 승인 대기 중", editing: ["src/env-file.ts"], ctx: "40k / 200k", updated: "5분 전" },
+        { id: "e2", name: "AK:E 테스트", client: "Gemini CLI", project: "env", status: "idle", task: null, role: "테스트", summary: "다음 테스트 요청 대기 중", editing: [], ctx: "-", updated: "20분 전" },
+    ];
+    const TASKS = [
+        { id: 12, title: "웹 UI QA 개선 검수", project: "concos", status: "open", on: ["m"], working: ["m"] },
+        { id: 13, title: "태블릿 드로어 반응형 전환", project: "concos", status: "open", on: ["d1"], working: [] },
+        { id: 14, title: "칸반 카드 밀도 정리", project: "concos", status: "open", on: ["d2"], working: ["d2"] },
+        { id: 15, title: "드로어 키보드 접근성 점검", project: "concos", status: "open", on: [], working: [] },
+        { id: 7, title: "인덱스 증분 갱신", project: "librian", status: "open", on: ["l1"], working: ["l1"] },
+        { id: 3, title: "env 키 순서 보존", project: "env", status: "waiting", on: ["e1"], working: [], waiting_on: "사용자 승인 대기: 키 정렬을 끄는 옵션 추가" },
+    ];
+    const MESSAGES = [
+        { id: 41, from: "d1", to: "m", kind: "question", text: "드로어 전환 기준을 1180px로 확정해도 될까요? 답을 받기 전까지 #13을 멈춥니다.", at: "2분 전", unread: true },
+        { id: 40, from: "m", to: "d2", kind: "note", text: "칸반 카드 밀도 수정 후 스크린샷 공유 부탁합니다.", at: "6분 전", unread: true },
+        { id: 39, from: "q", to: "m", kind: "reply", text: "빌드 · 통합 테스트 17건 통과했습니다.", at: "12분 전", unread: false },
+        { id: 38, from: "e1", to: "e2", kind: "note", text: "키 순서 보존 테스트 케이스 추가 부탁합니다.", at: "15분 전", unread: true },
+        { id: 37, from: "l1", to: "m", kind: "notice", text: "librian 인덱서 증분 갱신 배포 준비가 끝났습니다.", at: "18분 전", unread: false },
+    ];
+    const STATUS = { working: ["작업 중", "accent"], blocked: ["막힘", "danger"], waiting: ["대기 중", "warn"], finished: ["완료", "ok"], idle: ["유휴", "idle"] };
+    const KIND = { question: "질문", reply: "답변", note: "메모", notice: "공지" };
+    const VARIANTS = {
+        list: { label: "현재 목록", hint: "현재 목록: 프로젝트별 카드와 위쪽 겹침 경고 한 줄. 비교 기준선입니다.", lead: "현재 화면 그대로입니다. 카드를 누르면 오른쪽 상세가 바뀝니다." },
+        a: { label: "안 A · 관계도", hint: "안 A: 파일 · 에이전트 · 작업을 3열로 잇고 메시지를 화살표로 그립니다. 구현 시 @xyflow/react.", lead: "노드를 누르거나 끌어 보세요. 오른쪽 위 문제만 강조를 누르면 막힘과 겹침에 이어진 것만 남습니다." },
+        b: { label: "안 B · 실시간 흐름", hint: "안 B: 메시지와 체크인이 빛으로 움직이고, 답을 기다리는 질문은 고리가 뜁니다. 구현 시 2D canvas, 라이브러리 없음.", lead: "예시 이벤트가 계속 재생됩니다. 원을 누르면 오른쪽 상세가 바뀌고, 오른쪽 아래 기록 행을 눌러도 됩니다." },
+        ab: { label: "안 A+B · 관계도+흐름", hint: "안 A+B: 3열 관계도 위에 메시지 이동 빛·체크인 파문·답변 대기 맥박·30분 활동 바를 결합했습니다. 구현 시 @xyflow/react + SVG 오버레이.", lead: "관계도 노드를 끌어 보면서 날아가는 메시지 빛이 경로를 따라오는지, 문제만 강조와 일시정지, 하단 실시간 기록 칩을 눌러 보세요." },
+        sp: { label: "안 E · 공간 맵", hint: "안 E: 과한 SF·카드 테두리를 빼고 부드러운 발광 원형 코어 + 테두리 없는 3줄 정보 + 단일 프로젝트 집중 뷰. 구현 시 SVG + DOM 오버레이 (0 kB).", lead: "좌측 레일에서 프로젝트(npm.concos / 전체 프로젝트)를 전환해 보고, 원형 코어를 끌거나 텍스트 안의 #작업명을 직접 눌러 보세요." },
+        cosmos: { label: "안 D · 우주 성좌", hint: "안 D: 프로젝트 성운·행성(에이전트)·공전 위성(작업)·붉은 겹침 아크·혜성 메시지. 구현 시 순수 2D canvas (0 kB).", lead: "행성·위성·붉은 겹침 다이아·성계 중심을 눌러 보거나, 행성을 드래그해 궤도를 옮기고 심우주/성도·문제만 강조를 전환해 보세요." },
+        c: { label: "안 C · 대기실 오피스", hint: "안 C: 프로젝트 방과 에이전트 책상, 벽 보드 작업, 안 읽은 메시지 말풍선. 구현 시 Konva 또는 SVG.", lead: "책상, 벽 보드 메모, 말풍선, 빨간 점선을 눌러 보세요." },
+    };
+
+    // ---------- derived ----------
+    const FILES = [];
+    AGENTS.forEach((a) => a.editing.forEach((p) => {
+        let f = FILES.find((x) => x.path === p);
+        if(!f) { f = { path: p, project: a.project, editors: [] }; FILES.push(f); }
+        f.editors.push(a.id);
+    }));
+    FILES.forEach((f) => { f.overlap = f.editors.length > 1; });
+    const agentById = (id) => AGENTS.find((a) => a.id === id);
+    const taskById = (id) => TASKS.find((t) => t.id === id);
+    const fileByPath = (p) => FILES.find((f) => f.path === p);
+    const msgById = (id) => MESSAGES.find((m) => m.id === id);
+    const isHotMsg = (m) => m.unread && m.kind === "question";
+
+    const PROBLEM = new Set();
+    AGENTS.forEach((a) => { if(a.status === "blocked") { PROBLEM.add("a:" + a.id); if(a.task) PROBLEM.add("t:" + a.task); } });
+    FILES.forEach((f) => { if(f.overlap) { PROBLEM.add("f:" + f.path); f.editors.forEach((id) => PROBLEM.add("a:" + id)); } });
+    MESSAGES.forEach((m) => { if(isHotMsg(m)) { PROBLEM.add("m:" + m.id); PROBLEM.add("a:" + m.from); PROBLEM.add("a:" + m.to); } });
+    TASKS.forEach((t) => { if(t.status === "waiting") { PROBLEM.add("t:" + t.id); t.on.forEach((id) => PROBLEM.add("a:" + id)); } });
+
+    // ---------- helpers ----------
+    const $ = (s, r = document) => r.querySelector(s);
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const base = (p) => p.split("/").pop();
+    const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+    const short = (a) => a.name.split(" ").pop();
+    const splitKey = (k) => { const i = k.indexOf(":"); return [k.slice(0, i), k.slice(i + 1)]; };
+    const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let toastTimer = 0;
+    function toast(text) {
+        const el = $("#toast");
+        el.textContent = text;
+        el.classList.add("on");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove("on"), 1800);
+    }
+
+    const S = { variant: "list", lastCanvas: "sp", sel: "a:d1", project: "concos" };
+
+    function select(key) {
+        S.sel = key;
+        renderInspector();
+        refreshActive();
+    }
+
+    // ---------- inspector (DOM) ----------
+    function pill(status) {
+        const [label, tone] = STATUS[status];
+        return `<span class="pill t-${tone}"><i></i>${label}</span>`;
+    }
+    function chip(key, label, tone) {
+        return `<button type="button" class="chip ${tone ? "t-" + tone : ""}" data-go="${esc(key)}">${esc(label)}</button>`;
+    }
+    function box(title, inner) {
+        return `<div class="box"><div class="box-h">${title}</div>${inner}</div>`;
+    }
+    function msgRow(m, dir) {
+        const other = agentById(dir === "in" ? m.from : m.to).name;
+        const head = `${dir === "in" ? "받음" : "보냄"} · ${KIND[m.kind]} · ${dir === "in" ? other + "에게서" : other + "에게"} · ${m.at}`;
+        return `<button type="button" class="msg-row" data-go="m:${m.id}"><span class="mr-h">${esc(head)}</span><span>${esc(trunc(m.text, 60))}</span></button>`;
+    }
+    function renderInspector() {
+        const [type, id] = splitKey(S.sel);
+        let head = "";
+        let body = "";
+        if(type === "a") {
+            const a = agentById(id);
+            const t = a.task ? taskById(a.task) : null;
+            const inbox = MESSAGES.filter((m) => m.to === a.id && m.unread);
+            const sent = MESSAGES.filter((m) => m.from === a.id && m.unread);
+            head = `<span class="insp-title">${esc(a.name)}</span>${pill(a.status)}`;
+            let cur = t ? `<div class="chips">${chip("t:" + t.id, "#" + t.id + " " + t.title)}</div>` : `<p class="muted">${esc(a.summary || "진행 중인 작업 없음")}</p>`;
+            if(a.blocker) cur += `<div class="alert t-danger"><b>막힘 (${esc(a.updated)})</b><span>${esc(a.blocker)}</span></div>`;
+            body += box("현재 작업", cur);
+            const files = a.editing.map((p) => {
+                const others = fileByPath(p).editors.filter((x) => x !== a.id).map((x) => short(agentById(x)));
+                return chip("f:" + p, base(p) + (others.length ? " · 겹침: " + others.join(", ") : ""), others.length ? "danger" : "");
+            }).join("");
+            body += box(`수정 중인 파일 (${a.editing.length})`, files ? `<div class="chips">${files}</div>` : `<p class="muted">-</p>`);
+            const rows = inbox.map((m) => msgRow(m, "in")).concat(sent.map((m) => msgRow(m, "out"))).join("");
+            body += box(`안 읽은 메시지 (${inbox.length + sent.length})`, rows || `<p class="muted">-</p>`);
+            body += box("세션 요약", `<dl class="kv"><dt>클라이언트</dt><dd>${esc(a.client)}</dd><dt>프로젝트</dt><dd>${esc(PROJECTS.find((p) => p.id === a.project).name)}</dd><dt>역할</dt><dd>${esc(a.role)}</dd><dt>컨텍스트</dt><dd>${esc(a.ctx)}</dd><dt>갱신</dt><dd>${esc(a.updated)}</dd></dl><div class="acts"><button type="button" class="btn-soft" data-toast="깨우기는 시안이라 동작하지 않습니다.">깨우기</button><button type="button" class="btn-soft" data-toast="실제 화면에서는 이 에이전트의 작업 칸반으로 이동합니다.">작업 칸반에서 보기</button></div>`);
+        }
+        else if(type === "t") {
+            const t = taskById(Number(id));
+            const tone = t.status === "waiting" ? "warn" : "accent";
+            head = `<span class="insp-title">#${t.id} ${esc(t.title)}</span><span class="pill t-${tone}"><i></i>${t.status === "waiting" ? "대기 중" : "진행 중"}</span>`;
+            const on = t.on.map((x) => chip("a:" + x, agentById(x).name + (t.working.includes(x) ? " · 작업 중" : ""))).join("");
+            body += box(`배정 (${t.on.length})`, on ? `<div class="chips">${on}</div>` : `<p class="muted">배정된 에이전트가 없습니다.</p>`);
+            if(t.waiting_on) body += box("대기 사유", `<div class="alert t-warn"><span>${esc(t.waiting_on)}</span></div>`);
+            const blockers = t.on.map(agentById).filter((a) => a.blocker);
+            if(blockers.length) body += box("막힘", blockers.map((a) => `<div class="alert t-danger"><b>${esc(a.name)}</b><span>${esc(a.blocker)}</span></div>`).join(""));
+            const files = [...new Set(t.on.flatMap((x) => agentById(x).editing))];
+            body += box(`관련 파일 (${files.length})`, files.length ? `<div class="chips">${files.map((p) => chip("f:" + p, base(p), fileByPath(p).overlap ? "danger" : "")).join("")}</div>` : `<p class="muted">-</p>`);
+        }
+        else if(type === "f") {
+            const f = fileByPath(id);
+            head = `<span class="insp-title mono">${esc(base(f.path))}</span>${f.overlap ? `<span class="pill t-danger"><i></i>겹침 ${f.editors.length}</span>` : ""}`;
+            body += box("경로", `<span class="mono">${esc(f.path)}</span>`);
+            body += box(`편집 중인 에이전트 (${f.editors.length})`, `<div class="chips">${f.editors.map((x) => chip("a:" + x, agentById(x).name, agentById(x).status === "blocked" ? "danger" : "")).join("")}</div>`);
+            if(f.overlap) body += box("주의", `<div class="alert t-danger"><span>두 에이전트가 같은 파일을 고치고 있습니다. 한쪽이 먼저 마친 뒤 이어서 작업하도록 조율하세요.</span></div>`);
+        }
+        else if(type === "m") {
+            const m = msgById(Number(id));
+            head = `<span class="insp-title">메시지 #${m.id}</span><span class="pill ${isHotMsg(m) ? "t-accent" : "t-idle"}"><i></i>${KIND[m.kind]}</span>`;
+            body += box("보낸 이 · 받는 이", `<div class="chips">${chip("a:" + m.from, agentById(m.from).name)}<span class="muted">→</span>${chip("a:" + m.to, agentById(m.to).name)}</div>`);
+            body += box(m.at, `<span>${esc(m.text)}</span>` + (m.unread ? `<div class="alert t-accent"><span>${esc(agentById(m.to).name)}이(가) 아직 읽지 않았습니다.</span></div>` : ""));
+        }
+        else if(type === "p") {
+            const p = PROJECTS.find((x) => x.id === id);
+            const ags = AGENTS.filter((a) => a.project === p.id);
+            const ts = TASKS.filter((t) => t.project === p.id);
+            head = `<span class="insp-title">${esc(p.name)}</span>`;
+            body += box(`에이전트 (${ags.length})`, `<div class="chips">${ags.map((a) => chip("a:" + a.id, a.name + " · " + STATUS[a.status][0], a.status === "blocked" ? "danger" : "")).join("")}</div>`);
+            body += box(`작업 (${ts.length})`, `<div class="chips">${ts.map((t) => chip("t:" + t.id, "#" + t.id + " " + t.title, t.status === "waiting" ? "warn" : "")).join("")}</div>`);
+        }
+        $("#insp-head").innerHTML = head;
+        $("#insp-body").innerHTML = body;
+    }
+
+    // ---------- baseline list ----------
+    function renderList() {
+        const overlaps = FILES.filter((f) => f.overlap).map((f) => `${base(f.path)} (${f.editors.map((x) => agentById(x).name).join(", ")})`);
+        let html = `<div class="notice"><b>주의</b><span>편집 겹침: ${esc(overlaps.join(" · "))}</span></div>`;
+        PROJECTS.forEach((p) => {
+            const ags = AGENTS.filter((a) => a.project === p.id);
+            html += `<div class="grp-h"><svg class="ico" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>${esc(p.name)} <span class="cnt">${ags.length}</span></div><div class="cards">`;
+            ags.forEach((a) => {
+                const t = a.task ? taskById(a.task) : null;
+                const pend = MESSAGES.filter((m) => m.to === a.id && m.unread).length;
+                html += `<button type="button" class="card ${S.sel === "a:" + a.id ? "sel" : ""}" data-go="a:${a.id}">
+                    <span class="card-top"><span class="card-name">${esc(a.name)}</span>${pill(a.status)}</span>
+                    <span class="card-sub">${esc(a.client)}${pend ? " · 대기 " + pend : ""} · ${esc(a.updated)}</span>
+                    <span class="card-task">${t ? "#" + t.id + " " + esc(t.title) : esc(a.summary || "진행 중인 작업 없음")}</span>
+                    ${a.blocker ? `<span class="card-blk">막힘: ${esc(a.blocker)}</span>` : ""}
+                    <span class="card-sub">컨텍스트 ${esc(a.ctx)}</span>
+                </button>`;
+            });
+            html += `</div>`;
+        });
+        $("#list-scroll").innerHTML = html;
+    }
+
+    // ---------- pan / zoom for SVG views ----------
+    function makeSvgView(svg, root, state, opts) {
+        let drag = null;
+        const apply = () => root.setAttribute("transform", `translate(${state.view.x},${state.view.y}) scale(${state.view.k})`);
+        state.apply = apply;
+        state.fit = () => {
+            const w = svg.clientWidth, h = svg.clientHeight;
+            if(!w || !h) return;
+            const bb = (opts.fitEl || root).getBBox();
+            const padX = opts.padX ?? 36;
+            const padTop = opts.padTop ?? 36;
+            const padBottom = opts.padBottom ?? 76;
+            const aw = Math.max(100, w - padX * 2);
+            const ah = Math.max(100, h - padTop - padBottom);
+            const fitK = Math.min(aw / bb.width, ah / bb.height, 1.35);
+            const k = Math.max(fitK, Math.min(state.minK || 0, aw / bb.width));
+            state.view.k = k;
+            state.view.x = padX + (aw - bb.width * k) / 2 - bb.x * k;
+            state.view.y = bb.height * k > ah ? padTop - bb.y * k : padTop + (ah - bb.height * k) / 2 - bb.y * k;
+            apply();
+        };
+        state.zoom = (f, cx, cy) => {
+            const w = svg.clientWidth, h = svg.clientHeight;
+            if(cx == null) { cx = w / 2; cy = h / 2; }
+            const k2 = Math.min(2.6, Math.max(0.35, state.view.k * f));
+            state.view.x = cx - (cx - state.view.x) * (k2 / state.view.k);
+            state.view.y = cy - (cy - state.view.y) * (k2 / state.view.k);
+            state.view.k = k2;
+            apply();
+        };
+        svg.addEventListener("pointerdown", (e) => {
+            if(e.button !== 0) return;
+            const el = e.target.closest("[data-key]");
+            const key = el ? el.dataset.key : null;
+            const canDrag = !!(el && el.dataset.drag === "1" && opts.onDragNode);
+            drag = { key, canDrag, sx: e.clientX, sy: e.clientY, moved: false, view: { ...state.view }, orig: canDrag ? { ...state.pos[key] } : null };
+            svg.setPointerCapture(e.pointerId);
+            if(!key) svg.classList.add("panning");
+        });
+        svg.addEventListener("pointermove", (e) => {
+            if(!drag) { if(opts.onHover) opts.onHover(e); return; }
+            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+            if(!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+            if(!drag.moved) return;
+            if(drag.canDrag) {
+                state.pos[drag.key] = { x: drag.orig.x + dx / state.view.k, y: drag.orig.y + dy / state.view.k };
+                opts.onDragNode();
+            }
+            else if(!drag.key || !drag.canDrag) {
+                state.view.x = drag.view.x + dx;
+                state.view.y = drag.view.y + dy;
+                apply();
+            }
+        });
+        const end = () => {
+            if(drag && !drag.moved && drag.key) select(drag.key);
+            drag = null;
+            svg.classList.remove("panning");
+        };
+        svg.addEventListener("pointerup", end);
+        svg.addEventListener("pointercancel", () => { drag = null; svg.classList.remove("panning"); });
+        svg.addEventListener("wheel", (e) => {
+            if(!e.ctrlKey) return;
+            e.preventDefault();
+            const r = svg.getBoundingClientRect();
+            state.zoom(e.deltaY < 0 ? 1.12 : 0.89, e.clientX - r.left, e.clientY - r.top);
+        }, { passive: false });
+    }
+
+    // ---------- option A: relationship graph ----------
+    const NW = { f: 200, a: 220, t: 220 };
+    const NH = { f: 36, a: 60, t: 50 };
+    const COLX = { f: 20, a: 260, t: 610 };
+    const ROW = 68;
+    const A = { pos: {}, view: { x: 0, y: 0, k: 1 }, problems: false, hover: null, fitted: false, minK: 0 };
+    const AB = {
+        pos: {}, view: { x: 0, y: 0, k: 1 }, problems: false, hover: null, fitted: false, minK: 0,
+        playing: !REDUCED, speed: 1, step: 0, timer: 0, raf: 0,
+        pulses: [], ripples: [], log: [],
+        activity: [2, 3, 1, 4, 2, 5, 3, 2, 6, 4, 3, 2, 5, 7, 4, 3, 2, 4, 6, 5, 3, 4, 2, 5, 6, 4, 7, 5, 3, 4],
+    };
+
+    function computeGraphLayout() {
+        const pos = {};
+        let y = 50;
+        PROJECTS.forEach((p) => {
+            const ags = AGENTS.filter((a) => a.project === p.id);
+            const fs = FILES.filter((f) => f.project === p.id);
+            const ts = TASKS.filter((t) => t.project === p.id);
+            const top = y + 44;
+            const rowOf = {};
+            ags.forEach((a, i) => { rowOf[a.id] = i; pos["a:" + a.id] = { x: COLX.a, y: top + i * ROW }; });
+            const place = (items, desired, keyFn, col, yOff) => {
+                const used = new Set();
+                let max = -1;
+                items.forEach((it) => {
+                    let r = desired(it);
+                    if(r == null) r = 0;
+                    while(used.has(r)) r++;
+                    used.add(r);
+                    max = Math.max(max, r);
+                    pos[keyFn(it)] = { x: col, y: top + r * ROW + yOff };
+                });
+                return max + 1;
+            };
+            const fr = place(fs, (f) => rowOf[f.editors[0]], (f) => "f:" + f.path, COLX.f, 13);
+            const tr = place(ts.filter((t) => t.on.length).concat(ts.filter((t) => !t.on.length)), (t) => (t.on.length ? rowOf[t.on[0]] : ags.length), (t) => "t:" + t.id, COLX.t, 6);
+            const rows = Math.max(ags.length, fr, tr, 1);
+            y = top + rows * ROW + 34;
+        });
+        return pos;
+    }
+    const layoutA = () => { A.pos = computeGraphLayout(); };
+    const layoutAB = () => { AB.pos = computeGraphLayout(); };
+    const boxFrom = (pos, key) => { const p = pos[key]; const t = key[0]; return { x: p.x, y: p.y, w: NW[t], h: NH[t] }; };
+    const msgCubic = (pos, m, i) => {
+        const sb = boxFrom(pos, "a:" + m.from), tb = boxFrom(pos, "a:" + m.to);
+        const sx = sb.x + sb.w, sy = sb.y + sb.h / 2 - 12, tx = tb.x + tb.w, ty = tb.y + tb.h / 2 - 4;
+        const bx = Math.max(sx, tx) + 44 + i * 18;
+        return { x0: sx, y0: sy, x1: bx, y1: sy, x2: bx, y2: ty, x3: tx + 2, y3: ty, bx };
+    };
+    const cubicPt = (c, t) => {
+        const u = 1 - t;
+        return {
+            x: u * u * u * c.x0 + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t * t * t * c.x3,
+            y: u * u * u * c.y0 + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t * t * t * c.y3,
+        };
+    };
+    const hcurve = (x1, y1, x2, y2) => { const dx = Math.max(40, Math.abs(x2 - x1) / 2); return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`; };
+    function svgPill(x, y, label, tone) {
+        const w = label.length * 11 + 18;
+        return `<g class="t-${tone}" transform="translate(${x - w},${y})"><rect class="sp" width="${w}" height="20" rx="10"/><text class="sp-t" x="${w / 2}" y="14" text-anchor="middle">${esc(label)}</text></g>`;
+    }
+    function edgeLabel(x, y, text, cls) {
+        const w = text.length * 11 + 14;
+        return `<g class="e-lbl ${cls || ""}" transform="translate(${x - w / 2},${y - 10})" style="pointer-events:none"><rect width="${w}" height="20" rx="10"/><text x="${w / 2}" y="14" text-anchor="middle">${esc(text)}</text></g>`;
+    }
+    function renderGraph(state, targetEl, mp) {
+        const boxOf = (k) => boxFrom(state.pos, k);
+        const dim = (k) => (state.problems && !PROBLEM.has(k) ? " dim" : "");
+        let lanes = "", edges = "", labels = "", nodes = "";
+        PROJECTS.forEach((p) => {
+            const keys = Object.keys(state.pos).filter((k) => {
+                const [t, id] = splitKey(k);
+                if(t === "a") return agentById(id).project === p.id;
+                if(t === "t") return taskById(Number(id)).project === p.id;
+                return fileByPath(id).project === p.id;
+            });
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+            keys.forEach((k) => { const b = boxOf(k); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
+            x0 -= 20; y0 -= 44; x1 += 20; y1 += 18;
+            const n = AGENTS.filter((a) => a.project === p.id).length;
+            lanes += `<g><rect class="lane-r" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="18"/><text class="lane-t" data-key="p:${p.id}" x="${x0 + 16}" y="${y0 + 24}">${esc(p.name)}</text><text class="lane-c" x="${x0 + 16 + p.name.length * 8.4 + 10}" y="${y0 + 24}">에이전트 ${n}</text></g>`;
+        });
+        const colHead = `<text class="col-h" x="${COLX.f}" y="26">편집 중인 파일</text><text class="col-h" x="${COLX.a}" y="26">에이전트</text><text class="col-h" x="${COLX.t}" y="26">작업</text>`;
+
+        FILES.forEach((f) => f.editors.forEach((aid) => {
+            const fb = boxOf("f:" + f.path), ab = boxOf("a:" + aid);
+            const prob = f.overlap;
+            edges += `<path class="e e-edit${prob ? " hot" : ""}${state.problems && !prob ? " dim" : ""}" data-a="f:${esc(f.path)}" data-b="a:${aid}" d="${hcurve(fb.x + fb.w, fb.y + fb.h / 2, ab.x, ab.y + ab.h / 2)}"/>`;
+        }));
+        TASKS.forEach((t) => t.on.forEach((aid) => {
+            const ab = boxOf("a:" + aid), tb = boxOf("t:" + t.id);
+            const work = t.working.includes(aid);
+            const prob = PROBLEM.has("t:" + t.id) && PROBLEM.has("a:" + aid);
+            const x1 = ab.x + ab.w, y1 = ab.y + ab.h / 2 + 10, x2 = tb.x - 2, y2 = tb.y + tb.h / 2;
+            edges += `<path class="e e-task${work ? " work" : ""}${state.problems && !prob ? " dim" : ""}" data-a="a:${aid}" data-b="t:${t.id}" marker-end="url(#${mp}-task)" d="${hcurve(x1, y1, x2, y2)}"/>`;
+            labels += `<g class="${state.problems && !prob ? "dim" : ""}" data-a="a:${aid}" data-b="t:${t.id}">${edgeLabel(x2 - 40, y2 - 14, work ? "작업 중" : "배정", "")}</g>`;
+        }));
+        MESSAGES.forEach((m, i) => {
+            const c = msgCubic(state.pos, m, i);
+            const hot = isHotMsg(m);
+            const d = `M${c.x0},${c.y0} C${c.x1},${c.y1} ${c.x2},${c.y2} ${c.x3},${c.y3}`;
+            edges += `<g class="e-msg-g${state.problems && !hot ? " dim" : ""}" data-key="m:${m.id}" data-a="a:${m.from}" data-b="a:${m.to}"><path class="hit" d="${d}"/><path class="e e-msg${hot ? " hot" : ""}" d="${d}" marker-end="url(#${hot ? mp + "-hot" : mp + "-msg"})"/></g>`;
+            if(hot) labels += `<g data-a="a:${m.from}" data-b="a:${m.to}">${edgeLabel(c.bx - 2, (c.y0 + c.y3) / 2, "질문 · 안 읽음", "hot")}</g>`;
+        });
+
+        FILES.forEach((f) => {
+            const b = boxOf("f:" + f.path), k = "f:" + f.path;
+            nodes += `<g class="n n-file${f.overlap ? " hot" : ""}${S.sel === k ? " sel" : ""}${dim(k)}" data-key="${esc(k)}" data-drag="1" transform="translate(${b.x},${b.y})"><rect class="n-r" width="${b.w}" height="${b.h}" rx="8"/><text class="n-mono" x="12" y="23">${esc(trunc(base(f.path), 20))}</text>${f.overlap ? `<text class="n-warn" x="${b.w - 12}" y="23" text-anchor="end">겹침 ${f.editors.length}</text>` : ""}</g>`;
+        });
+        AGENTS.forEach((a) => {
+            const b = boxOf("a:" + a.id), k = "a:" + a.id;
+            const pend = MESSAGES.filter((m) => m.to === a.id && m.unread).length;
+            const [label, tone] = STATUS[a.status];
+            nodes += `<g class="n n-agent${S.sel === k ? " sel" : ""}${dim(k)}" data-key="${k}" data-drag="1" transform="translate(${b.x},${b.y})"><rect class="n-r" width="${b.w}" height="${b.h}" rx="12"/>${a.status === "blocked" ? `<rect class="n-stripe" x="0" y="8" width="4" height="${b.h - 16}" rx="2"/>` : ""}<text class="n-title" x="14" y="25">${esc(a.name)}</text><text class="n-sub" x="14" y="45">${esc(a.client)}${pend ? " · 대기 " + pend : ""}</text>${svgPill(b.w - 10, 10, label, tone)}</g>`;
+        });
+        TASKS.forEach((t) => {
+            const b = boxOf("t:" + t.id), k = "t:" + t.id;
+            const wait = t.status === "waiting";
+            nodes += `<g class="n n-task${wait ? " wait" : ""}${t.on.length ? "" : " unassigned"}${S.sel === k ? " sel" : ""}${dim(k)}" data-key="${k}" data-drag="1" transform="translate(${b.x},${b.y})"><rect class="n-r" width="${b.w}" height="${b.h}" rx="10"/><text class="n-sub" x="12" y="19">#${t.id}${wait ? " · 대기 중" : ""}${t.on.length ? "" : " · 배정 없음"}</text><text class="n-title" x="12" y="38">${esc(trunc(t.title, 17))}</text></g>`;
+        });
+        targetEl.innerHTML = colHead + lanes + edges + nodes + labels;
+        state.apply();
+        applyHoverGraph(targetEl, state.hover);
+    }
+    function applyHoverGraph(targetEl, hoverKey) {
+        targetEl.querySelectorAll("[data-a]").forEach((el) => {
+            el.classList.remove("faint", "lit");
+            if(!hoverKey) return;
+            const touches = el.dataset.a === hoverKey || el.dataset.b === hoverKey;
+            el.classList.add(touches ? "lit" : "faint");
+        });
+    }
+    const renderA = () => renderGraph(A, $("#root-a"), "ah-a");
+    const renderAB = () => { renderGraph(AB, $("#graph-ab"), "ah-ab"); abDrawFx(performance.now()); };
+    const applyHoverA = () => applyHoverGraph($("#root-a"), A.hover);
+    const applyHoverAB = () => applyHoverGraph($("#graph-ab"), AB.hover);
+
+    // ---------- option A+B live fx overlay (SVG layer sharing AB's transform) ----------
+    const abKindTone = (k) => (k === "question" ? "var(--accent)" : k === "reply" ? "var(--ok)" : "var(--text-muted)");
+    function abShouldAnimate() { return S.variant === "ab" && AB.playing && !document.hidden && !REDUCED; }
+    function abDrawFx(now) {
+        const fx = $("#fx-ab");
+        if(!fx) return;
+        let out = "";
+        // pulsing unanswered-question ring around recipient agent card
+        AGENTS.forEach((a) => {
+            const hasQ = MESSAGES.some((m) => m.to === a.id && isHotMsg(m));
+            if(!hasQ) return;
+            const b = boxFrom(AB.pos, "a:" + a.id);
+            const beat = REDUCED || !AB.playing ? 0.5 : (Math.sin(now / 260) + 1) / 2;
+            const pad = 4 + beat * 5;
+            const op = (0.28 + 0.52 * beat).toFixed(2);
+            out += `<rect class="ab-qring" x="${(b.x - pad).toFixed(1)}" y="${(b.y - pad).toFixed(1)}" width="${(b.w + pad * 2).toFixed(1)}" height="${(b.h + pad * 2).toFixed(1)}" rx="${(12 + pad * 0.5).toFixed(1)}" opacity="${op}"/>`;
+        });
+        // flying message pulses along the exact Bezier curves
+        AB.pulses = AB.pulses.filter((p) => {
+            if(p.t0 == null) p.t0 = now;
+            const t = Math.max(0, (now - p.t0) / (p.dur / AB.speed));
+            if(t >= 1) {
+                AB.ripples.push({ a: p.m.to, t0: now, color: abKindTone(p.m.kind) });
+                return false;
+            }
+            const idx = MESSAGES.findIndex((x) => x.id === p.m.id);
+            const c = msgCubic(AB.pos, p.m, Math.max(0, idx));
+            const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            const col = abKindTone(p.m.kind);
+            const dimPulse = AB.problems && !isHotMsg(p.m);
+            const op = dimPulse ? 0.22 : 0.92;
+            const t0 = Math.max(0, e - 0.18);
+            let d = "";
+            for(let s = 0; s <= 10; s++) {
+                const pt = cubicPt(c, t0 + (e - t0) * (s / 10));
+                d += (s === 0 ? "M" : "L") + pt.x.toFixed(1) + "," + pt.y.toFixed(1);
+            }
+            const head = cubicPt(c, e);
+            if(e > 0.01) out += `<path class="ab-pulse-tail" d="${d}" stroke="${col}" opacity="${(op * 0.72).toFixed(2)}"/>`;
+            out += `<circle class="ab-pulse-dot" cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="5.5" fill="${col}" opacity="${op}"/>`;
+            return true;
+        });
+        // check-in & arrival ripples around agent cards
+        AB.ripples = AB.ripples.filter((r) => {
+            if(r.t0 == null) r.t0 = now;
+            const t = Math.max(0, (now - r.t0) / 900);
+            if(t >= 1) return false;
+            const b = boxFrom(AB.pos, "a:" + r.a);
+            const pad = 2 + t * 18;
+            const op = ((1 - t) * (AB.problems && !PROBLEM.has("a:" + r.a) ? 0.2 : 0.9)).toFixed(2);
+            out += `<rect class="ab-ripple" x="${(b.x - pad).toFixed(1)}" y="${(b.y - pad).toFixed(1)}" width="${(b.w + pad * 2).toFixed(1)}" height="${(b.h + pad * 2).toFixed(1)}" rx="${(12 + pad * 0.4).toFixed(1)}" stroke="${r.color || "var(--accent)"}" opacity="${op}"/>`;
+            return true;
+        });
+        fx.innerHTML = out;
+    }
+    function abFrame(now) {
+        AB.raf = 0;
+        abDrawFx(now);
+        if(abShouldAnimate()) AB.raf = requestAnimationFrame(abFrame);
+    }
+    function abKick() {
+        if(abShouldAnimate()) { if(!AB.raf) AB.raf = requestAnimationFrame(abFrame); }
+        else { if(AB.raf) { cancelAnimationFrame(AB.raf); AB.raf = 0; } if(S.variant === "ab") abDrawFx(performance.now()); }
+    }
+    function abSchedule() {
+        clearTimeout(AB.timer);
+        if(abShouldAnimate()) AB.timer = setTimeout(abStep, 1700 / AB.speed);
+    }
+    function abRenderSpark() {
+        const el = $("#ab-spark");
+        if(!el) return;
+        const max = Math.max(...AB.activity, 1);
+        const bw = 92 / AB.activity.length;
+        el.innerHTML = AB.activity.map((v, i) => {
+            const h = Math.max(2, (v / max) * 20);
+            const fill = i === AB.activity.length - 1 ? "var(--accent)" : "var(--border)";
+            return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(21 - h).toFixed(1)}" width="${Math.max(1.2, bw - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="1" fill="${fill}"/>`;
+        }).join("");
+    }
+    function abRenderLog() {
+        const now = Date.now();
+        $("#ab-log").innerHTML = AB.log.map((e, i) => {
+            const sec = Math.round((now - e.at) / 1000);
+            const tm = e.label || (sec < 5 ? "방금" : sec + "초 전");
+            return `<li class="${i === 0 && e.fresh ? "fresh" : ""}"><button type="button" data-go="${esc(e.key)}"><span>${esc(e.text)}</span><span class="tm">${esc(tm)}</span></button></li>`;
+        }).join("");
+        $("#ab-state").textContent = REDUCED ? "정지" : AB.playing ? "재생 중" : "일시정지";
+    }
+    function abStep() {
+        const ev = SCRIPT[AB.step % SCRIPT.length];
+        AB.step++;
+        const now = performance.now();
+        if(ev.t === "msg") {
+            const m = msgById(ev.id);
+            AB.pulses.push({ m, t0: null, dur: 1500 });
+            AB.log.unshift({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, fresh: true, at: Date.now() });
+        }
+        else {
+            AB.ripples.push({ a: ev.a, t0: null, color: "var(--accent)" });
+            AB.log.unshift({ key: "a:" + ev.a, text: `${agentById(ev.a).name} · 체크인`, fresh: true, at: Date.now() });
+        }
+        AB.log = AB.log.slice(0, 5);
+        AB.activity[AB.activity.length - 1]++;
+        if(AB.step % 5 === 0) { AB.activity.shift(); AB.activity.push(0); }
+        abRenderSpark();
+        abRenderLog();
+        abSchedule();
+        abKick();
+    }
+    AB.log = MESSAGES.slice(0, 5).map((m) => ({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, label: m.at, at: 0 }));
+
+    // ---------- option C: waiting-room office ----------
+    const C = { view: { x: 0, y: 0, k: 1 }, fitted: false };
+    const ROOMS = [
+        { p: "concos", x: 30, y: 30, w: 610, h: 480, board: { x: 50, y: 74, w: 570, h: 92 } },
+        { p: "librian", x: 670, y: 30, w: 310, h: 220, board: { x: 690, y: 74, w: 270, h: 64 } },
+        { p: "env", x: 670, y: 280, w: 310, h: 230, board: { x: 690, y: 324, w: 270, h: 64 } },
+    ];
+    const DESKS = {
+        m: { x: 50, y: 214, w: 230, h: 96 }, d1: { x: 390, y: 214, w: 230, h: 96 },
+        q: { x: 50, y: 362, w: 230, h: 96 }, d2: { x: 390, y: 362, w: 230, h: 96 },
+        l1: { x: 715, y: 152, w: 220, h: 80 },
+        e1: { x: 686, y: 404, w: 136, h: 80 }, e2: { x: 834, y: 404, w: 136, h: 80 },
+    };
+    function renderC() {
+        let g = "";
+        ROOMS.forEach((r) => {
+            const p = PROJECTS.find((x) => x.id === r.p);
+            const ags = AGENTS.filter((a) => a.project === r.p);
+            const ts = TASKS.filter((t) => t.project === r.p);
+            g += `<rect class="room" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="18"/>`;
+            g += `<text class="room-t" data-key="p:${r.p}" x="${r.x + 18}" y="${r.y + 28}">${esc(p.name)}</text><text class="room-c" x="${r.x + 18 + p.name.length * 9 + 10}" y="${r.y + 28}">${ags.length}명 · 작업 ${ts.length}</text>`;
+            const b = r.board;
+            g += `<rect class="board" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10"/><text class="board-t" x="${b.x + 12}" y="${b.y + 16}">작업 보드</text>`;
+            const sw = Math.min(128, (b.w - 24 - (ts.length - 1) * 10) / Math.max(ts.length, 1));
+            ts.forEach((t, i) => {
+                const x = b.x + 12 + i * (sw + 10), y = b.y + 24, h = b.h - 32;
+                const who = t.on.length ? short(agentById(t.on[0])) : "배정 없음";
+                const k = "t:" + t.id;
+                g += `<g class="sticky${t.status === "waiting" ? " wait" : ""}${t.on.length ? "" : " unassigned"}${S.sel === k ? " sel" : ""}" data-key="${k}"><rect x="${x}" y="${y}" width="${sw}" height="${h}" rx="6"/><text class="s-id" x="${x + 8}" y="${y + 16}">#${t.id} · ${esc(t.status === "waiting" ? "대기 중" : who)}</text>${h > 40 ? `<text x="${x + 8}" y="${y + 34}">${esc(trunc(t.title, Math.floor(sw / 12.5)))}</text>` : ""}</g>`;
+            });
+        });
+        // overlap lines between desks
+        FILES.filter((f) => f.overlap).forEach((f) => {
+            const [a1, a2] = f.editors;
+            const d1 = DESKS[a1], d2 = DESKS[a2];
+            const c1 = { x: d1.x + d1.w / 2, y: d1.y + d1.h / 2 }, c2 = { x: d2.x + d2.w / 2, y: d2.y + d2.h / 2 };
+            let p1, p2;
+            if(Math.abs(c1.y - c2.y) < 10) { p1 = { x: Math.min(d1.x + d1.w, d2.x + d2.w) === d1.x + d1.w ? d1.x + d1.w : d1.x, y: c1.y }; p2 = { x: p1.x === d1.x + d1.w ? d2.x : d2.x + d2.w, y: c2.y }; }
+            else { p1 = { x: c1.x, y: c1.y < c2.y ? d1.y + d1.h : d1.y }; p2 = { x: c2.x, y: c1.y < c2.y ? d2.y : d2.y + d2.h }; }
+            const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+            const label = base(f.path);
+            const w = label.length * 7.2 + 16;
+            const k = "f:" + f.path;
+            g += `<g class="ov${S.sel === k ? " sel" : ""}" data-key="${esc(k)}"><line class="hitl" x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}"/><rect x="${mx - w / 2}" y="${my - 11}" width="${w}" height="22" rx="11"/><text x="${mx}" y="${my + 4}" text-anchor="middle">${esc(label)}</text></g>`;
+        });
+        // desks
+        AGENTS.forEach((a) => {
+            const d = DESKS[a.id];
+            const [label, tone] = STATUS[a.status];
+            const t = a.task ? taskById(a.task) : null;
+            const k = "a:" + a.id;
+            const small = d.w < 160;
+            g += `<g class="desk${a.status === "blocked" ? " blk" : ""}${S.sel === k ? " sel" : ""}" data-key="${k}" transform="translate(${d.x},${d.y})">
+                <rect class="chair" x="${d.w / 2 - 20}" y="${d.h + 5}" width="40" height="10" rx="5"/>
+                <rect class="d-r" width="${d.w}" height="${d.h}" rx="12"/>
+                <rect class="monitor" x="12" y="12" width="${small ? 26 : 34}" height="${small ? 18 : 22}" rx="3"/>
+                <rect class="monitor" x="${small ? 21 : 25}" y="${small ? 30 : 34}" width="8" height="3"/>
+                <g class="t-${tone}"><circle class="lamp t-${tone}" cx="${d.w - 18}" cy="22" r="6"/><text class="lamp-t" x="${d.w - 30}" y="26" text-anchor="end">${label}</text></g>
+                <text class="desk-n" x="12" y="${small ? 52 : 58}">${esc(small ? short(a) : a.name)}</text>
+                <text class="desk-s" x="12" y="${small ? 70 : 78}">${esc(t ? trunc("#" + t.id + " " + t.title, small ? 11 : 20) : trunc(a.summary || "작업 없음", small ? 11 : 20))}</text>
+            </g>`;
+        });
+        // unread bubbles
+        const placed = {};
+        MESSAGES.filter((m) => m.unread).forEach((m) => {
+            const d = DESKS[m.to];
+            const hot = isHotMsg(m);
+            const text = `${short(agentById(m.from))}의 ${KIND[m.kind]} · 안 읽음`;
+            const w = text.length * 11 + 16;
+            const n = placed[m.to] = (placed[m.to] || 0) + 1;
+            const x = d.x + d.w - w + 6, y = d.y - 30 - (n - 1) * 28;
+            const k = "m:" + m.id;
+            g += `<g class="bubble${hot ? " hot" : ""}${S.sel === k ? " sel" : ""}" data-key="${k}"><path d="M${x + w - 34},${y + 22} l8,9 l4,-9 z"/><rect x="${x}" y="${y}" width="${w}" height="24" rx="12"/><text x="${x + w / 2}" y="${y + 16}" text-anchor="middle">${esc(text)}</text></g>`;
+        });
+        $("#root-c").innerHTML = g;
+        C.apply();
+    }
+
+    // ---------- option B: live flow (2D canvas) ----------
+    const BW = 920, BH = 545;
+    const CLUSTERS = [
+        { p: "concos", cx: 320, cy: 262, r: 196 },
+        { p: "librian", cx: 760, cy: 135, r: 100 },
+        { p: "env", cx: 760, cy: 382, r: 110 },
+    ];
+    const BPOS = { m: { x: 242, y: 192 }, d1: { x: 405, y: 192 }, d2: { x: 405, y: 350 }, q: { x: 242, y: 350 }, l1: { x: 760, y: 150 }, e1: { x: 710, y: 392 }, e2: { x: 815, y: 392 } };
+    const BR = 27;
+    const SCRIPT = [{ t: "msg", id: 41 }, { t: "ci", a: "d2" }, { t: "msg", id: 40 }, { t: "ci", a: "l1" }, { t: "msg", id: 37 }, { t: "ci", a: "m" }, { t: "msg", id: 39 }, { t: "msg", id: 38 }, { t: "ci", a: "e1" }, { t: "ci", a: "d1" }];
+    const B = {
+        playing: !REDUCED, speed: 1, step: 0, timer: 0, raf: 0,
+        pulses: [], ripples: [], trails: [], log: [], view: { x: 0, y: 0, k: 1 },
+        activity: [2, 3, 1, 4, 2, 5, 3, 2, 6, 4, 3, 2, 5, 7, 4, 3, 2, 4, 6, 5, 3, 4, 2, 5, 6, 4, 7, 5, 3, 4],
+        cw: 0, ch: 0, dpr: 1, c: {},
+    };
+    const cv = $("#cv-b");
+    const ctx = cv.getContext("2d");
+    const FONT = "Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
+
+    function bColors() {
+        const cs = getComputedStyle(document.documentElement);
+        const g = (n) => cs.getPropertyValue(n).trim();
+        B.c = { bg: g("--bg"), surface: g("--surface"), s2: g("--surface-2"), border: g("--border"), text: g("--text"), muted: g("--text-muted"), accent: g("--accent"), ok: g("--ok"), warn: g("--warn"), danger: g("--danger"), idle: g("--idle") };
+    }
+    function bResize() {
+        const r = cv.getBoundingClientRect();
+        B.cw = r.width; B.ch = r.height;
+        B.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        cv.width = Math.round(r.width * B.dpr);
+        cv.height = Math.round(r.height * B.dpr);
+        bDraw(performance.now());
+    }
+    // canvas area left free for the legend (top) and the live log row (bottom)
+    const BIN = { t: 60, b: 58, l: 12, r: 12 };
+    function bXf() {
+        const aw = B.cw - BIN.l - BIN.r, ah = B.ch - BIN.t - BIN.b;
+        const s0 = Math.min(aw / BW, ah / BH);
+        const k = s0 * B.view.k;
+        return { k, ox: BIN.l + (aw - BW * k) / 2 + B.view.x, oy: BIN.t + (ah - BH * k) / 2 + B.view.y };
+    }
+    function ctrlPt(a, b, bend) {
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        return { x: mx - (dy / len) * len * bend, y: my + (dx / len) * len * bend };
+    }
+    const qpt = (a, c, b, t) => ({ x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x, y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y });
+    const kindColor = (k) => (k === "question" ? B.c.accent : k === "reply" ? B.c.ok : B.c.muted);
+    function edgeEnds(m) {
+        const a = BPOS[m.from], b = BPOS[m.to];
+        const c = ctrlPt(a, b, 0.18);
+        return { a, b, c };
+    }
+    function strokeCurve(a, c, b, t0, t1) {
+        ctx.beginPath();
+        const steps = 24;
+        for(let i = 0; i <= steps; i++) {
+            const t = t0 + (t1 - t0) * (i / steps);
+            const p = qpt(a, c, b, t);
+            if(i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+        }
+        ctx.stroke();
+    }
+    function arrowHead(a, c, b, color) {
+        const p1 = qpt(a, c, b, 0.86), p2 = qpt(a, c, b, 0.9);
+        const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(p2.x + Math.cos(ang) * 6, p2.y + Math.sin(ang) * 6);
+        ctx.lineTo(p2.x + Math.cos(ang + 2.5) * 7, p2.y + Math.sin(ang + 2.5) * 7);
+        ctx.lineTo(p2.x + Math.cos(ang - 2.5) * 7, p2.y + Math.sin(ang - 2.5) * 7);
+        ctx.fill();
+    }
+    function pillText(x, y, text, fg, bgc, stroke) {
+        ctx.font = `700 11px ${FONT}`;
+        const w = ctx.measureText(text).width + 14;
+        ctx.fillStyle = bgc;
+        ctx.beginPath();
+        ctx.roundRect(x - w / 2, y - 10, w, 20, 10);
+        ctx.fill();
+        if(stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+        ctx.fillStyle = fg;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, x, y + 0.5);
+    }
+    function bDraw(now) {
+        if(!B.cw) return;
+        const c = B.c;
+        ctx.setTransform(B.dpr, 0, 0, B.dpr, 0, 0);
+        ctx.clearRect(0, 0, B.cw, B.ch);
+        const { k, ox, oy } = bXf();
+        ctx.setTransform(B.dpr * k, 0, 0, B.dpr * k, B.dpr * ox, B.dpr * oy);
+
+        // project clusters
+        CLUSTERS.forEach((cl) => {
+            const p = PROJECTS.find((x) => x.id === cl.p);
+            const n = AGENTS.filter((a) => a.project === cl.p).length;
+            ctx.beginPath();
+            ctx.arc(cl.cx, cl.cy, cl.r, 0, Math.PI * 2);
+            ctx.fillStyle = c.s2;
+            ctx.fill();
+            ctx.setLineDash([6, 6]);
+            ctx.strokeStyle = c.border;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.font = `800 13px ${FONT}`;
+            ctx.fillStyle = c.text;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillText(`${p.name} · ${n}명`, cl.cx, cl.cy - cl.r + 26);
+        });
+
+        // standing message lines (complete at rest)
+        MESSAGES.forEach((m) => {
+            const { a, b, c: cp } = edgeEnds(m);
+            const hot = isHotMsg(m);
+            ctx.globalAlpha = hot ? 0.9 : 0.22;
+            ctx.strokeStyle = hot ? c.accent : c.muted;
+            ctx.lineWidth = hot ? 2 : 1.2;
+            if(hot) ctx.setLineDash([7, 5]);
+            strokeCurve(a, cp, b, 0.14, 0.84);
+            ctx.setLineDash([]);
+            arrowHead(a, cp, b, hot ? c.accent : c.muted);
+            ctx.globalAlpha = 1;
+        });
+        // trails of recently delivered messages
+        B.trails = B.trails.filter((tr) => now - tr.t < 5000);
+        B.trails.forEach((tr) => {
+            const { a, b, c: cp } = edgeEnds(tr.m);
+            ctx.globalAlpha = 0.6 * (1 - (now - tr.t) / 5000);
+            ctx.strokeStyle = kindColor(tr.m.kind);
+            ctx.lineWidth = 2.4;
+            strokeCurve(a, cp, b, 0.14, 0.84);
+            ctx.globalAlpha = 1;
+        });
+
+        // overlap lines
+        FILES.filter((f) => f.overlap).forEach((f) => {
+            const a = BPOS[f.editors[0]], b = BPOS[f.editors[1]];
+            ctx.strokeStyle = c.danger;
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            pillText((a.x + b.x) / 2, (a.y + b.y) / 2 + (Math.abs(a.x - b.x) < 10 ? 12 : 0), base(f.path), c.danger, c.surface, c.danger);
+        });
+
+        // pulses
+        B.pulses = B.pulses.filter((p) => {
+            if(p.t0 == null) p.t0 = now;
+            const t = Math.max(0, (now - p.t0) / (p.dur / B.speed));
+            const { a, b, c: cp } = edgeEnds(p.m);
+            const col = kindColor(p.m.kind);
+            if(t >= 1) {
+                B.trails.push({ m: p.m, t: now });
+                B.ripples.push({ a: p.m.to, t0: now, color: col });
+                return false;
+            }
+            const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            const head = 0.14 + 0.7 * e;
+            ctx.strokeStyle = col;
+            ctx.lineWidth = 3;
+            ctx.globalAlpha = 0.85;
+            strokeCurve(a, cp, b, Math.max(0.14, head - 0.2), head);
+            ctx.globalAlpha = 1;
+            const hp = qpt(a, cp, b, head);
+            ctx.fillStyle = col;
+            ctx.beginPath();
+            ctx.arc(hp.x, hp.y, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+            return true;
+        });
+        // ripples (check-in or arrival)
+        B.ripples = B.ripples.filter((r) => {
+            if(r.t0 == null) r.t0 = now;
+            const t = Math.max(0, (now - r.t0) / 900);
+            if(t >= 1) return false;
+            const p = BPOS[r.a];
+            ctx.globalAlpha = 1 - t;
+            ctx.strokeStyle = r.color || c.accent;
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, BR + 4 + t * 26, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            return true;
+        });
+
+        // agents
+        AGENTS.forEach((a) => {
+            const p = BPOS[a.id];
+            const [label, tone] = STATUS[a.status];
+            const col = c[tone];
+            const waitingQ = MESSAGES.some((m) => m.to === a.id && isHotMsg(m));
+            if(waitingQ) {
+                const beat = REDUCED || !B.playing ? 0.5 : (Math.sin(now / 260) + 1) / 2;
+                ctx.strokeStyle = c.accent;
+                ctx.globalAlpha = 0.35 + 0.5 * beat;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, BR + 9 + beat * 6, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+                pillText(p.x + 44, p.y - 36, "질문 1 · 안 읽음", c.surface, c.accent);
+            }
+            if(a.status === "blocked") {
+                ctx.strokeStyle = c.danger;
+                ctx.setLineDash([4, 4]);
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, BR + 7, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+            if(S.sel === "a:" + a.id) {
+                ctx.strokeStyle = c.accent;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, BR + (a.status === "blocked" ? 12 : 6), 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, BR, 0, Math.PI * 2);
+            ctx.fillStyle = c.surface;
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = col;
+            ctx.stroke();
+            ctx.fillStyle = c.text;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.font = `800 12px ${FONT}`;
+            ctx.fillText(short(a), p.x, p.y + 0.5);
+            ctx.textBaseline = "alphabetic";
+            ctx.font = `600 12px ${FONT}`;
+            ctx.fillStyle = c.text;
+            ctx.fillText(a.name, p.x, p.y + BR + 18);
+            ctx.font = `800 11px ${FONT}`;
+            ctx.fillStyle = col;
+            ctx.fillText(label, p.x, p.y + BR + 33);
+        });
+
+        // activity strip
+        const sx = 60, sy = 500, sw = BW - 120, sh = 34;
+        ctx.font = `600 11.5px ${FONT}`;
+        ctx.fillStyle = c.muted;
+        ctx.textAlign = "left";
+        ctx.fillText("최근 30분 활동 (분당 이벤트)", sx, sy - 8);
+        const max = Math.max(...B.activity, 1);
+        const bw = sw / B.activity.length;
+        B.activity.forEach((v, i) => {
+            const h = Math.max(2, (v / max) * sh);
+            ctx.fillStyle = i === B.activity.length - 1 ? c.accent : c.border;
+            ctx.beginPath();
+            ctx.roundRect(sx + i * bw + 2, sy + sh - h, bw - 4, h, 2);
+            ctx.fill();
+        });
+    }
+    function bShouldAnimate() { return S.variant === "b" && B.playing && !document.hidden && !REDUCED; }
+    function bFrame(now) {
+        B.raf = 0;
+        bDraw(now);
+        if(bShouldAnimate()) B.raf = requestAnimationFrame(bFrame);
+    }
+    function bKick() {
+        if(bShouldAnimate()) { if(!B.raf) B.raf = requestAnimationFrame(bFrame); }
+        else { if(B.raf) { cancelAnimationFrame(B.raf); B.raf = 0; } if(S.variant === "b") bDraw(performance.now()); }
+    }
+    function bSchedule() {
+        clearTimeout(B.timer);
+        if(bShouldAnimate()) B.timer = setTimeout(bStep, 1700 / B.speed);
+    }
+    function logPush(entry) {
+        B.log.unshift({ ...entry, fresh: true, at: Date.now() });
+        B.log = B.log.slice(0, 5);
+        renderLog();
+    }
+    function renderLog() {
+        const now = Date.now();
+        $("#b-log").innerHTML = B.log.map((e, i) => {
+            const sec = Math.round((now - e.at) / 1000);
+            const tm = e.label || (sec < 5 ? "방금" : sec + "초 전");
+            return `<li class="${i === 0 && e.fresh ? "fresh" : ""}"><button type="button" data-go="${esc(e.key)}"><span>${esc(e.text)}</span><span class="tm">${esc(tm)}</span></button></li>`;
+        }).join("");
+        $("#b-state").textContent = REDUCED ? "동작 줄이기: 정지" : B.playing ? "재생 중" : "일시정지";
+    }
+    function bStep() {
+        const ev = SCRIPT[B.step % SCRIPT.length];
+        B.step++;
+        const now = performance.now();
+        if(ev.t === "msg") {
+            const m = msgById(ev.id);
+            B.pulses.push({ m, t0: now, dur: 1500 });
+            logPush({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}` });
+        }
+        else {
+            B.ripples.push({ a: ev.a, t0: now });
+            logPush({ key: "a:" + ev.a, text: `${agentById(ev.a).name} · 체크인` });
+        }
+        B.activity[B.activity.length - 1]++;
+        if(B.step % 5 === 0) { B.activity.shift(); B.activity.push(0); }
+        bSchedule();
+        bKick();
+    }
+    // seed log with canned history so the panel is complete at rest
+    B.log = MESSAGES.slice(0, 5).map((m) => ({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, label: m.at, at: 0 }));
+
+    // B pointer handling
+    (() => {
+        let drag = null;
+        const toWorld = (e) => {
+            const r = cv.getBoundingClientRect();
+            const { k, ox, oy } = bXf();
+            return { x: (e.clientX - r.left - ox) / k, y: (e.clientY - r.top - oy) / k };
+        };
+        const hit = (w) => AGENTS.find((a) => Math.hypot(BPOS[a.id].x - w.x, BPOS[a.id].y - w.y) <= BR + 6);
+        cv.addEventListener("pointerdown", (e) => {
+            if(e.button !== 0) return;
+            const a = hit(toWorld(e));
+            drag = { key: a ? "a:" + a.id : null, sx: e.clientX, sy: e.clientY, moved: false, vx: B.view.x, vy: B.view.y };
+            cv.setPointerCapture(e.pointerId);
+            if(!a) cv.classList.add("panning");
+        });
+        cv.addEventListener("pointermove", (e) => {
+            if(!drag) { cv.style.cursor = hit(toWorld(e)) ? "pointer" : ""; return; }
+            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+            if(!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+            if(drag.moved && !drag.key) { B.view.x = drag.vx + dx; B.view.y = drag.vy + dy; bKick(); if(!bShouldAnimate()) bDraw(performance.now()); }
+        });
+        cv.addEventListener("pointerup", () => {
+            if(drag && !drag.moved && drag.key) select(drag.key);
+            drag = null;
+            cv.classList.remove("panning");
+        });
+        cv.addEventListener("wheel", (e) => {
+            if(!e.ctrlKey) return;
+            e.preventDefault();
+            B.view.k = Math.min(2.6, Math.max(0.5, B.view.k * (e.deltaY < 0 ? 1.12 : 0.89)));
+            bDraw(performance.now());
+        }, { passive: false });
+    })();
+
+    // ---------- option D: cosmic constellation (2D canvas, 0 kB) ----------
+    const COSW = 960, COSH = 540;
+    const COS_SYS = [
+        { p: "concos", cx: 330, cy: 274, r: 176, hue: [98, 122, 255] },
+        { p: "librian", cx: 762, cy: 164, r: 84, hue: [56, 200, 224] },
+        { p: "env", cx: 762, cy: 386, r: 96, hue: [242, 176, 78] },
+    ];
+    const COS_DEFAULT_POS = {
+        m: { x: 226, y: 186 },
+        d1: { x: 438, y: 196 },
+        d2: { x: 432, y: 362 },
+        q: { x: 226, y: 362 },
+        l1: { x: 750, y: 172 },
+        e1: { x: 702, y: 392 },
+        e2: { x: 826, y: 392 },
+    };
+    const COS_TASK_ANG = { 12: -2.45, 13: -0.52, 14: 0.45, 7: -0.45, 3: 2.55 };
+    const COS_UNASSIGNED = { 15: { x: 330, y: 446 } };
+    const COS_R = 25;
+    const COS_IN = { t: 84, b: 60, l: 14, r: 14 };
+    // Deterministic starfield (seeded LCG)
+    const STARS = (() => {
+        let seed = 42197;
+        const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+        const tints = ["#ffffff", "#dbe8ff", "#c7d8ff", "#ffe9c8", "#c8f2ff"];
+        return Array.from({ length: 115 }, () => ({
+            x: rnd(), y: rnd(),
+            r: 0.55 + rnd() * 1.35,
+            a: 0.25 + rnd() * 0.65,
+            ph: rnd() * Math.PI * 2,
+            sp: 0.6 + rnd() * 1.4,
+            col: tints[Math.floor(rnd() * tints.length)],
+        }));
+    })();
+    const COS = {
+        pos: {}, deep: true, problems: false, hover: null,
+        playing: !REDUCED, speed: 1, step: 0, timer: 0, raf: 0,
+        pulses: [], ripples: [], trails: [], log: [], view: { x: 0, y: 0, k: 1 },
+        activity: [2, 3, 1, 4, 2, 5, 3, 2, 6, 4, 3, 2, 5, 7, 4, 3, 2, 4, 6, 5, 3, 4, 2, 5, 6, 4, 7, 5, 3, 4],
+        cw: 0, ch: 0, dpr: 1,
+    };
+    const cvCos = $("#cv-cosmos");
+    const cctx = cvCos.getContext("2d");
+
+    function layoutCosmos() {
+        COS.pos = {};
+        Object.keys(COS_DEFAULT_POS).forEach((k) => { COS.pos[k] = { ...COS_DEFAULT_POS[k] }; });
+    }
+    function cosCtxRatio(ctxStr) {
+        const m = String(ctxStr || "").match(/(\d+(?:\.\d+)?)k\s*\/\s*(\d+(?:\.\d+)?)k/i);
+        if(!m) return null;
+        return Math.min(1, Math.max(0, Number(m[1]) / Number(m[2])));
+    }
+    function cosTaskPos(t) {
+        if(t.on.length) {
+            const ap = COS.pos[t.on[0]];
+            const ang = COS_TASK_ANG[t.id] ?? -0.6;
+            return { x: ap.x + Math.cos(ang) * 56, y: ap.y + Math.sin(ang) * 56 };
+        }
+        return COS_UNASSIGNED[t.id] || { x: 330, y: 446 };
+    }
+    function cosFileMid(f) {
+        const a = COS.pos[f.editors[0]], b = COS.pos[f.editors[1]];
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        return { x: mx, y: my + (Math.abs(a.x - b.x) < 18 ? 22 : 0) };
+    }
+    function cosXf() {
+        const aw = Math.max(100, COS.cw - COS_IN.l - COS_IN.r);
+        const ah = Math.max(100, COS.ch - COS_IN.t - COS_IN.b);
+        const s0 = Math.min(aw / COSW, ah / COSH);
+        const k = s0 * COS.view.k;
+        return { k, ox: COS_IN.l + (aw - COSW * k) / 2 + COS.view.x, oy: COS_IN.t + (ah - COSH * k) / 2 + COS.view.y };
+    }
+    function cosResize() {
+        const r = cvCos.getBoundingClientRect();
+        COS.cw = r.width; COS.ch = r.height;
+        COS.dpr = Math.min(window.devicePixelRatio || 1, 2);
+        cvCos.width = Math.round(r.width * COS.dpr);
+        cvCos.height = Math.round(r.height * COS.dpr);
+        cosDraw(performance.now());
+    }
+    function cosPalette() {
+        if(COS.deep) {
+            return {
+                bg0: "#111936", bg1: "#090e20", bg2: "#050712",
+                text: "#eef3ff", muted: "rgba(182, 198, 238, 0.78)",
+                orbit: "rgba(148, 174, 255, 0.18)", orbitSoft: "rgba(148, 174, 255, 0.09)",
+                accent: "#72a4ff", accentBright: "#b4d2ff",
+                danger: "#ff6b6b", dangerGlow: "rgba(255, 92, 92, 0.34)",
+                warn: "#f8bf58", ok: "#4fd89a", idle: "#8d99b8",
+                pillBg: "rgba(12, 18, 38, 0.9)",
+                nebulaA: 0.17, starA: 1,
+            };
+        }
+        return {
+            bg0: "#f7f9ff", bg1: "#eef2fb", bg2: "#e4eaf7",
+            text: "#1c243b", muted: "#586585",
+            orbit: "rgba(68, 92, 168, 0.22)", orbitSoft: "rgba(68, 92, 168, 0.11)",
+            accent: "#4663eb", accentBright: "#6d88ff",
+            danger: "#d93d3d", dangerGlow: "rgba(217, 61, 61, 0.22)",
+            warn: "#c98118", ok: "#1e9661", idle: "#76829e",
+            pillBg: "rgba(255, 255, 255, 0.94)",
+            nebulaA: 0.12, starA: 0.45,
+        };
+    }
+    function cosTone(pal, tone) {
+        return tone === "accent" ? pal.accent : tone === "danger" ? pal.danger : tone === "warn" ? pal.warn : tone === "ok" ? pal.ok : pal.idle;
+    }
+    function cosPill(x, y, text, fg, bg, stroke) {
+        cctx.font = `700 10.5px ${FONT}`;
+        const w = cctx.measureText(text).width + 14;
+        cctx.fillStyle = bg;
+        cctx.beginPath();
+        cctx.roundRect(x - w / 2, y - 9.5, w, 19, 9.5);
+        cctx.fill();
+        if(stroke) { cctx.strokeStyle = stroke; cctx.lineWidth = 1.1; cctx.stroke(); }
+        cctx.fillStyle = fg;
+        cctx.textAlign = "center";
+        cctx.textBaseline = "middle";
+        cctx.fillText(text, x, y + 0.5);
+    }
+    function cosCurve(a, b, bend) {
+        const cp = ctrlPt(a, b, bend);
+        return { a, b, cp };
+    }
+    function cosStrokeQuad(a, cp, b, t0, t1) {
+        cctx.beginPath();
+        const steps = 22;
+        for(let i = 0; i <= steps; i++) {
+            const t = t0 + (t1 - t0) * (i / steps);
+            const pt = qpt(a, cp, b, t);
+            if(i === 0) cctx.moveTo(pt.x, pt.y); else cctx.lineTo(pt.x, pt.y);
+        }
+        cctx.stroke();
+    }
+    function cosDraw(now) {
+        if(!COS.cw) return;
+        const pal = cosPalette();
+        const w = COS.cw, h = COS.ch;
+        cctx.setTransform(COS.dpr, 0, 0, COS.dpr, 0, 0);
+
+        // 1. cosmic sky gradient
+        const bgGrad = cctx.createRadialGradient(w * 0.42, h * 0.46, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+        bgGrad.addColorStop(0, pal.bg0);
+        bgGrad.addColorStop(0.55, pal.bg1);
+        bgGrad.addColorStop(1, pal.bg2);
+        cctx.fillStyle = bgGrad;
+        cctx.fillRect(0, 0, w, h);
+
+        // 2. starfield in screen space (subtle celestial depth)
+        STARS.forEach((st) => {
+            const tw = REDUCED || !COS.playing ? 0.65 : (Math.sin(now * 0.0018 * st.sp + st.ph) + 1) / 2;
+            cctx.globalAlpha = st.a * (0.45 + 0.55 * tw) * pal.starA;
+            cctx.fillStyle = COS.deep ? st.col : "#4f6299";
+            cctx.beginPath();
+            cctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+            cctx.fill();
+        });
+        cctx.globalAlpha = 1;
+
+        // world transform
+        const { k, ox, oy } = cosXf();
+        cctx.setTransform(COS.dpr * k, 0, 0, COS.dpr * k, COS.dpr * ox, COS.dpr * oy);
+
+        const isDim = (key) => {
+            if(COS.problems && !PROBLEM.has(key)) return true;
+            if(COS.hover && COS.hover !== key) {
+                const [ht, hid] = splitKey(COS.hover);
+                if(ht === "a") {
+                    const [kt, kid] = splitKey(key);
+                    if(kt === "t") return !taskById(Number(kid)).on.includes(hid);
+                    if(kt === "f") return !fileByPath(kid).editors.includes(hid);
+                    if(kt === "a") return !MESSAGES.some((m) => (m.from === hid && m.to === kid) || (m.to === hid && m.from === kid)) && !FILES.some((f) => f.overlap && f.editors.includes(hid) && f.editors.includes(kid));
+                }
+            }
+            return false;
+        };
+
+        // 3. star systems (nebulae + concentric orbital rings + core star)
+        COS_SYS.forEach((sys) => {
+            const p = PROJECTS.find((x) => x.id === sys.p);
+            const ags = AGENTS.filter((a) => a.project === sys.p);
+            const [r, g, b] = sys.hue;
+            const neb = cctx.createRadialGradient(sys.cx, sys.cy, 8, sys.cx, sys.cy, sys.r * 1.22);
+            neb.addColorStop(0, `rgba(${r},${g},${b},${pal.nebulaA * 1.2})`);
+            neb.addColorStop(0.55, `rgba(${r},${g},${b},${pal.nebulaA * 0.45})`);
+            neb.addColorStop(1, `rgba(${r},${g},${b},0)`);
+            cctx.fillStyle = neb;
+            cctx.beginPath();
+            cctx.arc(sys.cx, sys.cy, sys.r * 1.22, 0, Math.PI * 2);
+            cctx.fill();
+
+            // inner & outer orbital rings
+            cctx.strokeStyle = pal.orbitSoft;
+            cctx.lineWidth = 1;
+            cctx.beginPath();
+            cctx.arc(sys.cx, sys.cy, sys.r * 0.62, 0, Math.PI * 2);
+            cctx.stroke();
+
+            cctx.strokeStyle = S.sel === "p:" + sys.p ? pal.accent : pal.orbit;
+            cctx.lineWidth = S.sel === "p:" + sys.p ? 1.8 : 1.1;
+            cctx.setLineDash([5, 6]);
+            cctx.beginPath();
+            cctx.arc(sys.cx, sys.cy, sys.r, 0, Math.PI * 2);
+            cctx.stroke();
+            cctx.setLineDash([]);
+
+            // subtle core star (for multi-agent systems)
+            if(ags.length > 1) {
+                const coreGlow = cctx.createRadialGradient(sys.cx, sys.cy, 1, sys.cx, sys.cy, 18);
+                coreGlow.addColorStop(0, `rgba(${r},${g},${b},0.75)`);
+                coreGlow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+                cctx.fillStyle = coreGlow;
+                cctx.beginPath();
+                cctx.arc(sys.cx, sys.cy, 18, 0, Math.PI * 2);
+                cctx.fill();
+                cctx.fillStyle = COS.deep ? "#ffffff" : `rgb(${r},${g},${b})`;
+                cctx.beginPath();
+                cctx.arc(sys.cx, sys.cy, 4.2, 0, Math.PI * 2);
+                cctx.fill();
+            }
+
+            // system title along top rim
+            cctx.font = `800 12.5px ${FONT}`;
+            cctx.fillStyle = pal.text;
+            cctx.textAlign = "center";
+            cctx.textBaseline = "alphabetic";
+            cctx.globalAlpha = COS.problems && sys.p === "librian" ? 0.28 : 0.92;
+            cctx.fillText(`${p.name} · ${ags.length}`, sys.cx, sys.cy - sys.r - 10);
+            cctx.globalAlpha = 1;
+        });
+
+        // 4. constellation message curves
+        MESSAGES.forEach((m) => {
+            const a = COS.pos[m.from], b = COS.pos[m.to];
+            const { cp } = cosCurve(a, b, 0.2);
+            const hot = isHotMsg(m);
+            const dim = COS.problems && !hot;
+            cctx.globalAlpha = dim ? 0.08 : hot ? 0.92 : 0.25;
+            cctx.strokeStyle = hot ? pal.accent : pal.muted;
+            cctx.lineWidth = hot ? 2 : 1.1;
+            if(hot) cctx.setLineDash([7, 5]);
+            cosStrokeQuad(a, cp, b, 0.14, 0.85);
+            cctx.setLineDash([]);
+            // directional chevron
+            const p1 = qpt(a, cp, b, 0.82), p2 = qpt(a, cp, b, 0.86);
+            const ang = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+            cctx.fillStyle = hot ? pal.accent : pal.muted;
+            cctx.beginPath();
+            cctx.moveTo(p2.x + Math.cos(ang) * 5, p2.y + Math.sin(ang) * 5);
+            cctx.lineTo(p2.x + Math.cos(ang + 2.45) * 6.5, p2.y + Math.sin(ang + 2.45) * 6.5);
+            cctx.lineTo(p2.x + Math.cos(ang - 2.45) * 6.5, p2.y + Math.sin(ang - 2.45) * 6.5);
+            cctx.fill();
+            cctx.globalAlpha = 1;
+        });
+
+        // 5. crimson gravitational overlap energy arcs
+        FILES.filter((f) => f.overlap).forEach((f) => {
+            const a = COS.pos[f.editors[0]], b = COS.pos[f.editors[1]];
+            const mid = cosFileMid(f);
+            const selF = S.sel === "f:" + f.path;
+            cctx.strokeStyle = pal.dangerGlow;
+            cctx.lineWidth = selF ? 9 : 6;
+            cctx.beginPath();
+            cctx.moveTo(a.x, a.y);
+            cctx.lineTo(b.x, b.y);
+            cctx.stroke();
+
+            cctx.strokeStyle = pal.danger;
+            cctx.lineWidth = selF ? 2.4 : 1.8;
+            cctx.setLineDash([6, 4]);
+            cctx.beginPath();
+            cctx.moveTo(a.x, a.y);
+            cctx.lineTo(b.x, b.y);
+            cctx.stroke();
+            cctx.setLineDash([]);
+
+            // glowing crimson hazard diamond + filename pill
+            cctx.save();
+            cctx.translate(mid.x, mid.y);
+            cctx.rotate(Math.PI / 4);
+            cctx.fillStyle = pal.danger;
+            cctx.fillRect(-5, -5, 10, 10);
+            cctx.restore();
+            cosPill(mid.x, mid.y - 16, base(f.path), pal.danger, pal.pillBg, selF ? pal.accent : pal.danger);
+        });
+
+        // 6. live comet message pulses
+        COS.pulses = COS.pulses.filter((p) => {
+            if(p.t0 == null) p.t0 = now;
+            const t = Math.max(0, (now - p.t0) / (p.dur / COS.speed));
+            const a = COS.pos[p.m.from], b = COS.pos[p.m.to];
+            const { cp } = cosCurve(a, b, 0.2);
+            const col = p.m.kind === "question" ? pal.accentBright : p.m.kind === "reply" ? pal.ok : pal.text;
+            if(t >= 1) {
+                COS.ripples.push({ a: p.m.to, t0: now, color: col });
+                return false;
+            }
+            const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            const headT = 0.14 + 0.72 * e;
+            const dim = COS.problems && !isHotMsg(p.m);
+            const baseOp = dim ? 0.18 : 1;
+            // comet tail (layered alpha segments)
+            for(let seg = 0; seg < 6; seg++) {
+                const s0 = Math.max(0.14, headT - (6 - seg) * 0.036);
+                const s1 = Math.max(0.14, headT - (5 - seg) * 0.036);
+                if(s1 <= s0) continue;
+                cctx.strokeStyle = col;
+                cctx.lineWidth = 1.2 + seg * 0.6;
+                cctx.globalAlpha = ((seg + 1) / 6) * 0.75 * baseOp;
+                cosStrokeQuad(a, cp, b, s0, s1);
+            }
+            // glowing comet head
+            const hp = qpt(a, cp, b, headT);
+            const hg = cctx.createRadialGradient(hp.x, hp.y, 1, hp.x, hp.y, 13);
+            hg.addColorStop(0, COS.deep ? "#ffffff" : col);
+            hg.addColorStop(0.45, col);
+            hg.addColorStop(1, "rgba(114, 164, 255, 0)");
+            cctx.globalAlpha = baseOp;
+            cctx.fillStyle = hg;
+            cctx.beginPath();
+            cctx.arc(hp.x, hp.y, 13, 0, Math.PI * 2);
+            cctx.fill();
+            cctx.fillStyle = "#ffffff";
+            cctx.beginPath();
+            cctx.arc(hp.x, hp.y, 3.2, 0, Math.PI * 2);
+            cctx.fill();
+            cctx.globalAlpha = 1;
+            return true;
+        });
+
+        // 7. starburst arrival & check-in ripples
+        COS.ripples = COS.ripples.filter((r) => {
+            if(r.t0 == null) r.t0 = now;
+            const t = Math.max(0, (now - r.t0) / 950);
+            if(t >= 1) return false;
+            const p = COS.pos[r.a];
+            cctx.globalAlpha = (1 - t) * (COS.problems && !PROBLEM.has("a:" + r.a) ? 0.2 : 0.88);
+            cctx.strokeStyle = r.color || pal.accent;
+            cctx.lineWidth = 2.2;
+            cctx.beginPath();
+            cctx.arc(p.x, p.y, COS_R + 6 + t * 28, 0, Math.PI * 2);
+            cctx.stroke();
+            cctx.globalAlpha = 1;
+            return true;
+        });
+
+        // 8. task satellites (orbiting moons + unassigned outer beacon)
+        TASKS.forEach((t) => {
+            const tp = cosTaskPos(t);
+            const dim = isDim("t:" + t.id);
+            const selT = S.sel === "t:" + t.id;
+            const wait = t.status === "waiting";
+            cctx.globalAlpha = dim ? 0.16 : 1;
+            if(t.on.length) {
+                const ap = COS.pos[t.on[0]];
+                cctx.strokeStyle = wait ? pal.warn : pal.orbit;
+                cctx.lineWidth = selT ? 1.8 : 1.1;
+                cctx.setLineDash(t.working.length ? [] : [3, 3]);
+                cctx.beginPath();
+                cctx.moveTo(ap.x, ap.y);
+                cctx.lineTo(tp.x, tp.y);
+                cctx.stroke();
+                cctx.setLineDash([]);
+            }
+            // satellite moon or hollow unassigned diamond
+            if(!t.on.length) {
+                cctx.save();
+                cctx.translate(tp.x, tp.y);
+                cctx.rotate(Math.PI / 4);
+                cctx.fillStyle = pal.pillBg;
+                cctx.strokeStyle = selT ? pal.accent : pal.muted;
+                cctx.lineWidth = selT ? 2.2 : 1.4;
+                cctx.setLineDash([3, 2]);
+                cctx.fillRect(-7, -7, 14, 14);
+                cctx.strokeRect(-7, -7, 14, 14);
+                cctx.setLineDash([]);
+                cctx.restore();
+            }
+            else {
+                const satCol = wait ? pal.warn : pal.accentBright;
+                const sg = cctx.createRadialGradient(tp.x, tp.y, 1, tp.x, tp.y, 15);
+                sg.addColorStop(0, satCol);
+                sg.addColorStop(1, "rgba(114, 164, 255, 0)");
+                cctx.fillStyle = sg;
+                cctx.beginPath();
+                cctx.arc(tp.x, tp.y, 15, 0, Math.PI * 2);
+                cctx.fill();
+                cctx.beginPath();
+                cctx.arc(tp.x, tp.y, 6.8, 0, Math.PI * 2);
+                cctx.fillStyle = COS.deep ? "#151f3f" : "#ffffff";
+                cctx.fill();
+                cctx.lineWidth = selT ? 2.4 : 1.8;
+                cctx.strokeStyle = selT ? pal.accent : satCol;
+                cctx.stroke();
+            }
+            cctx.font = `700 10.5px ${FONT}`;
+            cctx.fillStyle = wait ? pal.warn : pal.muted;
+            cctx.textAlign = "center";
+            cctx.textBaseline = "alphabetic";
+            cctx.fillText(`#${t.id}${wait ? " 대기" : !t.on.length ? " 미배정" : ""}`, tp.x, tp.y + 19);
+            cctx.globalAlpha = 1;
+        });
+
+        // 9. agent planets (shaded spheres + context arc + pulsar beacon + status corona)
+        AGENTS.forEach((a) => {
+            const p = COS.pos[a.id];
+            const [label, tone] = STATUS[a.status];
+            const col = cosTone(pal, tone);
+            const dim = isDim("a:" + a.id);
+            const selA = S.sel === "a:" + a.id;
+            const waitingQ = MESSAGES.some((m) => m.to === a.id && isHotMsg(m));
+            cctx.globalAlpha = dim ? 0.18 : 1;
+
+            // pulsar waves for unanswered question
+            if(waitingQ) {
+                const phase = REDUCED || !COS.playing ? 0.45 : ((now / 1500) % 1);
+                for(let wv = 0; wv < 2; wv++) {
+                    const pr = (phase + wv * 0.5) % 1;
+                    cctx.save();
+                    cctx.globalAlpha = (1 - pr) * 0.65 * (dim ? 0.2 : 1);
+                    cctx.strokeStyle = pal.accentBright;
+                    cctx.lineWidth = 2.2;
+                    cctx.beginPath();
+                    cctx.arc(p.x, p.y, COS_R + 7 + pr * 22, 0, Math.PI * 2);
+                    cctx.stroke();
+                    cctx.restore();
+                }
+                cosPill(p.x + 48, p.y - 36, "질문 1 · 안 읽음", "#ffffff", pal.accent, null);
+            }
+
+            // atmosphere glow
+            const aura = cctx.createRadialGradient(p.x, p.y, COS_R * 0.6, p.x, p.y, COS_R + 18);
+            aura.addColorStop(0, col);
+            aura.addColorStop(1, "rgba(0,0,0,0)");
+            cctx.save();
+            cctx.globalAlpha = (a.status === "blocked" ? 0.42 : 0.24) * (dim ? 0.2 : 1);
+            cctx.fillStyle = aura;
+            cctx.beginPath();
+            cctx.arc(p.x, p.y, COS_R + 18, 0, Math.PI * 2);
+            cctx.fill();
+            cctx.restore();
+
+            // blocked dashed warning ring
+            if(a.status === "blocked") {
+                cctx.strokeStyle = pal.danger;
+                cctx.lineWidth = 2;
+                cctx.setLineDash([4, 4]);
+                cctx.beginPath();
+                cctx.arc(p.x, p.y, COS_R + 9, 0, Math.PI * 2);
+                cctx.stroke();
+                cctx.setLineDash([]);
+            }
+
+            // context usage orbital arc around planet
+            const ratio = cosCtxRatio(a.ctx);
+            if(ratio != null) {
+                cctx.strokeStyle = pal.orbit;
+                cctx.lineWidth = 2.6;
+                cctx.beginPath();
+                cctx.arc(p.x, p.y, COS_R + 5, 0, Math.PI * 2);
+                cctx.stroke();
+                cctx.strokeStyle = col;
+                cctx.lineWidth = 2.8;
+                cctx.lineCap = "round";
+                cctx.beginPath();
+                cctx.arc(p.x, p.y, COS_R + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+                cctx.stroke();
+                cctx.lineCap = "butt";
+            }
+
+            // selection orbit ring
+            if(selA) {
+                cctx.strokeStyle = COS.deep ? "#ffffff" : pal.accent;
+                cctx.lineWidth = 2.4;
+                cctx.beginPath();
+                cctx.arc(p.x, p.y, COS_R + (a.status === "blocked" ? 13 : 9.5), 0, Math.PI * 2);
+                cctx.stroke();
+            }
+
+            // 3D-shaded planet sphere
+            const sph = cctx.createRadialGradient(p.x - 8, p.y - 8, 2, p.x, p.y, COS_R);
+            if(COS.deep) {
+                sph.addColorStop(0, "#2f3d6e");
+                sph.addColorStop(0.55, "#151e3d");
+                sph.addColorStop(1, "#0b1024");
+            }
+            else {
+                sph.addColorStop(0, "#ffffff");
+                sph.addColorStop(0.65, "#edf1fb");
+                sph.addColorStop(1, "#d8e0f5");
+            }
+            cctx.beginPath();
+            cctx.arc(p.x, p.y, COS_R, 0, Math.PI * 2);
+            cctx.fillStyle = sph;
+            cctx.fill();
+            cctx.lineWidth = 2.6;
+            cctx.strokeStyle = col;
+            cctx.stroke();
+
+            // planet short title inside orb
+            cctx.fillStyle = pal.text;
+            cctx.font = `800 11.5px ${FONT}`;
+            cctx.textAlign = "center";
+            cctx.textBaseline = "middle";
+            cctx.fillText(short(a), p.x, p.y + 0.5);
+
+            // planet name & status below orb (clear of outer selection/blocked rings)
+            cctx.textBaseline = "alphabetic";
+            cctx.font = `700 11.5px ${FONT}`;
+            cctx.fillStyle = pal.text;
+            cctx.fillText(a.name, p.x, p.y + COS_R + 22);
+            cctx.font = `800 10.5px ${FONT}`;
+            cctx.fillStyle = col;
+            cctx.fillText(label, p.x, p.y + COS_R + 36);
+            cctx.globalAlpha = 1;
+        });
+    }
+    function cosShouldAnimate() { return S.variant === "cosmos" && COS.playing && !document.hidden && !REDUCED; }
+    function cosFrame(now) {
+        COS.raf = 0;
+        cosDraw(now);
+        if(cosShouldAnimate()) COS.raf = requestAnimationFrame(cosFrame);
+    }
+    function cosKick() {
+        if(cosShouldAnimate()) { if(!COS.raf) COS.raf = requestAnimationFrame(cosFrame); }
+        else { if(COS.raf) { cancelAnimationFrame(COS.raf); COS.raf = 0; } if(S.variant === "cosmos") cosDraw(performance.now()); }
+    }
+    function cosSchedule() {
+        clearTimeout(COS.timer);
+        if(cosShouldAnimate()) COS.timer = setTimeout(cosStep, 1700 / COS.speed);
+    }
+    function cosRenderSpark() {
+        const el = $("#cos-spark");
+        if(!el) return;
+        const max = Math.max(...COS.activity, 1);
+        const bw = 92 / COS.activity.length;
+        const dimBar = COS.deep ? "rgba(155, 178, 240, 0.32)" : "var(--border)";
+        const hiBar = COS.deep ? "#72a4ff" : "var(--accent)";
+        el.innerHTML = COS.activity.map((v, i) => {
+            const h = Math.max(2, (v / max) * 20);
+            const fill = i === COS.activity.length - 1 ? hiBar : dimBar;
+            return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(21 - h).toFixed(1)}" width="${Math.max(1.2, bw - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="1" fill="${fill}"/>`;
+        }).join("");
+    }
+    function cosRenderLog() {
+        const now = Date.now();
+        $("#cos-log").innerHTML = COS.log.map((e, i) => {
+            const sec = Math.round((now - e.at) / 1000);
+            const tm = e.label || (sec < 5 ? "방금" : sec + "초 전");
+            return `<li class="${i === 0 && e.fresh ? "fresh" : ""}"><button type="button" data-go="${esc(e.key)}"><span>${esc(e.text)}</span><span class="tm">${esc(tm)}</span></button></li>`;
+        }).join("");
+        $("#cos-state").textContent = REDUCED ? "정지" : COS.playing ? "재생 중" : "일시정지";
+    }
+    function cosStep() {
+        const ev = SCRIPT[COS.step % SCRIPT.length];
+        COS.step++;
+        if(ev.t === "msg") {
+            const m = msgById(ev.id);
+            COS.pulses.push({ m, t0: null, dur: 1550 });
+            COS.log.unshift({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, fresh: true, at: Date.now() });
+        }
+        else {
+            COS.ripples.push({ a: ev.a, t0: null, color: COS.deep ? "#72a4ff" : "var(--accent)" });
+            COS.log.unshift({ key: "a:" + ev.a, text: `${agentById(ev.a).name} · 체크인`, fresh: true, at: Date.now() });
+        }
+        COS.log = COS.log.slice(0, 5);
+        COS.activity[COS.activity.length - 1]++;
+        if(COS.step % 5 === 0) { COS.activity.shift(); COS.activity.push(0); }
+        cosRenderSpark();
+        cosRenderLog();
+        cosSchedule();
+        cosKick();
+    }
+    COS.log = MESSAGES.slice(0, 5).map((m) => ({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, label: m.at, at: 0 }));
+
+    // Cosmos pointer handling (click planets/satellites/overlaps/cores, drag planets, pan & zoom)
+    (() => {
+        let drag = null;
+        const toWorld = (e) => {
+            const r = cvCos.getBoundingClientRect();
+            const { k, ox, oy } = cosXf();
+            return { x: (e.clientX - r.left - ox) / k, y: (e.clientY - r.top - oy) / k };
+        };
+        const hitTest = (w) => {
+            const a = AGENTS.find((x) => Math.hypot(COS.pos[x.id].x - w.x, COS.pos[x.id].y - w.y) <= COS_R + 7);
+            if(a) return { key: "a:" + a.id, dragId: a.id };
+            const t = TASKS.find((x) => { const tp = cosTaskPos(x); return Math.hypot(tp.x - w.x, tp.y - w.y) <= 16; });
+            if(t) return { key: "t:" + t.id, dragId: null };
+            const f = FILES.filter((x) => x.overlap).find((x) => { const fm = cosFileMid(x); return Math.hypot(fm.x - w.x, fm.y - w.y) <= 22 || Math.hypot(fm.x - w.x, (fm.y - 16) - w.y) <= 26; });
+            if(f) return { key: "f:" + f.path, dragId: null };
+            const sys = COS_SYS.find((s) => Math.hypot(s.cx - w.x, s.cy - w.y) <= 18);
+            if(sys) return { key: "p:" + sys.p, dragId: null };
+            return null;
+        };
+        cvCos.addEventListener("pointerdown", (e) => {
+            if(e.button !== 0) return;
+            const h = hitTest(toWorld(e));
+            drag = {
+                hit: h, sx: e.clientX, sy: e.clientY, moved: false,
+                vx: COS.view.x, vy: COS.view.y,
+                orig: h && h.dragId ? { ...COS.pos[h.dragId] } : null,
+            };
+            cvCos.setPointerCapture(e.pointerId);
+            if(!h) cvCos.classList.add("panning");
+        });
+        cvCos.addEventListener("pointermove", (e) => {
+            if(!drag) {
+                const h = hitTest(toWorld(e));
+                const hk = h ? h.key : null;
+                cvCos.style.cursor = h ? (h.dragId ? "grab" : "pointer") : "";
+                if(hk !== COS.hover) { COS.hover = hk; if(!cosShouldAnimate()) cosDraw(performance.now()); }
+                return;
+            }
+            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+            if(!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+            if(!drag.moved) return;
+            if(drag.hit && drag.hit.dragId) {
+                const { k } = cosXf();
+                COS.pos[drag.hit.dragId] = { x: drag.orig.x + dx / k, y: drag.orig.y + dy / k };
+                if(!cosShouldAnimate()) cosDraw(performance.now());
+            }
+            else if(!drag.hit) {
+                COS.view.x = drag.vx + dx;
+                COS.view.y = drag.vy + dy;
+                if(!cosShouldAnimate()) cosDraw(performance.now());
+            }
+        });
+        cvCos.addEventListener("pointerup", () => {
+            if(drag && !drag.moved && drag.hit) select(drag.hit.key);
+            drag = null;
+            cvCos.classList.remove("panning");
+        });
+        cvCos.addEventListener("pointerleave", () => {
+            if(!drag && COS.hover) { COS.hover = null; if(!cosShouldAnimate()) cosDraw(performance.now()); }
+        });
+        cvCos.addEventListener("wheel", (e) => {
+            if(!e.ctrlKey) return;
+            e.preventDefault();
+            COS.view.k = Math.min(2.6, Math.max(0.5, COS.view.k * (e.deltaY < 0 ? 1.12 : 0.89)));
+            cosDraw(performance.now());
+        }, { passive: false });
+    })();
+
+    // ---------- option E: spatial ambient node map (SVG + synced DOM labels, 0 kB) ----------
+    const SP_R = 22;
+    const SP_W = 940, SP_H = 520;
+    const SP = {
+        pos: {}, side: {}, view: { x: 0, y: 0, k: 1 },
+        detail: true, problems: false, hover: null,
+        playing: !REDUCED, speed: 1, step: 0, timer: 0, raf: 0,
+        pulses: [], ripples: [], log: [],
+        activity: [2, 3, 1, 4, 2, 5, 3, 2, 6, 4, 3, 2, 5, 7, 4, 3, 2, 4, 6, 5, 3, 4, 2, 5, 6, 4, 7, 5, 3, 4],
+    };
+    const svgSP = $("#svg-sp");
+    const spOverlay = $("#sp-overlay");
+
+    function spVisibleAgents() {
+        return S.project === "all" ? AGENTS : AGENTS.filter((a) => a.project === S.project);
+    }
+    function spVisibleTasks() {
+        return S.project === "all" ? TASKS : TASKS.filter((t) => t.project === S.project);
+    }
+    function spVisibleFiles() {
+        return (S.project === "all" ? FILES : FILES.filter((f) => f.project === S.project)).filter((f) => f.overlap);
+    }
+    function spVisibleMessages() {
+        const ids = new Set(spVisibleAgents().map((a) => a.id));
+        // Only intra-project edges (no cross-project clutter!)
+        return MESSAGES.filter((m) => ids.has(m.from) && ids.has(m.to) && agentById(m.from).project === agentById(m.to).project);
+    }
+
+    function layoutSP() {
+        SP.pos = {};
+        SP.side = {};
+        if(S.project === "concos") {
+            SP.pos = { m: { x: 336, y: 170 }, d1: { x: 604, y: 170 }, q: { x: 336, y: 348 }, d2: { x: 604, y: 348 } };
+            SP.side = { m: "left", q: "left", d1: "right", d2: "right" };
+        }
+        else if(S.project === "librian") {
+            SP.pos = { l1: { x: 390, y: 255 } };
+            SP.side = { l1: "right" };
+        }
+        else if(S.project === "env") {
+            SP.pos = { e1: { x: 345, y: 255 }, e2: { x: 595, y: 255 } };
+            SP.side = { e1: "left", e2: "right" };
+        }
+        else {
+            // "all" projects: 3 clean separated spatial zones (zero label/edge overlap, zero cross-project links)
+            SP.pos = {
+                m: { x: 208, y: 198 }, d1: { x: 394, y: 198 }, q: { x: 208, y: 356 }, d2: { x: 394, y: 356 },
+                l1: { x: 648, y: 184 },
+                e1: { x: 648, y: 318 }, e2: { x: 648, y: 396 },
+            };
+            SP.side = { m: "left", q: "left", d1: "right", d2: "right", l1: "right", e1: "right", e2: "right" };
+        }
+    }
+    function spXf() {
+        const w = svgSP.clientWidth || 880, h = svgSP.clientHeight || 620;
+        const padT = 82, padB = 62, padX = 16;
+        const aw = Math.max(100, w - padX * 2), ah = Math.max(100, h - padT - padB);
+        const s0 = Math.min(aw / SP_W, ah / SP_H, 1.15);
+        const k = s0 * SP.view.k;
+        return { k, ox: padX + (aw - SP_W * k) / 2 + SP.view.x, oy: padT + (ah - SP_H * k) / 2 + SP.view.y };
+    }
+    function spEdgeCurve(m) {
+        const a = SP.pos[m.from], b = SP.pos[m.to];
+        const bend = isHotMsg(m) ? -0.22 : 0.16;
+        return { a, b, cp: ctrlPt(a, b, bend) };
+    }
+    function spOverlapCurve(f) {
+        const a = SP.pos[f.editors[0]], b = SP.pos[f.editors[1]];
+        const horiz = Math.abs(a.y - b.y) < 30;
+        const bend = horiz ? -0.18 : 0.2;
+        const cp = ctrlPt(a, b, bend);
+        return { a, b, cp, mid: qpt(a, cp, b, 0.5) };
+    }
+    function spArcPath(cx, cy, r, ratio) {
+        const clamped = Math.min(0.995, Math.max(0.02, ratio));
+        const a0 = -Math.PI / 2;
+        const a1 = a0 + Math.PI * 2 * clamped;
+        const x0 = cx + Math.cos(a0) * r, y0 = cy + Math.sin(a0) * r;
+        const x1 = cx + Math.cos(a1) * r, y1 = cy + Math.sin(a1) * r;
+        const large = clamped > 0.5 ? 1 : 0;
+        return `M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 ${large},1 ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    function spApplyTransform() {
+        const { k, ox, oy } = spXf();
+        $("#root-sp").setAttribute("transform", `translate(${ox.toFixed(1)},${oy.toFixed(1)}) scale(${k.toFixed(4)})`);
+        spPositionOverlay(k, ox, oy);
+    }
+    function spPositionOverlay(k, ox, oy) {
+        const isAll = S.project === "all";
+        const lblW = Math.round((isAll ? 142 : 254) * Math.min(1, k));
+        spOverlay.querySelectorAll("[data-sp-agent]").forEach((el) => {
+            const id = el.dataset.spAgent;
+            const p = SP.pos[id];
+            if(!p) return;
+            const sx = ox + p.x * k;
+            const sy = oy + p.y * k;
+            const side = SP.side[id] || "right";
+            const gap = (SP_R + 14) * k;
+            const w = isAll && (id === "l1" || id === "e1" || id === "e2") ? Math.round(205 * Math.min(1, k)) : lblW;
+            el.style.width = w + "px";
+            if(side === "left") {
+                el.style.left = (sx - gap - w).toFixed(1) + "px";
+                el.style.top = sy.toFixed(1) + "px";
+                el.style.transform = "translateY(-50%)";
+            }
+            else {
+                el.style.left = (sx + gap).toFixed(1) + "px";
+                el.style.top = sy.toFixed(1) + "px";
+                el.style.transform = "translateY(-50%)";
+            }
+        });
+        spOverlay.querySelectorAll("[data-sp-zone]").forEach((el) => {
+            const x = Number(el.dataset.wx), y = Number(el.dataset.wy);
+            el.style.left = (ox + x * k).toFixed(1) + "px";
+            el.style.top = (oy + y * k).toFixed(1) + "px";
+        });
+        spOverlay.querySelectorAll("[data-sp-unassigned]").forEach((el) => {
+            const x = Number(el.dataset.wx), y = Number(el.dataset.wy);
+            el.style.left = (ox + x * k).toFixed(1) + "px";
+            el.style.top = (oy + y * k).toFixed(1) + "px";
+        });
+    }
+    function spIsDim(key) {
+        if(SP.problems && !PROBLEM.has(key)) return true;
+        if(SP.hover && SP.hover !== key) {
+            const [ht, hid] = splitKey(SP.hover);
+            if(ht === "a") {
+                const [kt, kid] = splitKey(key);
+                if(kt === "a") return !spVisibleMessages().some((m) => (m.from === hid && m.to === kid) || (m.to === hid && m.from === kid)) && !spVisibleFiles().some((f) => f.editors.includes(hid) && f.editors.includes(kid));
+                if(kt === "f") return !fileByPath(kid).editors.includes(hid);
+            }
+        }
+        return false;
+    }
+    function renderSP() {
+        const ags = spVisibleAgents();
+        const fs = spVisibleFiles();
+        const msgs = spVisibleMessages();
+        const unassigned = spVisibleTasks().filter((t) => !t.on.length);
+        const isAll = S.project === "all";
+        $("#sp-back").hidden = isAll;
+
+        let g = "";
+        // Subtle spatial zone enclosures ONLY in "all" mode (zero cross-project links)
+        const zones = isAll
+            ? [
+                { p: "concos", x: 30, y: 122, w: 540, h: 308 },
+                { p: "librian", x: 598, y: 122, w: 314, h: 120 },
+                { p: "env", x: 598, y: 268, w: 314, h: 162 },
+            ]
+            : [];
+        zones.forEach((z) => {
+            g += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="24" fill="color-mix(in oklab, var(--surface-2) 55%, transparent)" stroke="var(--border)" stroke-dasharray="6 6" opacity="0.85"/>`;
+        });
+        if(!isAll && ags.length > 1) {
+            // Subtle calm ambient orbit ring tying the project's agents together spatially
+            const cx = ags.reduce((s, a) => s + SP.pos[a.id].x, 0) / ags.length;
+            const cy = ags.reduce((s, a) => s + SP.pos[a.id].y, 0) / ags.length;
+            g += `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="190" ry="125" fill="none" stroke="var(--border)" stroke-dasharray="4 6" opacity="0.55" pointer-events="none"/>`;
+        }
+
+        // Message curves (intra-project only)
+        msgs.forEach((m) => {
+            const { a, b, cp } = spEdgeCurve(m);
+            const hot = isHotMsg(m);
+            const dim = SP.problems && !hot;
+            const p0 = qpt(a, cp, b, 0.12), p1 = qpt(a, cp, b, 0.87);
+            const d = `M${p0.x.toFixed(1)},${p0.y.toFixed(1)} Q${cp.x.toFixed(1)},${cp.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
+            g += `<g class="${dim ? "dim" : ""}" data-sp-key="m:${m.id}">
+                <path class="hit" d="${d}"/>
+                <path class="e e-msg${hot ? " hot" : ""}" d="${d}" marker-end="url(#${hot ? "ah-sp-hot" : "ah-sp-msg"})"/>
+            </g>`;
+            if(hot) {
+                const mp = qpt(a, cp, b, 0.5);
+                const lbl = "질문 · 안 읽음";
+                const pw = lbl.length * 10 + 18;
+                g += `<g class="sp-msg-pill" data-sp-key="m:${m.id}" transform="translate(${(mp.x - pw / 2).toFixed(1)},${(mp.y - 10).toFixed(1)})">
+                    <rect width="${pw}" height="20" rx="10"/><text x="${pw / 2}" y="14" text-anchor="middle">${lbl}</text>
+                </g>`;
+            }
+        });
+
+        // Overlap curves + pill badges
+        fs.forEach((f) => {
+            const { a, b, cp, mid } = spOverlapCurve(f);
+            const k = "f:" + f.path;
+            const dim = spIsDim(k);
+            const d = `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${cp.x.toFixed(1)},${cp.y.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`;
+            const lbl = `${base(f.path)} · 겹침 ${f.editors.length}`;
+            const pw = lbl.length * 7.6 + 18;
+            g += `<g class="sp-pill-g${S.sel === k ? " sel" : ""}${dim ? " dim" : ""}" data-sp-key="${esc(k)}">
+                <path class="hit" d="${d}"/>
+                <path d="${d}" fill="none" stroke="var(--danger)" stroke-width="1.8" stroke-dasharray="5 4" opacity="0.9"/>
+                <g transform="translate(${(mid.x - pw / 2).toFixed(1)},${(mid.y - 11).toFixed(1)})">
+                    <rect width="${pw}" height="22" rx="11"/><text x="${pw / 2}" y="15" text-anchor="middle">${esc(lbl)}</text>
+                </g>
+            </g>`;
+        });
+
+        // Agent glowing orbs (with soft status radial glow + context arc)
+        ags.forEach((a) => {
+            const p = SP.pos[a.id];
+            const [, tone] = STATUS[a.status];
+            const k = "a:" + a.id;
+            const dim = spIsDim(k);
+            const selA = S.sel === k;
+            const ratio = cosCtxRatio(a.ctx);
+            const colVar = `var(--${tone})`;
+            const side = SP.side[a.id] || "right";
+            const tx = side === "left" ? p.x - SP_R - 14 : p.x + SP_R + 14;
+            g += `<g class="sp-orb-g${dim ? " dim" : ""}" data-sp-key="${k}" data-sp-drag="${a.id}">
+                <circle cx="${p.x}" cy="${p.y}" r="${SP_R + 30}" fill="url(#sp-glow-${tone})" pointer-events="none"/>
+                <line x1="${(side === "left" ? p.x - SP_R - 3 : p.x + SP_R + 3)}" y1="${p.y}" x2="${tx}" y2="${p.y}" stroke="var(--border)" stroke-width="1" opacity="0.7" pointer-events="none"/>
+                ${ratio != null ? `<circle cx="${p.x}" cy="${p.y}" r="${SP_R + 5}" fill="none" stroke="var(--border)" stroke-width="2.2" opacity="0.55"/><path d="${spArcPath(p.x, p.y, SP_R + 5, ratio)}" fill="none" stroke="${colVar}" stroke-width="2.6" stroke-linecap="round"/>` : ""}
+                ${a.status === "blocked" ? `<circle cx="${p.x}" cy="${p.y}" r="${SP_R + 9}" fill="none" stroke="var(--danger)" stroke-width="1.6" stroke-dasharray="4 4"/>` : ""}
+                ${selA ? `<circle cx="${p.x}" cy="${p.y}" r="${SP_R + (a.status === "blocked" ? 13 : 9)}" fill="none" stroke="var(--accent)" stroke-width="2.2"/>` : ""}
+                <circle cx="${p.x}" cy="${p.y}" r="${SP_R}" fill="var(--surface)" stroke="${colVar}" stroke-width="2.6"/>
+                <circle cx="${p.x}" cy="${p.y}" r="5.5" fill="${colVar}" opacity="0.9"/>
+            </g>`;
+        });
+
+        $("#graph-sp").innerHTML = g;
+
+        // Synced borderless floating DOM typography overlay (razor-sharp Pretendard!)
+        let ov = "";
+        zones.forEach((z) => {
+            const pr = PROJECTS.find((x) => x.id === z.p);
+            const cnt = AGENTS.filter((a) => a.project === z.p).length;
+            const blk = AGENTS.filter((a) => a.project === z.p && a.status === "blocked").length;
+            ov += `<button type="button" class="sp-zone-hdr" data-sp-zone="${z.p}" data-proj="${z.p}" data-wx="${z.x + 14}" data-wy="${z.y - 14}">
+                <b>${esc(pr.name)}</b><span>${cnt}명${blk ? " · 막힘 " + blk : ""}</span><span class="go">열기 ›</span>
+            </button>`;
+        });
+        ags.forEach((a) => {
+            const t = a.task ? taskById(a.task) : null;
+            const [stLabel, tone] = STATUS[a.status];
+            const k = "a:" + a.id;
+            const side = SP.side[a.id] || "right";
+            const dim = spIsDim(k);
+            const thirdLine = a.blocker ? `막힘: ${a.blocker}` : (a.activity || a.summary || "");
+            const show3 = SP.detail && !isAll;
+            ov += `<div class="sp-lbl${side === "left" ? " r" : ""}${S.sel === k ? " sel" : ""}${dim ? " dim" : ""}" data-sp-agent="${a.id}" data-go="${k}">
+                <div class="sp-r1">
+                    <span class="sp-name">${esc(isAll ? short(a) : a.name)}</span>
+                    ${!isAll ? `<span class="sp-role">${esc(a.role)}</span>` : ""}
+                    <span class="sp-st t-${tone}"><i></i>${stLabel}</span>
+                </div>
+                ${t ? `<button type="button" class="sp-task" data-go="t:${t.id}"><span class="tid">#${t.id}</span>${esc(t.title)}</button>` : (show3 ? `<span class="sp-act">${esc(a.summary || "진행 중인 작업 없음")}</span>` : "")}
+                ${show3 && t && thirdLine ? `<span class="sp-act${a.blocker ? " blk" : ""}">${esc(thirdLine)}</span>` : ""}
+            </div>`;
+        });
+        if(!isAll) {
+            unassigned.forEach((t, i) => {
+                ov += `<button type="button" class="sp-unassigned${S.sel === "t:" + t.id ? " sel" : ""}" data-sp-unassigned="${t.id}" data-go="t:${t.id}" data-wx="${470 + i * 240}" data-wy="446">
+                    <span>○</span><b>#${t.id} ${esc(t.title)}</b><span>· 배정 없음</span>
+                </button>`;
+            });
+        }
+        spOverlay.innerHTML = ov;
+        spApplyTransform();
+        spDrawFx(performance.now());
+    }
+
+    function spShouldAnimate() { return S.variant === "sp" && SP.playing && !document.hidden && !REDUCED; }
+    function spDrawFx(now) {
+        const fx = $("#fx-sp");
+        if(!fx) return;
+        const ags = spVisibleAgents();
+        const visIds = new Set(ags.map((a) => a.id));
+        let out = "";
+        // Breathing ring on agent waiting to answer an unread question
+        ags.forEach((a) => {
+            const hasQ = spVisibleMessages().some((m) => m.to === a.id && isHotMsg(m));
+            if(!hasQ) return;
+            const p = SP.pos[a.id];
+            const beat = REDUCED || !SP.playing ? 0.45 : (Math.sin(now / 280) + 1) / 2;
+            const r = SP_R + 7 + beat * 9;
+            const op = (0.22 + 0.45 * beat).toFixed(2);
+            out += `<circle cx="${p.x}" cy="${p.y}" r="${r.toFixed(1)}" fill="none" stroke="var(--accent)" stroke-width="2.2" opacity="${op}" pointer-events="none"/>`;
+        });
+        // Flying luminous dots along curved message edges
+        SP.pulses = SP.pulses.filter((p) => {
+            if(!visIds.has(p.m.from) || !visIds.has(p.m.to)) return false;
+            if(p.t0 == null) p.t0 = now;
+            const t = Math.max(0, (now - p.t0) / (p.dur / SP.speed));
+            if(t >= 1) {
+                SP.ripples.push({ a: p.m.to, t0: now, color: abKindTone(p.m.kind) });
+                return false;
+            }
+            const { a, b, cp } = spEdgeCurve(p.m);
+            const e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+            const headT = 0.12 + 0.75 * e;
+            const col = abKindTone(p.m.kind);
+            const op = SP.problems && !isHotMsg(p.m) ? 0.2 : 0.92;
+            const t0 = Math.max(0.12, headT - 0.16);
+            let d = "";
+            for(let s = 0; s <= 10; s++) {
+                const pt = qpt(a, cp, b, t0 + (headT - t0) * (s / 10));
+                d += (s === 0 ? "M" : "L") + pt.x.toFixed(1) + "," + pt.y.toFixed(1);
+            }
+            const hp = qpt(a, cp, b, headT);
+            if(headT > 0.13) out += `<path d="${d}" fill="none" stroke="${col}" stroke-width="3" stroke-linecap="round" opacity="${(op * 0.65).toFixed(2)}" pointer-events="none"/>`;
+            out += `<circle cx="${hp.x.toFixed(1)}" cy="${hp.y.toFixed(1)}" r="5" fill="${col}" opacity="${op}" pointer-events="none"/>`;
+            return true;
+        });
+        // Check-in / arrival ripples
+        SP.ripples = SP.ripples.filter((r) => {
+            if(!visIds.has(r.a)) return false;
+            if(r.t0 == null) r.t0 = now;
+            const t = Math.max(0, (now - r.t0) / 900);
+            if(t >= 1) return false;
+            const p = SP.pos[r.a];
+            out += `<circle cx="${p.x}" cy="${p.y}" r="${(SP_R + 4 + t * 24).toFixed(1)}" fill="none" stroke="${r.color || "var(--accent)"}" stroke-width="2" opacity="${((1 - t) * 0.85).toFixed(2)}" pointer-events="none"/>`;
+            return true;
+        });
+        fx.innerHTML = out;
+    }
+    function spFrame(now) {
+        SP.raf = 0;
+        spDrawFx(now);
+        if(spShouldAnimate()) SP.raf = requestAnimationFrame(spFrame);
+    }
+    function spKick() {
+        if(spShouldAnimate()) { if(!SP.raf) SP.raf = requestAnimationFrame(spFrame); }
+        else { if(SP.raf) { cancelAnimationFrame(SP.raf); SP.raf = 0; } if(S.variant === "sp") spDrawFx(performance.now()); }
+    }
+    function spSchedule() {
+        clearTimeout(SP.timer);
+        if(spShouldAnimate()) SP.timer = setTimeout(spStep, 1750 / SP.speed);
+    }
+    function spRenderSpark() {
+        const el = $("#sp-spark");
+        if(!el) return;
+        const max = Math.max(...SP.activity, 1);
+        const bw = 92 / SP.activity.length;
+        el.innerHTML = SP.activity.map((v, i) => {
+            const h = Math.max(2, (v / max) * 20);
+            const fill = i === SP.activity.length - 1 ? "var(--accent)" : "var(--border)";
+            return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(21 - h).toFixed(1)}" width="${Math.max(1.2, bw - 1).toFixed(1)}" height="${h.toFixed(1)}" rx="1" fill="${fill}"/>`;
+        }).join("");
+    }
+    function spRenderLog() {
+        const now = Date.now();
+        $("#sp-log").innerHTML = SP.log.map((e, i) => {
+            const sec = Math.round((now - e.at) / 1000);
+            const tm = e.label || (sec < 5 ? "방금" : sec + "초 전");
+            return `<li class="${i === 0 && e.fresh ? "fresh" : ""}"><button type="button" data-go="${esc(e.key)}"><span>${esc(e.text)}</span><span class="tm">${esc(tm)}</span></button></li>`;
+        }).join("");
+        $("#sp-state").textContent = REDUCED ? "정지" : SP.playing ? "재생 중" : "일시정지";
+    }
+    function spStep() {
+        const visMsgs = spVisibleMessages();
+        const visAgs = spVisibleAgents();
+        const ev = SCRIPT[SP.step % SCRIPT.length];
+        SP.step++;
+        if(ev.t === "msg" && visMsgs.some((x) => x.id === ev.id)) {
+            const m = msgById(ev.id);
+            SP.pulses.push({ m, t0: null, dur: 1500 });
+            SP.log.unshift({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, fresh: true, at: Date.now() });
+        }
+        else if(visAgs.length) {
+            const target = visAgs.find((x) => x.id === ev.a) || visAgs[SP.step % visAgs.length];
+            SP.ripples.push({ a: target.id, t0: null, color: "var(--accent)" });
+            SP.log.unshift({ key: "a:" + target.id, text: `${target.name} · 체크인`, fresh: true, at: Date.now() });
+        }
+        SP.log = SP.log.slice(0, 5);
+        SP.activity[SP.activity.length - 1]++;
+        if(SP.step % 5 === 0) { SP.activity.shift(); SP.activity.push(0); }
+        spRenderSpark();
+        spRenderLog();
+        spSchedule();
+        spKick();
+    }
+    SP.log = MESSAGES.slice(0, 5).map((m) => ({ key: "m:" + m.id, text: `${short(agentById(m.from))} → ${short(agentById(m.to))} · ${KIND[m.kind]}`, label: m.at, at: 0 }));
+
+    // SP pointer handling (drag orbs, click edges/pills, pan & zoom)
+    (() => {
+        let drag = null;
+        svgSP.addEventListener("pointerdown", (e) => {
+            if(e.button !== 0) return;
+            const dragEl = e.target.closest("[data-sp-drag]");
+            const keyEl = e.target.closest("[data-sp-key]");
+            const dragId = dragEl ? dragEl.dataset.spDrag : null;
+            const key = keyEl ? keyEl.dataset.spKey : null;
+            drag = {
+                dragId, key, sx: e.clientX, sy: e.clientY, moved: false,
+                vx: SP.view.x, vy: SP.view.y,
+                orig: dragId ? { ...SP.pos[dragId] } : null,
+            };
+            svgSP.setPointerCapture(e.pointerId);
+            if(!key) svgSP.classList.add("panning");
+        });
+        svgSP.addEventListener("pointermove", (e) => {
+            if(!drag) return;
+            const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+            if(!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+            if(!drag.moved) return;
+            if(drag.dragId) {
+                const { k } = spXf();
+                SP.pos[drag.dragId] = { x: drag.orig.x + dx / k, y: drag.orig.y + dy / k };
+                renderSP();
+            }
+            else if(!drag.key) {
+                SP.view.x = drag.vx + dx;
+                SP.view.y = drag.vy + dy;
+                spApplyTransform();
+            }
+        });
+        svgSP.addEventListener("pointerup", () => {
+            if(drag && !drag.moved && drag.key) select(drag.key);
+            drag = null;
+            svgSP.classList.remove("panning");
+        });
+        svgSP.addEventListener("wheel", (e) => {
+            if(!e.ctrlKey) return;
+            e.preventDefault();
+            SP.view.k = Math.min(2.4, Math.max(0.55, SP.view.k * (e.deltaY < 0 ? 1.12 : 0.89)));
+            spApplyTransform();
+        }, { passive: false });
+    })();
+
+    function setProject(proj) {
+        S.project = proj;
+        document.querySelectorAll("[data-proj].rail-item").forEach((b) => b.classList.toggle("on", b.dataset.proj === proj));
+        const pObj = PROJECTS.find((x) => x.id === proj);
+        $("#tb-crumb").textContent = (pObj ? pObj.name : "전체 프로젝트") + " /";
+        SP.view = { x: 0, y: 0, k: 1 };
+        layoutSP();
+        if(S.variant === "sp") {
+            renderSP();
+            const firstMsg = spVisibleMessages().find(isHotMsg) || spVisibleMessages()[0];
+            if(!REDUCED && firstMsg) { SP.pulses = [{ m: firstMsg, t0: null, dur: 1600 }]; spKick(); }
+        }
+        else if(S.variant === "list") {
+            renderList();
+        }
+    }
+
+    // ---------- view switching ----------
+    const svgA = $("#svg-a"), svgAB = $("#svg-ab"), svgC = $("#svg-c");
+    makeSvgView(svgA, $("#root-a"), A, {
+        onDragNode: () => renderA(),
+        onHover: (e) => {
+            const n = e.target.closest(".n");
+            const key = n ? n.dataset.key : null;
+            if(key === A.hover) return;
+            A.hover = key;
+            applyHoverA();
+        },
+    });
+    makeSvgView(svgAB, $("#root-ab"), AB, {
+        fitEl: $("#graph-ab"),
+        padTop: 84,
+        padBottom: 62,
+        onDragNode: () => renderAB(),
+        onHover: (e) => {
+            const n = e.target.closest(".n");
+            const key = n ? n.dataset.key : null;
+            if(key === AB.hover) return;
+            AB.hover = key;
+            applyHoverAB();
+        },
+    });
+    makeSvgView(svgC, $("#root-c"), C, {});
+    svgA.addEventListener("pointerleave", () => { A.hover = null; applyHoverA(); });
+    svgAB.addEventListener("pointerleave", () => { AB.hover = null; applyHoverAB(); });
+
+    function refreshActive() {
+        if(S.variant === "list") renderList();
+        else if(S.variant === "a") renderA();
+        else if(S.variant === "ab") renderAB();
+        else if(S.variant === "sp") renderSP();
+        else if(S.variant === "cosmos") cosDraw(performance.now());
+        else if(S.variant === "c") renderC();
+        else bDraw(performance.now());
+    }
+    function setVariant(v, push) {
+        S.variant = v;
+        if(v !== "list") S.lastCanvas = v;
+        ["list", "a", "b", "ab", "sp", "cosmos", "c"].forEach((x) => { $("#v-" + x).hidden = x !== v; });
+        document.querySelectorAll("[data-variant]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.variant === v)));
+        $("#seg-list").setAttribute("aria-pressed", String(v === "list"));
+        $("#seg-canvas").setAttribute("aria-pressed", String(v !== "list"));
+        $("#rv-hint").textContent = VARIANTS[v].hint;
+        $("#variant-lead").textContent = VARIANTS[v].lead;
+        document.querySelectorAll("tr[data-for]").forEach((tr) => tr.classList.toggle("is-active", tr.dataset.for === v));
+        if(push) {
+            const u = new URL(location.href);
+            u.searchParams.set("__variant", v);
+            history.replaceState(null, "", u);
+        }
+        refreshActive();
+        requestAnimationFrame(() => {
+            if(v === "a" && !A.fitted) { A.fit(); A.fitted = true; }
+            if(v === "ab" && !AB.fitted) { AB.fit(); AB.fitted = true; }
+            if(v === "sp") { renderSP(); }
+            if(v === "c" && !C.fitted) { C.fit(); C.fitted = true; }
+            if(v === "b") { bColors(); bResize(); }
+            if(v === "cosmos") { cosResize(); }
+            bSchedule();
+            bKick();
+            abSchedule();
+            abKick();
+            spSchedule();
+            spKick();
+            cosSchedule();
+            cosKick();
+        });
+    }
+
+    // ---------- events ----------
+    document.addEventListener("click", (e) => {
+        const proj = e.target.closest("[data-proj]");
+        if(proj) { setProject(proj.dataset.proj); return; }
+        const go = e.target.closest("[data-go]");
+        if(go) { select(go.dataset.go); return; }
+        const t = e.target.closest("[data-toast]");
+        if(t) { toast(t.dataset.toast); return; }
+        const vb = e.target.closest("[data-variant]");
+        if(vb) { setVariant(vb.dataset.variant, true); return; }
+        const th = e.target.closest("[data-theme-set]");
+        if(th) { setTheme(th.dataset.themeSet); return; }
+        const fit = e.target.closest("[data-fit]");
+        if(fit) {
+            const v = fit.dataset.fit;
+            if(v === "a") A.fit();
+            else if(v === "ab") AB.fit();
+            else if(v === "sp") { SP.view = { x: 0, y: 0, k: 1 }; spApplyTransform(); }
+            else if(v === "cosmos") { COS.view = { x: 0, y: 0, k: 1 }; cosDraw(performance.now()); }
+            else if(v === "c") C.fit();
+            else { B.view = { x: 0, y: 0, k: 1 }; bDraw(performance.now()); }
+            return;
+        }
+        const z = e.target.closest("[data-zoom]");
+        if(z) {
+            const f = Number(z.dataset.f);
+            const v = z.dataset.zoom;
+            if(v === "a") A.zoom(f);
+            else if(v === "ab") AB.zoom(f);
+            else if(v === "sp") { SP.view.k = Math.min(2.4, Math.max(0.55, SP.view.k * f)); spApplyTransform(); }
+            else if(v === "cosmos") { COS.view.k = Math.min(2.6, Math.max(0.5, COS.view.k * f)); cosDraw(performance.now()); }
+            else if(v === "c") C.zoom(f);
+            else { B.view.k = Math.min(2.6, Math.max(0.5, B.view.k * f)); bDraw(performance.now()); }
+        }
+    });
+    $("#seg-list").addEventListener("click", () => setVariant("list", true));
+    $("#seg-canvas").addEventListener("click", () => setVariant(S.lastCanvas, true));
+    $("#a-problems").addEventListener("click", (e) => {
+        A.problems = !A.problems;
+        e.currentTarget.setAttribute("aria-pressed", String(A.problems));
+        renderA();
+    });
+    $("#a-arrange").addEventListener("click", () => { layoutA(); renderA(); A.fit(); });
+    $("#ab-problems").addEventListener("click", (e) => {
+        AB.problems = !AB.problems;
+        e.currentTarget.setAttribute("aria-pressed", String(AB.problems));
+        renderAB();
+    });
+    $("#ab-arrange").addEventListener("click", () => { layoutAB(); renderAB(); AB.fit(); });
+    $("#ab-play").addEventListener("click", (e) => {
+        if(REDUCED) { toast("동작 줄이기 설정이라 정지 화면으로 보여 줍니다."); return; }
+        AB.playing = !AB.playing;
+        e.currentTarget.textContent = AB.playing ? "일시정지" : "재생";
+        e.currentTarget.setAttribute("aria-pressed", String(!AB.playing));
+        abRenderLog();
+        abSchedule();
+        abKick();
+    });
+    $("#ab-speed").addEventListener("click", (e) => {
+        AB.speed = AB.speed === 1 ? 2 : 1;
+        e.currentTarget.textContent = `속도 ${AB.speed}배`;
+        abSchedule();
+    });
+    $("#b-play").addEventListener("click", (e) => {
+        if(REDUCED) { toast("동작 줄이기 설정이라 정지 화면으로 보여 줍니다."); return; }
+        B.playing = !B.playing;
+        e.currentTarget.textContent = B.playing ? "일시정지" : "재생";
+        e.currentTarget.setAttribute("aria-pressed", String(!B.playing));
+        renderLog();
+        bSchedule();
+        bKick();
+    });
+    $("#b-speed").addEventListener("click", (e) => {
+        B.speed = B.speed === 1 ? 2 : 1;
+        e.currentTarget.textContent = `속도 ${B.speed}배`;
+        bSchedule();
+    });
+    $("#cos-problems").addEventListener("click", (e) => {
+        COS.problems = !COS.problems;
+        e.currentTarget.setAttribute("aria-pressed", String(COS.problems));
+        cosDraw(performance.now());
+    });
+    $("#cos-sky").addEventListener("click", (e) => {
+        COS.deep = !COS.deep;
+        e.currentTarget.textContent = COS.deep ? "심우주" : "성도";
+        e.currentTarget.setAttribute("aria-pressed", String(COS.deep));
+        $("#v-cosmos").classList.toggle("cosmos-deep", COS.deep);
+        cosRenderSpark();
+        cosDraw(performance.now());
+    });
+    $("#cos-arrange").addEventListener("click", () => {
+        layoutCosmos();
+        COS.view = { x: 0, y: 0, k: 1 };
+        cosDraw(performance.now());
+    });
+    $("#cos-play").addEventListener("click", (e) => {
+        if(REDUCED) { toast("동작 줄이기 설정이라 정지 화면으로 보여 줍니다."); return; }
+        COS.playing = !COS.playing;
+        e.currentTarget.textContent = COS.playing ? "일시정지" : "재생";
+        e.currentTarget.setAttribute("aria-pressed", String(!COS.playing));
+        cosRenderLog();
+        cosSchedule();
+        cosKick();
+    });
+    $("#cos-speed").addEventListener("click", (e) => {
+        COS.speed = COS.speed === 1 ? 2 : 1;
+        e.currentTarget.textContent = `속도 ${COS.speed}배`;
+        cosSchedule();
+    });
+    $("#sp-back").addEventListener("click", () => setProject("all"));
+    $("#sp-detail").addEventListener("click", (e) => {
+        SP.detail = !SP.detail;
+        e.currentTarget.setAttribute("aria-pressed", String(SP.detail));
+        e.currentTarget.textContent = SP.detail ? "상세 라벨" : "간략 라벨";
+        renderSP();
+    });
+    $("#sp-problems").addEventListener("click", (e) => {
+        SP.problems = !SP.problems;
+        e.currentTarget.setAttribute("aria-pressed", String(SP.problems));
+        renderSP();
+    });
+    $("#sp-arrange").addEventListener("click", () => {
+        layoutSP();
+        SP.view = { x: 0, y: 0, k: 1 };
+        renderSP();
+    });
+    $("#sp-play").addEventListener("click", (e) => {
+        if(REDUCED) { toast("동작 줄이기 설정이라 정지 화면으로 보여 줍니다."); return; }
+        SP.playing = !SP.playing;
+        e.currentTarget.textContent = SP.playing ? "일시정지" : "재생";
+        e.currentTarget.setAttribute("aria-pressed", String(!SP.playing));
+        spRenderLog();
+        spSchedule();
+        spKick();
+    });
+    $("#sp-speed").addEventListener("click", (e) => {
+        SP.speed = SP.speed === 1 ? 2 : 1;
+        e.currentTarget.textContent = `속도 ${SP.speed}배`;
+        spSchedule();
+    });
+    document.addEventListener("visibilitychange", () => { bSchedule(); bKick(); abSchedule(); abKick(); spSchedule(); spKick(); cosSchedule(); cosKick(); });
+    setInterval(() => {
+        if(S.variant === "b") renderLog();
+        if(S.variant === "ab") abRenderLog();
+        if(S.variant === "sp") spRenderLog();
+        if(S.variant === "cosmos") cosRenderLog();
+    }, 5000);
+
+    function setTheme(t) {
+        document.documentElement.dataset.theme = t;
+        document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)));
+        bColors();
+        bDraw(performance.now());
+        cosDraw(performance.now());
+    }
+
+    new ResizeObserver(() => {
+        if(S.variant === "a") A.fit();
+        else if(S.variant === "ab") AB.fit();
+        else if(S.variant === "sp") spApplyTransform();
+        else if(S.variant === "cosmos") cosResize();
+        else if(S.variant === "c") C.fit();
+        else if(S.variant === "b") bResize();
+    }).observe($("#viewport"));
+
+    // ---------- seed (after every function above is defined) ----------
+    layoutA();
+    layoutAB();
+    layoutSP();
+    layoutCosmos();
+    if(REDUCED) { $("#b-play").textContent = "재생"; $("#ab-play").textContent = "재생"; $("#sp-play").textContent = "재생"; $("#cos-play").textContent = "재생"; }
+    const params = new URLSearchParams(location.search);
+    const initTheme = params.get("__theme") === "dark" ? "dark" : "light";
+    const initProj = params.get("__project");
+    if(initProj && (initProj === "all" || PROJECTS.some((p) => p.id === initProj))) {
+        S.project = initProj;
+        layoutSP();
+        document.querySelectorAll("[data-proj].rail-item").forEach((b) => b.classList.toggle("on", b.dataset.proj === S.project));
+        const pObj = PROJECTS.find((x) => x.id === S.project);
+        $("#tb-crumb").textContent = (pObj ? pObj.name : "전체 프로젝트") + " /";
+    }
+    setTheme(initTheme);
+    renderInspector();
+    renderLog();
+    abRenderSpark();
+    abRenderLog();
+    spRenderSpark();
+    spRenderLog();
+    cosRenderSpark();
+    cosRenderLog();
+    // Kick one immediate message pulse on load so live variants show motion right away
+    if(!REDUCED) {
+        AB.pulses.push({ m: msgById(41), t0: null, dur: 1700 });
+        SP.pulses.push({ m: msgById(41), t0: null, dur: 1700 });
+        COS.pulses.push({ m: msgById(41), t0: null, dur: 1700 });
+    }
+    const initVariant = params.get("__variant");
+    setVariant(VARIANTS[initVariant] ? initVariant : "ab", false);
+})();
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@ import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Alert, Button, Chip, Input } from "@heroui/react";
 import { TAB_TITLES } from "@/_defs/labels";
-import type { AgentSummary, MessageSummary, TabKey } from "@/_defs/types";
+import type { AgentSummary, AgentsViewMode, MessageSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
@@ -30,6 +30,8 @@ interface TopBarProps {
     inspectorOpen: boolean;
     onOpenInspector: () => void;
     showNewTaskForm: boolean;
+    agentsViewMode: AgentsViewMode;
+    onAgentsViewModeChange: (mode: AgentsViewMode) => void;
     wakingAll: boolean;
     onWakeAll: () => void;
     onToggleNewTask: () => void;
@@ -77,6 +79,8 @@ export function TopBar({
     inspectorOpen,
     onOpenInspector,
     showNewTaskForm,
+    agentsViewMode,
+    onAgentsViewModeChange,
     wakingAll,
     onWakeAll,
     onToggleNewTask,
@@ -157,15 +161,39 @@ export function TopBar({
 
                 <div className={styles.actions_row}>
                     {activeTab === "agents" && (
-                        <Button
-                            variant="primary"
-                            size="sm"
-                            isDisabled={agentMetrics.liveTotal === 0 || wakingAll}
-                            onPress={onWakeAll}
-                        >
-                            <Icon icon={ICONS.bell} width={14} height={14} />
-                            {wakingAll ? "요청 중" : "모두 깨우기"}
-                        </Button>
+                        <>
+                            <div className={styles.view_switch} role="group" aria-label="에이전트 보기 방식">
+                                <button
+                                    type="button"
+                                    className={`${styles.view_btn} ${agentsViewMode === "list" ? styles.view_btn_active : ""}`}
+                                    aria-pressed={agentsViewMode === "list"}
+                                    data-agents-view="list"
+                                    onClick={() => onAgentsViewModeChange("list")}
+                                >
+                                    <Icon icon={ICONS.list} width={14} height={14} />
+                                    목록
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`${styles.view_btn} ${agentsViewMode === "graph" ? styles.view_btn_active : ""}`}
+                                    aria-pressed={agentsViewMode === "graph"}
+                                    data-agents-view="graph"
+                                    onClick={() => onAgentsViewModeChange("graph")}
+                                >
+                                    <Icon icon={ICONS.network} width={14} height={14} />
+                                    관계도
+                                </button>
+                            </div>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                isDisabled={agentMetrics.liveTotal === 0 || wakingAll}
+                                onPress={onWakeAll}
+                            >
+                                <Icon icon={ICONS.bell} width={14} height={14} />
+                                {wakingAll ? "요청 중" : "모두 깨우기"}
+                            </Button>
+                        </>
                     )}
                     {activeTab === "tasks" && (
                         <Button

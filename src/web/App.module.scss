@@ -42,3 +42,26 @@
     min-width: 0;
     container: mainpane / inline-size;
 }
+
+.center_body_graph {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+
+    @include tablet {
+        height: 74vh;
+        min-height: rem(520);
+    }
+}
+
+.graph_loading {
+    flex: 1;
+    min-height: rem(520);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: $text-sm;
+    color: $color-font-sub;
+    background: $color-background;
+}

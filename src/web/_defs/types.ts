@@ -1,8 +1,15 @@
 export type TabKey = "agents" | "tasks" | "messages" | "paths" | "settings";
+export type AgentsViewMode = "list" | "graph";
 export type ThemePreference = "light" | "dark" | "system";
-export type InspectorMode = "agent" | "task" | "message";
+export type InspectorMode = "agent" | "task" | "message" | "file";
 export type WsStatus = "connecting" | "connected" | "disconnected";
 export type TaskStatus = "open" | "waiting" | "done";
+
+export interface FileSelection {
+    path: string;
+    project: string;
+    editors: AgentSummary[];
+}
 
 export interface AgentContextInfo {
     tokens: number;
@@ -101,7 +108,11 @@ export interface MessageSummary {
     from_id?: string;
     from_name: string;
     to_ids?: string[];
-    to_name?: string;
+    to_agent_id?: string | null;
+    to_name?: string | null;
+    recipients?: Array<{ name: string; client?: string }>;
+    waiting_on?: string[];
+    resolved?: boolean;
     kind: string;
     posted?: boolean;
     text: string;
