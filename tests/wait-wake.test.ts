@@ -459,4 +459,161 @@ describe("concos wait-wake", () => {
             hookClient.close();
         }
     });
+
+    it("includes you.idle_wake in check_in only when unwatched on Antigravity/Cursor and omits it when watched or on Claude/Codex", async () => {
+        const database = await openDatabase(dataDirectory);
+        try {
+            const store = new RoomStore(database);
+            const { runners } = createRoomTools(store, {
+                lastHandle: null,
+                callThread: null,
+                joinedAgentIds: new Set(),
+                agentsToldToRecord: new Set(),
+                takeInstructionsUpdate: () => null,
+                logger: { error: () => undefined },
+            });
+            const joinRunner = runners.get("join")!;
+            const checkInRunner = runners.get("check_in")!;
+
+            const agy = JSON.parse(
+                joinRunner({ display_name: "Agy CheckIn", client: "Antigravity CLI", working_directory: workDirectory }).content[0].text,
+            ) as { agent_id: string; handle: string };
+            const claude = JSON.parse(
+                joinRunner({ display_name: "Claude CheckIn", client: "Claude Code", working_directory: workDirectory }).content[0].text,
+            ) as { agent_id: string; handle: string };
+
+            const agyBefore = JSON.parse(checkInRunner({ handle: agy.handle }).content[0].text) as { you: { idle_wake?: string } };
+            expect(agyBefore.you.idle_wake).toContain(`concos wait-wake --agent ${agy.agent_id}`);
+
+            const claudeBefore = JSON.parse(checkInRunner({ handle: claude.handle }).content[0].text) as { you: { idle_wake?: string } };
+            expect(claudeBefore.you.idle_wake).toBeUndefined();
+
+            // Once a watch is active, check_in omits idle_wake
+            store.startWakeWatchForAgent({ agentId: agy.agent_id }, ["claude", "codex"]);
+            const agyWatched = JSON.parse(checkInRunner({ handle: agy.handle }).content[0].text) as { you: { idle_wake?: string } };
+            expect(agyWatched.you.idle_wake).toBeUndefined();
+        }
+        finally {
+            database.close();
+        }
+    });
+
+    it("nudges joined Antigravity/Cursor sessions once on Stop when wait-wake is not running, and stops cleanly when active or unjoined", async () => {
+        const daemon = await startServerDaemon({
+            dataDirectory,
+            wakeIdleMs: 50,
+            wakeWatchMs: 5000,
+        });
+        daemons.push(daemon);
+
+        const hookClient = new IpcClient(resolveIpcEndpoint(dataDirectory));
+        await hookClient.connect();
+        const abortController = new AbortController();
+        try {
+            // 1) Unjoined Antigravity session (SessionStart only, no model join) -> never nudged
+            const unjoinedStart = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "session-start",
+                raw: { conversationId: "agy-unjoined-stop", cwd: workDirectory },
+            });
+            const unjoinedHandle = /handle=([\w-]+)/.exec(JSON.stringify(unjoinedStart.output))![1];
+            const unjoinedStop = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "turn-end",
+                raw: { conversationId: "agy-unjoined-stop", cwd: workDirectory, continuationActive: false, terminationReason: "NO_TOOL_CALL" },
+            });
+            expect(unjoinedStop.output).toEqual({});
+
+            // 2) After model joins, Stop without active wait-wake nudges once
+            const mcpOpen = await hookClient.call<{ sessionId: string }>("mcp.open", {});
+            await hookClient.call("mcp.request", {
+                sessionId: mcpOpen.sessionId,
+                line: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/call",
+                    params: {
+                        name: "join",
+                        arguments: {
+                            display_name: "Agy Joined",
+                            client: "Antigravity CLI",
+                            working_directory: workDirectory,
+                            resume_handle: unjoinedHandle,
+                        },
+                    },
+                }),
+            });
+            const nudged = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "turn-end",
+                raw: { conversationId: "agy-unjoined-stop", cwd: workDirectory, continuationActive: false, terminationReason: "NO_TOOL_CALL" },
+            });
+            expect(nudged.output).toMatchObject({ decision: "continue" });
+            expect(String(nudged.output.reason)).toContain("concos wait-wake");
+
+            // 3) Second Stop with continuationActive=true never loops
+            const secondStop = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "turn-end",
+                raw: { conversationId: "agy-unjoined-stop", cwd: workDirectory, continuationActive: true, terminationReason: "NO_TOOL_CALL" },
+            });
+            expect(secondStop.output).toEqual({});
+
+            // 4) Once wait-wake IS active, Stop returns {} immediately (zero extra calls)
+            const waitPromise = runWaitWake(["--idle", "5", "--timeout", "30"], {
+                dataDirectory,
+                environment: { ANTIGRAVITY_CONVERSATION_ID: "agy-unjoined-stop" },
+                signal: abortController.signal,
+            });
+            await vi.waitFor(() => {
+                expect(daemon.wakeHub.activeWaiterCount).toBe(1);
+            }, { timeout: 2000 });
+
+            const watchedStop = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "turn-end",
+                raw: { conversationId: "agy-unjoined-stop", cwd: workDirectory, continuationActive: false, terminationReason: "NO_TOOL_CALL" },
+            });
+            expect(watchedStop.output).toEqual({});
+
+            abortController.abort();
+            await waitPromise;
+
+            // 5) Cursor joined session without wait-wake receives followup_message nudge
+            const cursorStart = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "cursor",
+                kind: "session-start",
+                raw: { conversation_id: "cursor-stop-nudge", workspace_roots: [workDirectory] },
+            });
+            const cursorHandle = /handle=([\w-]+)/.exec(JSON.stringify(cursorStart.output))![1];
+            const cursorAgentId = /agent_id=([\w-]+)/.exec(JSON.stringify(cursorStart.output))![1];
+            await hookClient.call("mcp.request", {
+                sessionId: mcpOpen.sessionId,
+                line: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 2,
+                    method: "tools/call",
+                    params: {
+                        name: "join",
+                        arguments: {
+                            display_name: "Cursor Joined",
+                            client: "Cursor",
+                            working_directory: workDirectory,
+                            resume_handle: cursorHandle,
+                        },
+                    },
+                }),
+            });
+            const cursorNudged = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "cursor",
+                kind: "turn-end",
+                raw: { conversation_id: "cursor-stop-nudge", workspace_roots: [workDirectory], status: "completed", loop_count: 0 },
+            });
+            expect(String(cursorNudged.output.followup_message)).toContain(`concos wait-wake --agent ${cursorAgentId}`);
+        }
+        finally {
+            abortController.abort();
+            hookClient.close();
+        }
+    });
 });

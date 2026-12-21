@@ -49,6 +49,8 @@ export interface HookResult {
     continueReason?: string;
     /** Messages `continueReason` carries in full, for the agent `agentId`: delivered once it went out. */
     delivered?: { agentId: string; messageIds: number[] };
+    /** Joined non-finished agent ending a turn; daemon checks WakeHub before nudging wait-wake. */
+    needsBackgroundWakeAgentId?: string;
 }
 
 /** A hook as its client reports it: the command, and whether the client will run it. */

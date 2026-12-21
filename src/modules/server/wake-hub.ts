@@ -447,6 +447,10 @@ export class WakeHub {
         return this.waiters.size;
     }
 
+    hasActiveWaiter(agentId: string): boolean {
+        return this.waiters.has(agentId);
+    }
+
     get activeDirectWatcherCount(): number {
         return this.directWatchers.size;
     }

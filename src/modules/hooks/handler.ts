@@ -54,7 +54,10 @@ export function processHook(store: RoomStore, event: HookEvent, room = SHARED_RO
         lines.push(`concos: your card still reports blocker "${outcome.blocker}". If it is resolved, clear it with check_in blocker "".`);
     }
     if(lines.length > 0) {
-        return { context: lines.join("\n") };
+        return { context: lines.join("\n"), needsBackgroundWakeAgentId: outcome.needsBackgroundWakeAgentId };
+    }
+    if(outcome.needsBackgroundWakeAgentId != null) {
+        return { needsBackgroundWakeAgentId: outcome.needsBackgroundWakeAgentId };
     }
 }
 

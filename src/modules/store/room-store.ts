@@ -249,6 +249,16 @@ export interface HookOutcome {
     tasks?: TaskCounts;
     /** The task its card is on, when it edited files there and recorded no work since; set when a turn starts. */
     workDue?: number;
+    /** Set on turn-end when a joined, non-finished session may need a background wait-wake nudge. */
+    needsBackgroundWakeAgentId?: string;
+}
+
+export interface IdleWakeState {
+    host: string | null;
+    client: string;
+    watched: boolean;
+    status: AgentStatus;
+    left: boolean;
 }
 
 /** A project's tasks at a glance for one agent, for the line a turn starts with. */
@@ -1693,6 +1703,9 @@ export class RoomStore {
             // a session that started before 0.1.16 learns its client from its next hook
             this.recordClientPid(row.id, event.clientPid);
             const outcome: HookOutcome = { agentId: row.id };
+            if(event.kind == "turn-end" && event.canContinue == true && current.model_joined_at != null && current.status != "finished") {
+                outcome.needsBackgroundWakeAgentId = row.id;
+            }
             if(event.kind == "prompt") {
                 // a wake or a continued turn that carried a message in full started this turn: pointing
                 // at it again sent the agent to read_messages for nothing (2026-10-29)
@@ -4211,6 +4224,33 @@ export class RoomStore {
         this.prepare(`
             UPDATE agent SET watch_seen_at = NULL WHERE id = :id AND wake_generation = :generation
         `).run({ id: watch.agentId, generation: watch.generation });
+    }
+
+    /** Returns host, client, status and watch liveness for idle-wake guidance on join/check_in. */
+    idleWakeState(agentId: string, nowMs: number = Date.now()): IdleWakeState | null {
+        const row = this.prepare(`
+            SELECT host, mcp_host, client, watch_seen_at, status, left_at
+            FROM agent
+            WHERE id = :id
+        `).get({ id: agentId }) as {
+            host: string | null;
+            mcp_host: string | null;
+            client: string;
+            watch_seen_at: string | null;
+            status: AgentStatus;
+            left_at: string | null;
+        } | undefined;
+        if(row == null) {
+            return null;
+        }
+        const watched = row.watch_seen_at != null && nowMs - Date.parse(row.watch_seen_at) <= WAKE_WATCH_ALIVE_MS;
+        return {
+            host: row.host ?? row.mcp_host,
+            client: row.client,
+            watched: watched,
+            status: row.status,
+            left: row.left_at != null,
+        };
     }
 
     /**

@@ -47,7 +47,7 @@ import type { ValueSchema } from "./tool-schema";
  * news since its cursor. Agents found one flat object hard to read when they only meant to
  * update themselves. Unread counts travel in the `inbox` field every tool adds.
  */
-type CheckInYou = { revision: number; blocker?: string; wake_for?: WakeFor; task?: number; task_hint?: string };
+type CheckInYou = { revision: number; blocker?: string; wake_for?: WakeFor; task?: number; task_hint?: string; idle_wake?: string };
 type CheckInRoom = Omit<CheckInResult, "revision" | "pending_count" | "blocker" | "wake_for" | "task" | "task_hint">;
 
 function shapeCheckIn(result: CheckInResult): { you: CheckInYou; room: CheckInRoom; roster?: RosterEntry[] } {
@@ -100,6 +100,7 @@ export const SERVER_INSTRUCTIONS = [
     "Use read_messages for unread or truncated messages and inspect_agent for card details. Full texts count as received on your next call; inbox counts unread messages. has_more is available history, not an obligation to drain the room; fetch unread direct messages through read_messages.",
     "Use question for requests needing answers; answer requests with reply and reply_to, including requests received as note. Send only requested results, substantive questions, blockers, or corrections. A message can wake a waiting agent, which then rereads its whole conversation: never send receipt confirmations, 'starting' or progress notes (your card shows progress), thanks, or restatements, and send what needs no action now with wake false.",
     "Send to concerned agents through concos, Claude and Codex sessions alike: idle Codex sessions wake only through it. A coordinator can set check_in wake_for to questions to be woken only by questions. to=all posts are for room-wide news, wake nobody, and wait on nobody; edit changed posts and remove obsolete ones. Reuse relevant snake_case topics. Start with the content, not your name.",
+    "If join or check_in returns idle_wake (Antigravity, Cursor), start that concos wait-wake command in the background (in parallel with your final tool call when possible) before ending your turn so arriving messages wake you automatically.",
     "Messages expire within 48 hours; read ones can expire after an hour. Record settled decisions, contracts, and plans in their owning project docs and cite the path in references. Call leave when your task is done.",
 ].join("\n");
 
@@ -188,6 +189,33 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
         runners.set(definition.name, run);
     };
 
+    const buildIdleWakeHint = (agentId: string): string | undefined => {
+        const state = store.idleWakeState(agentId);
+        if(state == null || state.left == true || state.status == "finished" || state.watched == true) {
+            return undefined;
+        }
+        let matched = state.host != null ? HOST_ADAPTERS.find((item) => item.id == state.host) : undefined;
+        if(matched != null) {
+            if(matched.backgroundWaitWake == null) {
+                return undefined;
+            }
+        }
+        else {
+            const clientLower = state.client.trim().toLowerCase();
+            matched = HOST_ADAPTERS.find(
+                (adapter) => adapter.backgroundWaitWake != null && (
+                    clientLower.includes(adapter.id) || clientLower.includes(adapter.label.toLowerCase())
+                ),
+            );
+            if(matched == null) {
+                return undefined;
+            }
+        }
+        const useEnvDefault = state.host != null && matched.backgroundWaitWake?.sessionIdEnv != null;
+        const command = useEnvDefault == true ? "concos wait-wake" : `concos wait-wake --agent ${agentId}`;
+        return `Run \`${command}\` in the background (in parallel with your final tool call when possible) before ending your turn so arriving messages wake this session (exits on wake or next prompt; restart after handling).`;
+    };
+
     registerTool({
         name: "join",
         description: "Join a room; keep its handle for later calls and resume_handle. Rejoining restores full cards from the start of the room view, including after context loss. hooks_manage_status_and_editing appears only on hook-bound cards. merged_from identifies a hook card merged into the returned agent_id; use that agent_id.",
@@ -211,17 +239,9 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
         session.lastHandle = result.handle;
         toolAgentId = result.agent_id;
         session.joinedAgentIds.add(result.agent_id);
-        const clientLower = args.client.trim().toLowerCase();
-        const needsBackgroundWaitWake = HOST_ADAPTERS.some(
-            (adapter) => adapter.backgroundWaitWake != null && (
-                clientLower.includes(adapter.id) || clientLower.includes(adapter.label.toLowerCase())
-            ),
-        );
-        if(needsBackgroundWaitWake == true) {
-            return {
-                ...result,
-                idle_wake: `Run \`concos wait-wake --agent ${result.agent_id}\` in the background to wake when a message arrives (exits on wake or next prompt; restart after handling).`,
-            };
+        const idleWake = buildIdleWakeHint(result.agent_id);
+        if(idleWake != null) {
+            return { ...result, idle_wake: idleWake };
         }
         return result;
     }));
@@ -277,6 +297,10 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
             receivedMessageIds: args.received_message_ids ?? [],
         });
         const shaped = shapeCheckIn(result);
+        const idleWake = buildIdleWakeHint(agentId);
+        if(idleWake != null) {
+            shaped.you.idle_wake = idleWake;
+        }
         if(args.roster == true) {
             shaped.roster = store.roster(agentId);
         }

@@ -304,11 +304,25 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
 
         const result = processHook(store, hookEvent);
         let output: Record<string, unknown>;
+        let continueReason = result?.continueReason;
         if(result?.continueReason != null && adapter.continueTurn != null) {
             output = adapter.continueTurn(result.continueReason);
             if(result.delivered != null) {
                 store.markDelivered(result.delivered.agentId, result.delivered.messageIds);
             }
+        }
+        else if(
+            result?.needsBackgroundWakeAgentId != null
+            && adapter.backgroundWaitWake != null
+            && adapter.continueTurn != null
+            && wakeHub.hasActiveWaiter(result.needsBackgroundWakeAgentId) == false
+        ) {
+            const agentId = result.needsBackgroundWakeAgentId;
+            const command = adapter.backgroundWaitWake.sessionIdEnv != null
+                ? "concos wait-wake"
+                : `concos wait-wake --agent ${agentId}`;
+            continueReason = `concos: no background wait-wake is running for this session. Start \`${command}\` in the background before ending your turn so arriving messages wake you automatically.`;
+            output = adapter.continueTurn(continueReason);
         }
         else {
             output = adapter.output(kind, result?.context);
@@ -329,7 +343,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             }
         }
 
-        return { output: output, continueReason: result?.continueReason };
+        return { output: output, continueReason: continueReason };
     };
 
     const handleRequest = async (request: IpcRequest, context: IpcConnectionContext): Promise<unknown> => {
