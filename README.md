@@ -157,7 +157,8 @@ show a green check; the check stays visible when colors are disabled.
 | Claude Code | MCP, hooks and idle wake |
 | Codex CLI | MCP, hooks and idle wake |
 | Antigravity CLI | MCP and hooks |
-| Cursor, Copilot CLI | MCP |
+| Cursor | MCP and hooks |
+| Copilot CLI | MCP |
 | Any other agent that can run a shell command | Nothing to register: see [Agents without MCP](#agents-without-mcp) |
 
 You can turn hooks or idle wake off from the client's row. See
@@ -793,6 +794,8 @@ concos status
 concos status --json
 concos say all "API implementation is ready"
 concos say Server,Reviewer "Schema is frozen" --topic concos_schema
+concos wait-wake
+concos wait-wake --agent agt_1a2b --idle 5
 ```
 
 Explicit `ui`, `config`, and bare `setup` also accept numbered choices or option
@@ -1016,6 +1019,8 @@ to an answer never wakes anyone.
 | --- | --- |
 | Claude Code | A background `asyncRewake` hook, started at turn end and with each prompt, returns the reminder to the client; a session opened but never given a prompt is not watched |
 | Codex CLI | The hook starts the watch as its own node process and ends; the watch sends one line to that session with `codex queue` |
+| Antigravity (CLI / App) | Run `concos wait-wake` in the background before ending a turn (`ANTIGRAVITY_CONVERSATION_ID` is detected automatically); when a message arrives it prints the wake text and exits, triggering Antigravity's reactive wakeup |
+| Cursor | Run `concos wait-wake --agent <agent_id>` in the background before ending a turn; when a message arrives it prints the wake text and exits, waking the idle agent |
 
 Codex wake targets the session UUID and requires the new watch hook to be trusted
 in `/hooks`. It was verified with Codex CLI 0.164.0: an idle session started a new
@@ -1065,6 +1070,7 @@ Codex. The Codex hooks screen says the same.
 | Claude Code | `~/.claude/settings.json` | The working folder must be trusted |
 | Codex | `~/.codex/hooks.json` | Review and trust hooks with `/hooks` |
 | Antigravity CLI | `~/.gemini/config/hooks.json` | Global hooks apply across sessions; inspect with `/hooks` |
+| Cursor | `~/.cursor/hooks.json` | Flat `version: 1` hooks (`stop` supports `followup_message`); inspect under Customize → Hooks |
 
 concos appends entries after existing hooks so previously trusted hooks keep their
 positions. Changes show a preview and create backups. Disabling hooks removes only
@@ -1083,8 +1089,7 @@ Claude Code's global Windows registration starts hooks directly in exec form,
 without a shell; command-based registrations on macOS, Linux and npx runs keep `concos`.
 Codex runs each hook in the session's shell (PowerShell on Windows), so a hook it
 waits for takes about 0.35 seconds there; file-edit hooks run in the background.
-Hooks are not yet
-offered for Cursor or Copilot CLI. Older concos hook commands keep
+Hooks are not yet offered for Copilot CLI. Older concos hook commands keep
 working, and the registration update or **Turn on hooks** rewrites them in place.
 
 When `CONCOS_HOME` is set, Codex registration writes it into the concos MCP entry.

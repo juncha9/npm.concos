@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.3.0] - 2026-12-21
+
+### Added
+
+- **Background idle wake for Antigravity and Cursor (`concos wait-wake`)**: Hosts without native idle-wake hooks (Antigravity and Cursor) can now wake while idle by running `concos wait-wake` as a background command. Antigravity sessions are detected automatically from `ANTIGRAVITY_CONVERSATION_ID`, and Cursor or hookless sessions pass `--agent <agent_id>`. Backed by the new `wake.wait_agent` IPC endpoint on the single server's `WakeHub` (default 5-second `--idle` quiet window, cancelled automatically on the next prompt, and skipped on Claude Code and Codex so their native wake paths remain unchanged).
+- **Cursor hooks support and latest specification alignment**: Added `cursor` to `HOOK_CLIENTS`, updated `~/.cursor/hooks.json` generation and validation to the current flat `"version": 1` schema (`timeout: 10`, `stop` `loop_limit: 1`, preserving user `loop_limit`, `failClosed`, `matcher`, and `timeout` fields), and added `stop` turn continuation via `{ "followup_message": "..." }` guarded by `status`, `loop_count`, and `stop_hook_active`.
+
+### Fixed
+
+- Cleared `watch_seen_at` immediately when a wake fires, when a new prompt cancels an active watch, or when `concos wait-wake` aborts, so `send_message` no longer suppresses `cannot_wake` after a watch has already exited.
+- Made `concos wait-wake` fail with a clear error when the target participant is missing or disconnected instead of exiting silently.
+
+---
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
