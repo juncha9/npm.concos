@@ -359,14 +359,16 @@ describe("user-wide setup", () => {
 describe("hooks", () => {
     const commands = (groups: { hooks: { command: string }[] }[]) => groups.map((group) => group.hooks[0].command);
 
-    it("are offered for Claude Code, Codex, Antigravity CLI and Cursor once MCP is registered", () => {
-        expect(() => planHooks({ host: "copilot", home: directory }, "on")).toThrow(/available for claude, codex, antigravity, cursor/);
+    it("are offered for Claude Code, Codex, Antigravity CLI, Cursor and OpenCode once MCP is registered", () => {
+        expect(() => planHooks({ host: "copilot", home: directory }, "on")).toThrow(/available for claude, codex, antigravity, cursor, opencode/);
         expect(() => planHooks({ host: "claude", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(() => planHooks({ host: "antigravity", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(() => planHooks({ host: "cursor", home: directory }, "on")).toThrow(/Register concos MCP/);
+        expect(() => planHooks({ host: "opencode", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(inspectHooks({ host: "codex", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
         expect(inspectHooks({ host: "antigravity", home: directory })).toEqual({ state: "off", present: 0, expected: 4 });
         expect(inspectHooks({ host: "cursor", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
+        expect(inspectHooks({ host: "opencode", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
         expect(fs.readdirSync(directory)).toEqual([]);
     });
 
@@ -841,15 +843,15 @@ describe("registration in one preview", () => {
 
     it("refuses idle wake for copilot without writing settings", () => {
         const input = { host: "copilot", home: directory };
-        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex, antigravity, cursor/);
-        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex, antigravity, cursor/);
+        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex, antigravity, cursor, opencode/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex, antigravity, cursor, opencode/);
         expect(fs.readdirSync(directory)).toEqual([]);
     });
 
     it("refuses idle wake for Cursor without writing settings, while registering MCP and hooks together", () => {
         const input = { host: "cursor", home: directory };
-        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
-        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code, Codex CLI and OpenCode/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code, Codex CLI and OpenCode/);
         expect(fs.readdirSync(directory)).toEqual([]);
         const changes = planRegistration(input, { wake: false });
         expect(changes.map((change) => change.path)).toEqual([
@@ -864,8 +866,8 @@ describe("registration in one preview", () => {
 
     it("refuses idle wake for Antigravity CLI without writing settings, while registering MCP and hooks together", () => {
         const input = { host: "antigravity", home: directory };
-        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
-        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code, Codex CLI and OpenCode/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code, Codex CLI and OpenCode/);
         expect(fs.readdirSync(directory)).toEqual([]);
         const changes = planRegistration(input, { wake: false });
         expect(changes.map((change) => change.path)).toEqual([

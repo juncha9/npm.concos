@@ -105,7 +105,7 @@ export interface HostAdapter {
     setup: {
         userHooks: string;
         userMcp: string;
-        hookFormat: "grouped" | "antigravity" | "cursor" | "copilot";
-        mcpFormat?: "toml";
+        hookFormat: "grouped" | "antigravity" | "cursor" | "copilot" | "opencode-plugin";
+        mcpFormat?: "toml" | "opencode";
     };
 }

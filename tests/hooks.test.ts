@@ -517,7 +517,7 @@ describe("turn end", () => {
 
     it("never continues a turn on a host without a way to continue it", () => {
         const payload = { session_id: "s", sessionId: "s", conversation_id: "s", conversationId: "s", cwd: directory };
-        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex", "antigravity", "cursor"]);
+        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex", "antigravity", "cursor", "opencode"]);
         for(const id of ["claude", "codex"]) {
             const adapter = getHostAdapter(id);
             expect(adapter.normalize("turn-end", { ...payload, stop_hook_active: false })?.canContinue).toBe(true);
@@ -538,6 +538,10 @@ describe("turn end", () => {
         expect(cursor.normalize("turn-end", { ...payload, status: "completed", loop_count: 1 })?.canContinue).toBe(false);
         expect(cursor.normalize("turn-end", { ...payload, status: "completed", loop_count: 0, stop_hook_active: true })?.canContinue).toBe(false);
         expect(cursor.continueTurn?.("why")).toEqual({ followup_message: "why" });
+        const opencode = getHostAdapter("opencode");
+        expect(opencode.normalize("turn-end", { ...payload, stop_hook_active: false })?.canContinue).toBe(true);
+        expect(opencode.normalize("turn-end", { ...payload, stop_hook_active: true })?.canContinue).toBe(false);
+        expect(opencode.continueTurn?.("why")).toEqual({ decision: "block", reason: "why" });
         const copilot = getHostAdapter("copilot").normalize("turn-end", payload);
         expect(copilot?.canContinue).toBeUndefined();
         const joined = start({ host: "copilot" });

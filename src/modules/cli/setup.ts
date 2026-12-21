@@ -9,6 +9,8 @@ import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
 import { NODE_FLAGS, SETTINGS_BACKUP_RETENTION_MS, SHARED_ROOM, WAKE_IDLE_MS, WAKE_WATCH_MS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { getHostAdapter } from "../hooks/adapters";
+import { OPENCODE_PLUGIN_VERSION, parseOpenCodePluginHeader, renderOpenCodePlugin } from "../hooks/opencode-plugin";
+import type { OpenCodePluginMeta } from "../hooks/opencode-plugin";
 import type { HookRegistration, HostAdapter } from "../hooks/types";
 import { writeRuntimeInfo } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
@@ -23,6 +25,8 @@ export interface SetupChange {
     removals: { key: string; value: unknown }[];
     /** What to know before applying; shown with the preview. */
     notes: string[];
+    /** When true, applying removes `path` instead of writing `after`. */
+    deleteFile?: boolean;
 }
 
 export interface HookStatus {
@@ -96,8 +100,11 @@ function directArguments(command: unknown, args: unknown): string[] | null {
 }
 
 /** Whether a handler or server entry starts the way `expected` does: the same command, and the same `args` or none. */
-function sameStart(entry: unknown, expected: Record<string, unknown>): boolean {
+function sameStart(entry: unknown, expected: Record<string, unknown>, mcpFormat?: string): boolean {
     const current = entry as { command?: unknown; args?: unknown } | null;
+    if(mcpFormat == "opencode") {
+        return JSON.stringify(current?.command ?? null) == JSON.stringify(expected.command ?? null);
+    }
     return current?.command == expected.command && JSON.stringify(current?.args ?? null) == JSON.stringify(expected.args ?? null);
 }
 
@@ -106,18 +113,27 @@ function sameStart(entry: unknown, expected: Record<string, unknown>): boolean {
  * unless this run can only offer the `concos` command (a copy run through npx) and the entry
  * starts a native shim or node directly on files that are still there.
  */
-function startOutdated(entry: unknown, expected: Record<string, unknown>, launch: Launch): boolean {
-    if(sameStart(entry, expected)) {
+function startOutdated(entry: unknown, expected: Record<string, unknown>, launch: Launch, mcpFormat?: string): boolean {
+    if(sameStart(entry, expected, mcpFormat)) {
         return false;
     }
     const current = entry as { command?: unknown; args?: unknown };
-    const rest = directArguments(current.command, current.args);
-    if(launch.command == "concos" && rest != null) {
-        if(isConcosShimBinary(current.command as string) == true) {
-            return fs.existsSync(current.command as string) == false;
+    let command: unknown = current.command;
+    let args: unknown = current.args;
+    if(mcpFormat == "opencode") {
+        if(Array.isArray(current.command) == false || current.command.length == 0) {
+            return true;
         }
-        const words = current.args as string[];
-        return fs.existsSync(current.command as string) == false || fs.existsSync(words[words.length - rest.length - 1]) == false;
+        command = current.command[0];
+        args = current.command.slice(1);
+    }
+    const rest = directArguments(command, args);
+    if(launch.command == "concos" && rest != null) {
+        if(isConcosShimBinary(command as string) == true) {
+            return fs.existsSync(command as string) == false;
+        }
+        const words = args as string[];
+        return fs.existsSync(command as string) == false || fs.existsSync(words[words.length - rest.length - 1]) == false;
     }
     return true;
 }
@@ -132,10 +148,37 @@ export interface SetupTarget {
 
 export const HOST_LABELS: Record<string, string> = Object.fromEntries(MCP_CLIENTS.map((client) => [client.id, client.label]));
 
-/** A settings path under the user's home; Codex and Copilot honor their own home overrides. */
+function opencodeConfigDir(): string {
+    const explicit = process.env.OPENCODE_CONFIG_DIR?.trim();
+    if(explicit != null && explicit !== "") {
+        return path.resolve(explicit);
+    }
+    const xdg = process.env.XDG_CONFIG_HOME?.trim();
+    if(xdg != null && xdg !== "") {
+        return path.join(path.resolve(xdg), "opencode");
+    }
+    return path.join(os.homedir(), ".config", "opencode");
+}
+
+function opencodeFileHasConcos(file: string): boolean {
+    try {
+        const change = loadChange(file);
+        const data = json(change);
+        const servers = data.mcp;
+        return isRecord(servers) && Object.hasOwn(servers, "concos") == true;
+    }
+    catch {
+        return false;
+    }
+}
+
+/** A settings path under the user's home; Codex, Copilot and OpenCode honor their own config overrides. */
 function userPath(input: SetupTarget, relative: string): string {
     if(input.scope == "project") throw new RoomError("concos uses user-wide registration. Remove --scope project and register once for this user.");
     if(input.home == null) {
+        if(input.host == "opencode") {
+            return path.join(opencodeConfigDir(), ...relative.split("/").slice(2));
+        }
         const override = input.host == "codex" ? process.env.CODEX_HOME : input.host == "copilot" ? process.env.COPILOT_HOME : undefined;
         if(override) return path.join(path.resolve(override), ...relative.split("/").slice(1));
     }
@@ -143,6 +186,19 @@ function userPath(input: SetupTarget, relative: string): string {
 }
 
 export function resolveMcpPath(input: SetupTarget): string {
+    if(input.host == "opencode") {
+        const jsonPath = userPath(input, ".config/opencode/opencode.json");
+        const jsoncPath = userPath(input, ".config/opencode/opencode.jsonc");
+        if(fs.existsSync(jsoncPath) == false) {
+            return jsonPath;
+        }
+        if(fs.existsSync(jsonPath) == true
+            && opencodeFileHasConcos(jsonPath) == true
+            && opencodeFileHasConcos(jsoncPath) == false) {
+            return jsonPath;
+        }
+        return jsoncPath;
+    }
     return userPath(input, getMcpClient(input.host).userMcp);
 }
 
@@ -152,8 +208,9 @@ export function resolveHooksPath(input: SetupTarget): string {
 
 function loadChange(file: string): SetupChange {
     const before = readFile(file);
-    let after = before ?? (file.endsWith(".toml") ? "" : "{}\n");
-    if(file.endsWith(".toml") == false && before != null && before.replace(/^\uFEFF/, "").trim() == "") {
+    const isJson = file.endsWith(".toml") == false && file.endsWith(".js") == false;
+    let after = before ?? (isJson ? "{}\n" : "");
+    if(isJson && before != null && before.replace(/^\uFEFF/, "").trim() == "") {
         after = `${before.startsWith("\uFEFF") ? "\uFEFF" : ""}{}\n`;
     }
     return { path: file, before, after, additions: [], removals: [], notes: [] };
@@ -236,9 +293,19 @@ export function inspectSetup(input: SetupTarget): { registered: boolean; room: s
     return { registered, room: registered ? SHARED_ROOM : null };
 }
 
-function compatibleServer(entry: unknown): boolean {
+function compatibleServer(entry: unknown, format: "json" | "toml" | "opencode" = "json"): boolean {
     if(entry == null || typeof entry != "object" || Array.isArray(entry)) return false;
     const server = entry as Record<string, unknown>;
+    if(format == "opencode") {
+        if(Object.hasOwn(server, "url") || server.type != "local") return false;
+        if(!Array.isArray(server.command) || server.command.length == 0 || !server.command.every((arg) => typeof arg == "string")) return false;
+        const [command, ...args] = server.command as string[];
+        if(command != "concos") {
+            return JSON.stringify(directArguments(command, args)) == JSON.stringify(["mcp"]);
+        }
+        if(args[0] != "mcp") return false;
+        return args.length == 1 || (args.length == 3 && args[1] == "--room" && typeof args[2] == "string");
+    }
     if(Object.hasOwn(server, "url") || (Object.hasOwn(server, "type") && server.type != "stdio")) return false;
     // node started on a concos cli.js directly, as registration writes it since 2026-10-26
     if(server.command != "concos") {
@@ -248,23 +315,44 @@ function compatibleServer(entry: unknown): boolean {
     return server.args.length == 1 || (server.args.length == 3 && server.args[1] == "--room" && typeof server.args[2] == "string");
 }
 
+function mcpServersKey(format: "json" | "toml" | "opencode"): string {
+    if(format == "toml") {
+        return "mcp_servers";
+    }
+    if(format == "opencode") {
+        return "mcp";
+    }
+    return "mcpServers";
+}
+
 /** The server entry for `launch`. */
 function serverEntry(launch: Launch): { command: string; args: string[] } {
     return { command: launch.command, args: [...launch.args, "mcp"] };
 }
 
+function opencodeServerEntry(launch: Launch): Record<string, unknown> {
+    const entry: Record<string, unknown> = {
+        type: "local",
+        command: [launch.command, ...launch.args, "mcp"],
+    };
+    if(process.env.CONCOS_HOME) {
+        entry.environment = { CONCOS_HOME: path.resolve(process.env.CONCOS_HOME) };
+    }
+    return entry;
+}
+
 /** Inspection and registration must agree about conflicts, including null or malformed entries. */
-function hasRegistration(file: SetupChange, format: "json" | "toml"): boolean {
+function hasRegistration(file: SetupChange, format: "json" | "toml" | "opencode"): boolean {
     let data: Record<string, any>;
     if(format == "toml") {
         try { data = parseToml(file.after); }
         catch { throw new RoomError(`${file.path}: invalid TOML; settings were not changed`); }
     }
     else data = json(file);
-    const key = format == "toml" ? "mcp_servers" : "mcpServers";
+    const key = mcpServersKey(format);
     const servers = data[key] === undefined ? {} : record(data[key], `${file.path}: ${key}`);
     if(!Object.hasOwn(servers, "concos")) return false;
-    if(!compatibleServer(servers.concos)) throw new RoomError(`${file.path}: ${key}.concos already exists with different settings`);
+    if(!compatibleServer(servers.concos, format)) throw new RoomError(`${file.path}: ${key}.concos already exists with different settings`);
     return true;
 }
 
@@ -299,7 +387,21 @@ function matcherEventsOf(adapter?: HostAdapter): Set<string> {
 }
 
 /** `inspectSettings` for one file: `servers` checks its MCP server list, `hooks` its hooks section. */
-function settingsProblems(file: string, parts: { servers: boolean; hooks: boolean; adapter?: HostAdapter }): string[] {
+function settingsProblems(file: string, parts: { servers: boolean; hooks: boolean; adapter?: HostAdapter; mcpFormat?: "json" | "toml" | "opencode" }): string[] {
+    const hookFormat = parts.adapter?.setup.hookFormat ?? "grouped";
+    if(parts.hooks == true && parts.servers == false && hookFormat == "opencode-plugin") {
+        try {
+            const existing = readFile(file);
+            if(existing != null && parseOpenCodePluginHeader(existing) == null) {
+                return [`${file}: existing file is not managed by concos`];
+            }
+            return [];
+        }
+        catch(ex) {
+            if((ex instanceof RoomError) == false) throw ex;
+            return [ex.message];
+        }
+    }
     const toml = file.endsWith(".toml");
     let data: Record<string, any>;
     try {
@@ -347,20 +449,20 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
     };
     const objectShape = toml ? "a table" : "an object";
     if(parts.servers == true) {
-        const key = toml ? "mcp_servers" : "mcpServers";
+        const format = parts.mcpFormat ?? (toml ? "toml" : "json");
+        const key = mcpServersKey(format);
         if(data[key] !== undefined && check(isRecord(data[key]), key, objectShape)) {
             for(const [name, server] of Object.entries(data[key])) check(isRecord(server), `${key}.${name}`, objectShape);
         }
         // Codex also reads hooks from config.toml
         if(toml == true && data.hooks !== undefined) check(isRecord(data.hooks), "hooks", objectShape);
     }
-    const hookFormat = parts.adapter?.setup.hookFormat ?? "grouped";
     const matcherEvents = matcherEventsOf(parts.adapter);
     const rootKey = hooksRootKey(hookFormat);
     if(parts.hooks == true && hookFormat == "cursor" && data.version !== undefined) {
         check(typeof data.version == "number" && Number.isInteger(data.version) && data.version >= 1, "version", "a positive integer");
     }
-    if(parts.hooks == true && data[rootKey] !== undefined && check(isRecord(data[rootKey]), rootKey, objectShape)) {
+    if(parts.hooks == true && hookFormat != "opencode-plugin" && data[rootKey] !== undefined && check(isRecord(data[rootKey]), rootKey, objectShape)) {
         if(hookFormat == "antigravity" && data[rootKey].enabled !== undefined) {
             check(typeof data[rootKey].enabled == "boolean", `${rootKey}.enabled`, "a boolean");
         }
@@ -392,11 +494,12 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
  * than concos reads and writes. Other settings are not checked; concos keeps them byte for byte.
  */
 export function inspectSettings(input: SetupTarget): string[] {
+    const mcpClient = getMcpClient(input.host);
     const mcpPath = resolveMcpPath(input);
     const hasClientHooks = (HOOK_CLIENTS as readonly string[]).includes(input.host);
     const hooksPath = hasClientHooks ? resolveHooksPath(input) : null;
     const adapter = hasClientHooks ? hookAdapter(input.host) : undefined;
-    const problems = settingsProblems(mcpPath, { servers: true, hooks: hooksPath == mcpPath, adapter });
+    const problems = settingsProblems(mcpPath, { servers: true, hooks: hooksPath == mcpPath, adapter, mcpFormat: mcpClient.mcpFormat });
     if(hooksPath != null && hooksPath != mcpPath) {
         problems.push(...settingsProblems(hooksPath, { servers: false, hooks: true, adapter }));
     }
@@ -429,16 +532,21 @@ export function planSetup(input: SetupTarget & { room?: string }): SetupChange[]
     const config = adapter;
     const mcpFile = loadChange(resolveMcpPath(input));
     if(hasRegistration(mcpFile, config.mcpFormat)) return [];
-    const server: Record<string, unknown> = serverEntry(currentLaunch());
-    // Codex does not pass CONCOS_HOME to MCP servers, while its hooks receive it: a moved data
-    // folder has to be named here, or MCP and hooks would use different databases
-    if(config.id == "codex" && process.env.CONCOS_HOME) {
-        server.env = { CONCOS_HOME: path.resolve(process.env.CONCOS_HOME) };
-    }
+    const launch = currentLaunch();
     if(config.mcpFormat == "toml") {
+        const server: Record<string, unknown> = serverEntry(launch);
+        // Codex does not pass CONCOS_HOME to MCP servers, while its hooks receive it: a moved data
+        // folder has to be named here, or MCP and hooks would use different databases
+        if(config.id == "codex" && process.env.CONCOS_HOME) {
+            server.env = { CONCOS_HOME: path.resolve(process.env.CONCOS_HOME) };
+        }
         appendTomlServer(mcpFile, server);
     }
+    else if(config.mcpFormat == "opencode") {
+        setJson(mcpFile, ["mcp", "concos"], opencodeServerEntry(launch));
+    }
     else {
+        const server: Record<string, unknown> = serverEntry(launch);
         setJson(mcpFile, ["mcpServers", "concos"], adapter.id == "copilot" ? { ...server, tools: ["*"] }
             : adapter.id == "cursor" ? { type: "stdio", ...server } : server);
     }
@@ -519,7 +627,7 @@ export function planUnregister(input: SetupTarget): SetupChange[] {
     const adapter = getMcpClient(input.host);
     const changes: SetupChange[] = [];
     const mcpFile = loadChange(resolveMcpPath(input));
-    const key = adapter.mcpFormat == "toml" ? "mcp_servers" : "mcpServers";
+    const key = mcpServersKey(adapter.mcpFormat);
     let data: Record<string, any>;
     if(adapter.mcpFormat == "toml") {
         try { data = parseToml(mcpFile.after); }
@@ -528,7 +636,7 @@ export function planUnregister(input: SetupTarget): SetupChange[] {
     else data = json(mcpFile);
     const servers = data[key] === undefined ? {} : record(data[key], `${mcpFile.path}: ${key}`);
     if(Object.hasOwn(servers, "concos") == true) {
-        if(compatibleServer(servers.concos) == false) {
+        if(compatibleServer(servers.concos, adapter.mcpFormat) == false) {
             throw new RoomError(`${mcpFile.path}: ${key}.concos runs something else, so it was left as it is`);
         }
         if(adapter.mcpFormat == "toml") removeTomlTable(mcpFile, servers.concos);
@@ -601,9 +709,53 @@ function expectedWake(host: string) {
     const adapter = hookAdapter(host);
     if(adapter.wake == null) {
         const clients = HOOK_CLIENTS.filter((id) => getHostAdapter(id).wake != null).map((id) => HOST_LABELS[id]);
-        throw new RoomError(`Idle wake is available for ${clients.join(" and ")}.`);
+        const list = clients.length <= 2 ? clients.join(" and ") : `${clients.slice(0, -1).join(", ")} and ${clients[clients.length - 1]}`;
+        throw new RoomError(`Idle wake is available for ${list}.`);
     }
     return adapter.wake.map((registration) => hookEntry(adapter, registration));
+}
+
+function readManagedPlugin(file: SetupChange): OpenCodePluginMeta | null {
+    if(file.before == null) {
+        return null;
+    }
+    const meta = parseOpenCodePluginHeader(file.before);
+    if(meta == null) {
+        throw new RoomError(`${file.path}: existing file is not managed by concos; settings were not changed`);
+    }
+    return meta;
+}
+
+function samePluginMeta(left: OpenCodePluginMeta, right: OpenCodePluginMeta): boolean {
+    return left.version == right.version
+        && left.wake == right.wake
+        && left.command == right.command
+        && JSON.stringify(left.args) == JSON.stringify(right.args);
+}
+
+function pluginNote(wake: boolean): string {
+    if(wake == true) {
+        return `A waiting OpenCode session wakes by itself when a question, an answer to its question, or a note or notice addressed to it arrives: `
+            + `after ${WAKE_IDLE_MS / 1000} seconds without input, until the session ends, for up to ${WAKE_WATCH_MS / 3_600_000} hours after each turn. `
+            + "OpenCode runs concos hook watch automatically on session.idle and delivers arriving messages with promptAsync.";
+    }
+    return "OpenCode loads plugins from this directory on startup; restart running OpenCode sessions to apply changes.";
+}
+
+function writePluginChange(change: SetupChange, nextMeta: OpenCodePluginMeta, previousMeta: OpenCodePluginMeta | null): void {
+    change.after = renderOpenCodePlugin(nextMeta);
+    change.deleteFile = false;
+    change.additions = [{ key: "plugin", value: nextMeta }];
+    change.removals = previousMeta == null ? [] : [{ key: "plugin", value: previousMeta }];
+    change.notes = [pluginNote(nextMeta.wake)];
+}
+
+function removePluginChange(change: SetupChange, previousMeta: OpenCodePluginMeta): void {
+    change.after = "";
+    change.deleteFile = true;
+    change.additions = [];
+    change.removals = [{ key: "plugin", value: previousMeta }];
+    change.notes = [];
 }
 
 /**
@@ -724,6 +876,12 @@ export function inspectHooks(input: SetupTarget): HookStatus {
     const format = adapter.setup.hookFormat;
     const expected = expectedHooks(input.host);
     const file = loadChange(resolveHooksPath(input));
+    if(format == "opencode-plugin") {
+        const meta = readManagedPlugin(file);
+        return meta == null
+            ? { state: "off", present: 0, expected: expected.length }
+            : { state: "on", present: expected.length, expected: expected.length };
+    }
     const hooks = hookLists(json(file), file.path, format);
     const present = expected.filter((item) => (hooks[item.event] ?? [])
         .some((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind)))).length;
@@ -782,6 +940,31 @@ export async function inspectHookTrust(input: SetupTarget): Promise<HookTrust | 
 export function planHooks(input: SetupTarget, mode: "on" | "off"): SetupChange[] {
     const format = hookAdapter(input.host).setup.hookFormat;
     const change = loadChange(resolveHooksPath(input));
+    if(format == "opencode-plugin") {
+        const current = readManagedPlugin(change);
+        if(mode == "on") {
+            if(inspectSetup(input).registered == false) {
+                throw new RoomError("Register concos MCP for this client before turning on hooks.");
+            }
+            const launch = currentLaunch();
+            const next: OpenCodePluginMeta = {
+                version: OPENCODE_PLUGIN_VERSION,
+                wake: current?.wake ?? false,
+                command: launch.command,
+                args: [...launch.args],
+            };
+            if(current != null && samePluginMeta(current, next) == true) {
+                return [];
+            }
+            writePluginChange(change, next, current);
+            return [change];
+        }
+        if(current == null) {
+            return [];
+        }
+        removePluginChange(change, current);
+        return [change];
+    }
     if(mode == "on") {
         if(inspectSetup(input).registered == false) {
             throw new RoomError("Register concos MCP for this client before turning on hooks.");
@@ -808,6 +991,9 @@ export function inspectWake(input: SetupTarget): boolean {
     const format = hookAdapter(input.host).setup.hookFormat;
     const items = expectedWake(input.host);
     const file = loadChange(resolveHooksPath(input));
+    if(format == "opencode-plugin") {
+        return readManagedPlugin(file)?.wake === true;
+    }
     const hooks = hookLists(json(file), file.path, format);
     return items.some((item) => (hooks[item.event] ?? [])
         .some((entry) => eventHandlers(entry, format).some((handler) => isConcosHandler(handler, item.kind))));
@@ -821,6 +1007,32 @@ export function planWake(input: SetupTarget, mode: "on" | "off"): SetupChange[] 
     const format = hookAdapter(input.host).setup.hookFormat;
     expectedWake(input.host);
     const change = loadChange(resolveHooksPath(input));
+    if(format == "opencode-plugin") {
+        const current = readManagedPlugin(change);
+        if(mode == "on") {
+            if(current == null) {
+                throw new RoomError("Turn on hooks before idle wake.");
+            }
+            const launch = currentLaunch();
+            const next: OpenCodePluginMeta = {
+                version: OPENCODE_PLUGIN_VERSION,
+                wake: true,
+                command: launch.command,
+                args: [...launch.args],
+            };
+            if(samePluginMeta(current, next) == true) {
+                return [];
+            }
+            writePluginChange(change, next, current);
+            return [change];
+        }
+        if(current == null || current.wake == false) {
+            return [];
+        }
+        const next: OpenCodePluginMeta = { ...current, wake: false };
+        writePluginChange(change, next, current);
+        return [change];
+    }
     if(mode == "on") {
         if(inspectHooks(input).state != "on") {
             throw new RoomError("Turn on hooks before idle wake.");
@@ -930,6 +1142,21 @@ export function planRegistration(input: SetupTarget, options: { wake: boolean })
         return changes;
     }
     const hooks = loadChange(resolveHooksPath(input));
+    if(hookAdapter(input.host).setup.hookFormat == "opencode-plugin") {
+        const current = readManagedPlugin(hooks);
+        const launch = currentLaunch();
+        const next: OpenCodePluginMeta = {
+            version: OPENCODE_PLUGIN_VERSION,
+            wake: options.wake == true ? true : (current?.wake ?? false),
+            command: launch.command,
+            args: [...launch.args],
+        };
+        if(current == null || samePluginMeta(current, next) == false) {
+            writePluginChange(hooks, next, current);
+            changes.push(hooks);
+        }
+        return changes;
+    }
     addHooks(hooks, input);
     if(options.wake == true) {
         addWake(hooks, input);
@@ -954,13 +1181,15 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     if(hasRegistration(mcpFile, adapter.mcpFormat) == false) {
         return changes;
     }
-    const key = adapter.mcpFormat == "toml" ? "mcp_servers" : "mcpServers";
+    const key = mcpServersKey(adapter.mcpFormat);
     const data = adapter.mcpFormat == "toml" ? parseToml(mcpFile.after) as Record<string, any> : json(mcpFile);
     const server = data[key].concos as Record<string, unknown>;
-    const expected = serverEntry(launch);
-    if(startOutdated(server, expected, launch)) {
-        // the entry keeps what else it has (env, tools, type)
-        const updated = { ...server, ...expected };
+    const expected = adapter.mcpFormat == "opencode" ? opencodeServerEntry(launch) : serverEntry(launch);
+    if(startOutdated(server, expected, launch, adapter.mcpFormat)) {
+        // the entry keeps what else it has (env, environment, tools, type, enabled)
+        const updated = adapter.mcpFormat == "opencode"
+            ? { ...server, command: expected.command }
+            : { ...server, ...expected };
         if(adapter.mcpFormat == "toml") {
             removeTomlTable(mcpFile, server);
             appendTomlServer(mcpFile, updated);
@@ -976,6 +1205,26 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     }
     const currentAdapter = hookAdapter(input.host);
     const format = currentAdapter.setup.hookFormat;
+    if(format == "opencode-plugin") {
+        const hooksFile = loadChange(resolveHooksPath(input));
+        const current = readManagedPlugin(hooksFile);
+        if(current == null) {
+            return changes;
+        }
+        const next: OpenCodePluginMeta = {
+            version: OPENCODE_PLUGIN_VERSION,
+            wake: current.wake,
+            command: launch.command,
+            args: [...launch.args],
+        };
+        const versionChanged = current.version != next.version;
+        const launchChanged = startOutdated({ command: current.command, args: current.args }, { command: next.command, args: next.args }, launch);
+        if(versionChanged == true || launchChanged == true) {
+            writePluginChange(hooksFile, next, current);
+            changes.push(hooksFile);
+        }
+        return changes;
+    }
     const rootKey = hooksRootKey(format);
     const wake = currentAdapter.wake;
     const targets = new Map<string, Record<string, unknown>>(expectedHooks(input.host).map((item) => [item.kind, item.handler]));
@@ -1161,6 +1410,15 @@ export function pruneSettingsBackups(files: string[], nowMs: number = Date.now()
 
 /** Never writes a settings file that concos itself could not read back. */
 function verifyReadable(change: SetupChange): void {
+    if(change.deleteFile == true) {
+        return;
+    }
+    if(change.path.endsWith(".js")) {
+        if(parseOpenCodePluginHeader(change.after) == null) {
+            throw new RoomError(`${change.path}: generated plugin is missing a valid concos header; settings were not changed`);
+        }
+        return;
+    }
     if(change.path.endsWith(".toml")) {
         try { parseToml(change.after); }
         catch { throw new RoomError(`${change.path}: the change would not be valid TOML; settings were not changed`); }
@@ -1194,6 +1452,14 @@ export function applySetup(changes: SetupChange[]): void {
     try {
         for(const change of changes) {
             verifyUnchanged(change.path, change.before);
+            if(change.deleteFile == true) {
+                if(change.before != null) {
+                    backupSettings(change.path, stamp);
+                    fs.rmSync(change.path, { force: true });
+                    applied.push(change);
+                }
+                continue;
+            }
             fs.mkdirSync(path.dirname(change.path), { recursive: true });
             if(change.before != null) backupSettings(change.path, stamp);
             replaceSettings(change.path, change.before, change.after, () => applied.push(change));
@@ -1203,6 +1469,16 @@ export function applySetup(changes: SetupChange[]): void {
         const recovery: string[] = [];
         for(const change of applied.reverse()) {
             try {
+                if(change.deleteFile == true) {
+                    if(readFile(change.path) !== null) {
+                        recovery.push(`${change.path}: newer settings kept`);
+                        continue;
+                    }
+                    if(change.before != null) {
+                        replaceSettings(change.path, null, change.before);
+                    }
+                    continue;
+                }
                 if(readFile(change.path) !== change.after) {
                     recovery.push(`${change.path}: newer settings kept`);
                     continue;

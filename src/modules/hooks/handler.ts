@@ -136,7 +136,7 @@ async function runWatch(adapter: HostAdapter, rawPayload: unknown): Promise<void
         const response = await client.call<WakeWaitResponse>("wake.wait", {
             host: adapter.id,
             raw: rawPayload,
-            clientPid: clientPid,
+            clientPid: event.clientPid ?? clientPid,
         });
         if(response.action == "wake" && adapter.deliverWake == null) {
             process.exitCode = 2;
@@ -181,7 +181,7 @@ export async function runHook(args: string[]): Promise<void> {
                 host: adapter.id,
                 kind: kind,
                 raw: rawPayload,
-                clientPid: hookClientPid(adapter),
+                clientPid: event.clientPid ?? hookClientPid(adapter),
             }, { dataDirectory: dataDirectory, timeoutMs: HOOK_IPC_TIMEOUT_MS });
             output = response.output;
         }

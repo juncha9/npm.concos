@@ -141,7 +141,8 @@ export function changedHunks(before: string, after: string): DiffHunk[] {
  * set when the lines differ from the file's own, so their numbers are not the file's.
  */
 export function comparableText(filePath: string, text: string): { text: string; formatted: boolean } {
-    if(filePath.toLowerCase().endsWith(".json") == false || text.trim() === "") {
+    const lower = filePath.toLowerCase();
+    if((lower.endsWith(".json") == false && lower.endsWith(".jsonc") == false) || text.trim() === "") {
         return { text: text, formatted: false };
     }
     const source = text.replace(/^﻿/, "");

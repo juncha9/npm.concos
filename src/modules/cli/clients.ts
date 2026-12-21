@@ -7,13 +7,14 @@ export const MCP_CLIENTS = [
     { id: "antigravity", label: "Antigravity CLI", userMcp: ".gemini/config/mcp_config.json", mcpFormat: "json" },
     { id: "cursor", label: "Cursor", userMcp: ".cursor/mcp.json", mcpFormat: "json" },
     { id: "copilot", label: "Copilot CLI", userMcp: ".copilot/mcp-config.json", mcpFormat: "json" },
+    { id: "opencode", label: "OpenCode", userMcp: ".config/opencode/opencode.json", mcpFormat: "opencode" },
 ] as const;
 
 /**
  * Clients whose hooks are exposed in registration and setup (Claude Code, Codex CLI,
- * Antigravity CLI, Cursor). The other clients keep their hook adapters for earlier registrations.
+ * Antigravity CLI, Cursor, OpenCode). The other clients keep their hook adapters for earlier registrations.
  */
-export const HOOK_CLIENTS = ["claude", "codex", "antigravity", "cursor"] as const;
+export const HOOK_CLIENTS = ["claude", "codex", "antigravity", "cursor", "opencode"] as const;
 
 export function getMcpClient(id: string) {
     const client = MCP_CLIENTS.find((entry) => entry.id == id);

@@ -124,7 +124,7 @@ describe("web control APIs (Task #123 2A)", () => {
         const clientsRes = await sendHttp(webServer, "GET", "/api/clients", { Cookie: cookie });
         expect(clientsRes.status, clientsRes.body).toBe(200);
         const clientsJson = JSON.parse(clientsRes.body) as { clients: { id: string; registered: boolean }[] };
-        expect(clientsJson.clients.map((c) => c.id)).toEqual(["claude", "codex", "antigravity", "cursor", "copilot"]);
+        expect(clientsJson.clients.map((c) => c.id)).toEqual(["claude", "codex", "antigravity", "cursor", "copilot", "opencode"]);
         expect(clientsJson.clients.find((c) => c.id == "cursor")?.registered).toBe(false);
 
         // 2. POST /api/clients/cursor/preview -> must mask secret and NOT modify disk

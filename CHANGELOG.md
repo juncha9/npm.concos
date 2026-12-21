@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.4.0] - 2026-12-21
+
+### Added
+
+- **Full OpenCode client support (MCP registration, plugin hooks, and native idle wake)**:
+  - Added `opencode` to `MCP_CLIENTS`, `HOOK_CLIENTS`, and `HOST_ADAPTERS`, resolving `OPENCODE_CONFIG_DIR` → `XDG_CONFIG_HOME/opencode` → `~/.config/opencode` and supporting both `opencode.json` and comment-preserving `opencode.jsonc` under OpenCode's `mcp.concos` (`type: "local"`, `command` array, optional `environment`) format.
+  - Added a dependency-free managed global plugin (`~/.config/opencode/plugins/concos.js`, protected by a versioned concos header) that integrates `chat.message` (`working`), `experimental.chat.system.transform` (one-shot context injection), `tool.execute.after` (`editing` tracking), `session.idle` (`waiting` + single turn continuation), and `session.deleted` (`session-end`), ignoring subagent child sessions (`parentID`).
+  - Added native idle wake for OpenCode via `concos hook watch --host opencode` + `client.session.promptAsync`, automatically waking idle sessions in place with full watch cleanup on new prompts, session deletion, or host exit.
+- **Web Console responsive workspace and UX improvements**:
+  - Switched the right-hand `InspectorPane` to an overlay drawer on compact viewports (`<= 1180px`) and refined layout spacing across `TopBar`, `LeftRail`, `AgentsTable`, `TasksKanban`, `MessagesPanel`, `PathsPanel`, and `SettingsPanel`.
+  - Added per-tab search placeholders, separate fetch vs. action error banners, a waking-all loading state, and inline Kanban help copy.
+
+---
+
 ## [1.3.2] - 2026-12-21
 
 ### Fixed

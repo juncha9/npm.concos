@@ -19,7 +19,7 @@ Usage
   concos setup --host <client> [--apply]     Preview user settings; --apply writes them
   concos setup --host ${HOOK_CLIENTS.join("|")} --hooks on|off [--apply]
                                             Hooks: status, edited files, message reminders
-  concos setup --host claude|codex --wake on|off [--apply]
+  concos setup --host claude|codex|opencode --wake on|off [--apply]
                                             Wake a waiting session for a message addressed to it
   concos setup --host <client> --remove [--apply]
                                             Unregister: remove the concos MCP entry and hooks only

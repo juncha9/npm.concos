@@ -136,6 +136,7 @@ MCP · Registration
   Antigravity CLI  Not registered
   Cursor           Not registered
   Copilot CLI      Not registered
+  OpenCode         Not registered
   Back
 ```
 
@@ -159,6 +160,7 @@ show a green check; the check stays visible when colors are disabled.
 | Antigravity CLI | MCP and hooks |
 | Cursor | MCP and hooks |
 | Copilot CLI | MCP |
+| OpenCode | MCP, plugin hooks and idle wake |
 | Any other agent that can run a shell command | Nothing to register: see [Agents without MCP](#agents-without-mcp) |
 
 You can turn hooks or idle wake off from the client's row. See

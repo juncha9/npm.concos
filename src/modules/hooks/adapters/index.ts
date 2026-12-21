@@ -5,8 +5,9 @@ import { codex } from "./codex";
 import { antigravity } from "./antigravity";
 import { cursor } from "./cursor";
 import { copilot } from "./copilot";
+import { opencode } from "./opencode";
 
-export const HOST_ADAPTERS = [claude, codex, antigravity, cursor, copilot];
+export const HOST_ADAPTERS = [claude, codex, antigravity, cursor, copilot, opencode];
 
 export function getHostAdapter(host: string | undefined) {
     const adapter = HOST_ADAPTERS.find((item) => item.id == host);
