@@ -43,6 +43,11 @@ import styles from "./App.module.scss";
 /** Tabs that show settings and workspace data, reloaded while one of them is open. */
 const SETTINGS_DATA_TABS: TabKey[] = ["paths", "settings"];
 
+/** Tabs whose items can be inspected in the right-hand InspectorPane. */
+const INSPECTOR_TABS: TabKey[] = ["agents", "tasks", "messages"];
+
+const COMPACT_WORKSPACE_QUERY = "(max-width: 1180px)";
+
 /** Work entries the task detail shows at first, and how many more each press adds. */
 const TASK_WORK_PAGE_SIZE = 20;
 
@@ -75,7 +80,13 @@ export function App() {
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
     const [showNewTaskForm, setShowNewTaskForm] = useState(false);
 
+    const [isCompactWorkspace, setIsCompactWorkspace] = useState<boolean>(() => {
+        return window.matchMedia?.(COMPACT_WORKSPACE_QUERY).matches ?? false;
+    });
     const [inspectorOpen, setInspectorOpen] = useState<boolean>(() => {
+        if(window.matchMedia?.(COMPACT_WORKSPACE_QUERY).matches == true) {
+            return false;
+        }
         return window.localStorage.getItem("concos-inspector-open") !== "false";
     });
     const [inspectorMode, setInspectorMode] = useState<InspectorMode>("agent");
@@ -95,10 +106,13 @@ export function App() {
 
     const [wsStatus, setWsStatus] = useState<WsStatus>("connecting");
     const [webUiClosed, setWebUiClosed] = useState(false);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [fetchError, setFetchError] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [wakingAll, setWakingAll] = useState(false);
 
     const wsRef = useRef<WebSocket | null>(null);
     const refreshTimerRef = useRef<number | null>(null);
+    const wakingAllRef = useRef(false);
     const webUiClosedRef = useRef(false);
     const taskWorkLimitRef = useRef(TASK_WORK_PAGE_SIZE);
     const activeTabRef = useRef<TabKey>("agents");
@@ -122,6 +136,24 @@ export function App() {
 
     const showToast = useCallback((message: string) => {
         toast.success(message);
+    }, []);
+
+    // Track compact workspace (<= 1180px) so Inspector switches to an overlay drawer cleanly
+    useEffect(() => {
+        const media = window.matchMedia?.(COMPACT_WORKSPACE_QUERY);
+        if(!media) return;
+        const onChange = () => {
+            const compact = media.matches;
+            setIsCompactWorkspace(compact);
+            if(compact == true) {
+                setInspectorOpen(false);
+            }
+            else {
+                setInspectorOpen(window.localStorage.getItem("concos-inspector-open") !== "false");
+            }
+        };
+        media.addEventListener("change", onChange);
+        return () => media.removeEventListener("change", onChange);
     }, []);
 
     // Theme initialization & system listener
@@ -173,7 +205,7 @@ export function App() {
             }
         }
         catch(err) {
-            setErrorMessage(`설정을 불러오지 못했습니다: ${(err as Error).message}`);
+            setFetchError(`설정을 불러오지 못했습니다: ${(err as Error).message}`);
         }
     }, []);
 
@@ -186,7 +218,7 @@ export function App() {
                 apiRequest<{ items: PendingSecretItem[] }>("/api/secrets/pending").catch(() => ({ items: [] })),
                 apiRequest<RuntimeInfo>("/api/runtime").catch(() => null),
             ]);
-            setErrorMessage(null);
+            setFetchError(null);
             setServerInfo(srv);
             setOverview(ov);
             const items = sec.items ?? [];
@@ -228,7 +260,7 @@ export function App() {
             }
         }
         catch(err) {
-            setErrorMessage(`상태를 불러오지 못했습니다: ${(err as Error).message}`);
+            setFetchError(`상태를 불러오지 못했습니다: ${(err as Error).message}`);
         }
     }, [refreshSettingsData]);
 
@@ -314,7 +346,7 @@ export function App() {
                 setSearchResults(res.messages ?? []);
             }
             catch(err) {
-                setErrorMessage(`검색하지 못했습니다: ${(err as Error).message}`);
+                setActionError(`검색하지 못했습니다: ${(err as Error).message}`);
             }
         }, 180);
         return () => window.clearTimeout(timer);
@@ -362,7 +394,8 @@ export function App() {
         const workingCount = scopedLive.filter((a) => a.status === "working" && !a.blocker).length;
         const waitingCount = scopedLive.filter((a) => a.status === "waiting" && !a.blocker).length;
         const blockedCount = scopedLive.filter((a) => Boolean(a.blocker)).length;
-        const idleCount = scopedLive.filter((a) => (a.status === "idle" || a.status === "finished") && !a.blocker).length;
+        const idleCount = scopedLive.filter((a) => a.status === "idle" && !a.blocker).length;
+        const finishedCount = scopedLive.filter((a) => a.status === "finished" && !a.blocker).length;
         const flaggedAgents = scopedLive.filter((a) => (a.issues?.length ?? 0) > 0);
         const flaggedCount = flaggedAgents.length;
 
@@ -372,8 +405,9 @@ export function App() {
             .filter((agent) => {
                 if(agentStatusFilter && agentStatusFilter !== "ended") {
                     if(agentStatusFilter === "blocked" && !agent.blocker) return false;
-                    if(agentStatusFilter === "idle" && !((agent.status === "idle" || agent.status === "finished") && !agent.blocker)) return false;
-                    if(agentStatusFilter !== "blocked" && agentStatusFilter !== "idle" && (agent.status !== agentStatusFilter || agent.blocker)) return false;
+                    if(agentStatusFilter === "idle" && !(agent.status === "idle" && !agent.blocker)) return false;
+                    if(agentStatusFilter === "finished" && !(agent.status === "finished" && !agent.blocker)) return false;
+                    if(agentStatusFilter !== "blocked" && agentStatusFilter !== "idle" && agentStatusFilter !== "finished" && (agent.status !== agentStatusFilter || agent.blocker)) return false;
                 }
                 if(q) {
                     const hay = [agent.name, agent.client, agent.role, agent.task, agent.next_step, agent.blocker, projectName(agent.workspace_path)]
@@ -438,6 +472,7 @@ export function App() {
             { key: "working", label: "작업 중", count: workingCount },
             { key: "waiting", label: "대기 중", count: waitingCount },
             { key: "blocked", label: "막힘", count: blockedCount },
+            { key: "finished", label: "완료", count: finishedCount },
             { key: "idle", label: "유휴", count: idleCount },
             { key: "ended", label: "종료됨", count: scopedEnded.length },
         ];
@@ -468,6 +503,7 @@ export function App() {
                 unread,
                 ended: scopedEnded.length,
                 flagged: flaggedCount,
+                liveTotal: scopedLive.length,
             },
             taskMetrics: {
                 open: scopedTasks.filter((t) => t.status === "open").length,
@@ -477,6 +513,7 @@ export function App() {
             messageMetrics: {
                 visible: visibleMessages.length,
                 unread,
+                total: overview?.message_count ?? (overview?.messages.length ?? 0),
             },
             agentStatusOptions,
             messageKindOptions,
@@ -492,14 +529,19 @@ export function App() {
     // Handlers
     const handleSelectTab = (tab: TabKey) => {
         if(tab !== activeTab) {
-            // the selected row is not on the new page
+            // the selected row and search query belong to the previous page
             autoPickRef.current = false;
+            setSearchQuery("");
+            setSearchResults(null);
             setSelectedAgentId(null);
             setAgentDetail(null);
             setSelectedTaskId(null);
             setTaskDetail(null);
             setSelectedMessageId(null);
             setMessageDetail(null);
+            if(isCompactWorkspace == true) {
+                setInspectorOpen(false);
+            }
         }
         setActiveTab(tab);
         if(SETTINGS_DATA_TABS.includes(tab)) {
@@ -509,7 +551,9 @@ export function App() {
 
     const changeInspectorOpen = (next: boolean) => {
         setInspectorOpen(next);
-        window.localStorage.setItem("concos-inspector-open", String(next));
+        if(isCompactWorkspace == false) {
+            window.localStorage.setItem("concos-inspector-open", String(next));
+        }
     };
 
     // The pressed button disappears with the change, so focus moves to the one that undoes it.
@@ -542,7 +586,7 @@ export function App() {
             setTaskDetail(await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10&workLimit=${taskWorkLimitRef.current}`));
         }
         catch(err) {
-            setErrorMessage(`이전 기록을 불러오지 못했습니다: ${(err as Error).message}`);
+            setActionError(`이전 기록을 불러오지 못했습니다: ${(err as Error).message}`);
         }
     };
 
@@ -564,7 +608,7 @@ export function App() {
             setOlderDone({ key: taskFilterKey, tasks: [...loaded, ...page.tasks], hasMore: page.has_more });
         }
         catch(err) {
-            setErrorMessage(`이전 완료 작업을 불러오지 못했습니다: ${(err as Error).message}`);
+            setActionError(`이전 완료 작업을 불러오지 못했습니다: ${(err as Error).message}`);
         }
     };
 
@@ -593,13 +637,15 @@ export function App() {
             await refreshData();
         }
         catch(err) {
-            setErrorMessage(`작업 상태를 변경하지 못했습니다: ${(err as Error).message}`);
+            setActionError(`작업 상태를 변경하지 못했습니다: ${(err as Error).message}`);
         }
     };
 
     const moduleFlags = runtimeInfo?.settings?.modules
         ? { docs: Boolean(runtimeInfo.settings.modules.docs?.enabled), secrets: Boolean(runtimeInfo.settings.modules.secrets?.enabled) }
         : null;
+    const hasInspector = INSPECTOR_TABS.includes(activeTab);
+    const activeErrorMessage = actionError ?? fetchError;
 
     return (
         <UIMenuPanel.Provider
@@ -645,16 +691,26 @@ export function App() {
                             onOpenMessage={handleOpenTickerMessage}
                             searchQuery={searchQuery}
                             onSearchChange={setSearchQuery}
+                            hasInspector={hasInspector}
                             inspectorOpen={inspectorOpen}
                             onOpenInspector={() => toggleInspector(true)}
                             showNewTaskForm={showNewTaskForm}
+                            wakingAll={wakingAll}
                             onWakeAll={async () => {
+                                if(wakingAllRef.current == true) return;
+                                wakingAllRef.current = true;
+                                setWakingAll(true);
+                                setActionError(null);
                                 try {
                                     const res = await apiRequest<{ queued: number; noted: number; failed: number }>("/api/wake/all", { method: "POST" });
                                     showToast(`깨우기를 요청했습니다 (대기열 ${res.queued} · 알림 ${res.noted} · 실패 ${res.failed}).`);
                                 }
                                 catch(err) {
-                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                    setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                }
+                                finally {
+                                    wakingAllRef.current = false;
+                                    setWakingAll(false);
                                 }
                             }}
                             onToggleNewTask={() => setShowNewTaskForm((v) => !v)}
@@ -695,7 +751,7 @@ export function App() {
                                     await refreshData();
                                 }
                                 catch(err) {
-                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                    setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                                 }
                             }}
                             onClearEnded={async () => {
@@ -705,7 +761,7 @@ export function App() {
                                     await refreshData();
                                 }
                                 catch(err) {
-                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                    setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                                 }
                             }}
                             onDeleteRead={async () => {
@@ -715,11 +771,14 @@ export function App() {
                                     await refreshData();
                                 }
                                 catch(err) {
-                                    setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                    setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                                 }
                             }}
-                            errorMessage={errorMessage}
-                            onDismissError={() => setErrorMessage(null)}
+                            errorMessage={activeErrorMessage}
+                            onDismissError={() => {
+                                setActionError(null);
+                                setFetchError(null);
+                            }}
                             roomWarnings={derived.warnings}
                             isOverlapDanger={derived.overlapDanger}
                         />
@@ -746,6 +805,8 @@ export function App() {
                                     loading={overview == null}
                                     showNewTaskForm={showNewTaskForm}
                                     selectedTaskId={inspectorMode === "task" ? selectedTaskId : null}
+                                    searchQuery={searchQuery}
+                                    onClearSearch={() => setSearchQuery("")}
                                     filterResetKey={taskFilterKey}
                                     doneTotal={searchQuery.trim() === "" ? derived.doneTotal : null}
                                     canSearchOlderDone={
@@ -765,7 +826,7 @@ export function App() {
                                             return true;
                                         }
                                         catch(err) {
-                                            setErrorMessage(`작업을 생성하지 못했습니다: ${(err as Error).message}`);
+                                            setActionError(`작업을 생성하지 못했습니다: ${(err as Error).message}`);
                                             return false;
                                         }
                                     }}
@@ -779,6 +840,12 @@ export function App() {
                                     messages={derived.visibleMessages}
                                     loading={overview == null}
                                     searchQuery={searchQuery}
+                                    hasFilter={messageKindFilter != null || selectedProject !== "all" || searchQuery.trim().length > 0}
+                                    onResetFilters={() => {
+                                        setMessageKindFilter(null);
+                                        setSelectedProject("all");
+                                        setSearchQuery("");
+                                    }}
                                     filterResetKey={`${selectedProject}\0${searchQuery.trim()}\0${messageKindFilter ?? ""}`}
                                     wsStatus={wsStatus}
                                     selectedMessageId={inspectorMode === "message" ? selectedMessageId : null}
@@ -819,7 +886,7 @@ export function App() {
                                             await refreshSettingsData();
                                         }
                                         catch(err) {
-                                            setErrorMessage(`문서 폴더를 제거하지 못했습니다: ${(err as Error).message}`);
+                                            setActionError(`문서 폴더를 제거하지 못했습니다: ${(err as Error).message}`);
                                         }
                                     }}
                                 />
@@ -831,6 +898,7 @@ export function App() {
                                     clients={clients}
                                     runtimeInfo={runtimeInfo}
                                     searchQuery={searchQuery}
+                                    onClearSearch={() => setSearchQuery("")}
                                     onClientPreview={async (host, label, action) => {
                                         try {
                                             const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
@@ -844,17 +912,17 @@ export function App() {
                                             setPreviewModal({ host, label, action, data: preview });
                                         }
                                         catch(err) {
-                                            setErrorMessage(`미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
+                                            setActionError(`미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
                                         }
                                     }}
                                     onToggleModule={async (moduleName, nextEnabled) => {
                                         try {
                                             await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
-                                            showToast(`${moduleName === "docs" ? "Docs" : "Secrets"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
+                                            showToast(`${moduleName === "docs" ? "문서 (Docs)" : "비밀 관리 (Secrets)"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
                                             await refreshSettingsData();
                                         }
                                         catch(err) {
-                                            setErrorMessage(`모듈 설정을 변경하지 못했습니다: ${(err as Error).message}`);
+                                            setActionError(`모듈 설정을 변경하지 못했습니다: ${(err as Error).message}`);
                                         }
                                     }}
                                     onSaveWebPort={async (rawPort) => {
@@ -866,22 +934,21 @@ export function App() {
                                         else if(/^\d+$/.test(normalized)) {
                                             const parsed = Number(normalized);
                                             if(parsed < 1024 || parsed > 65535) {
-                                                setErrorMessage("포트는 0(auto) 또는 1024에서 65535 사이의 숫자여야 합니다.");
-                                                return;
+                                                return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자여야 합니다.";
                                             }
                                             port = parsed;
                                         }
                                         else {
-                                            setErrorMessage("포트는 0(auto) 또는 1024에서 65535 사이의 숫자로 입력하세요.");
-                                            return;
+                                            return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자로 입력하세요.";
                                         }
                                         try {
                                             const res = await apiRequest<{ url?: string }>("/api/settings/web-ui", { method: "PATCH", body: { port } });
                                             showToast(res.url ? `포트 설정을 저장했습니다 (${res.url}).` : "포트 설정을 저장했습니다.");
                                             await refreshSettingsData();
+                                            return null;
                                         }
                                         catch(err) {
-                                            setErrorMessage(`포트 설정을 저장하지 못했습니다: ${(err as Error).message}`);
+                                            return `포트 설정을 저장하지 못했습니다: ${(err as Error).message}`;
                                         }
                                     }}
                                     onDisableWebUi={() => {
@@ -927,11 +994,15 @@ export function App() {
                         </div>
                     </main>
 
-                    {inspectorOpen && (
-                        <ResizableInspector>
+                    {hasInspector == true && inspectorOpen == true && (
+                        <ResizableInspector
+                            overlay={isCompactWorkspace}
+                            onCloseOverlay={() => toggleInspector(false)}
+                        >
                             <InspectorPane
                                 onClose={() => toggleInspector(false)}
                                 mode={inspectorMode}
+                                showRecentStream={activeTab !== "messages"}
                                 // a detail that was still loading when its selection was cleared is not shown
                                 agentDetail={selectedAgentId != null ? agentDetail : null}
                                 taskDetail={selectedTaskId != null ? taskDetail : null}
@@ -944,7 +1015,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`이름을 변경하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`이름을 변경하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onSaveAgentRole={async (agentId, role) => {
@@ -954,7 +1025,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`역할을 변경하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onRetireAgent={async (agentId) => {
@@ -964,7 +1035,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onDeleteEndedAgent={async (agentId) => {
@@ -978,7 +1049,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`삭제하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`삭제하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
@@ -996,7 +1067,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`작업을 삭제하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onSelectTask={(id) => { void handleSelectTask(id); }}
@@ -1013,7 +1084,7 @@ export function App() {
                                         await refreshData();
                                     }
                                     catch(err) {
-                                        setErrorMessage(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
+                                        setActionError(`메시지를 삭제하지 못했습니다: ${(err as Error).message}`);
                                     }
                                 }}
                                 onGotoMessages={() => handleSelectTab("messages")}
@@ -1033,7 +1104,7 @@ export function App() {
                             await refreshPendingSecrets();
                         }
                         catch(err) {
-                            setErrorMessage(`비밀 값을 저장하지 못했습니다: ${(err as Error).message}`);
+                            setActionError(`비밀 값을 저장하지 못했습니다: ${(err as Error).message}`);
                         }
                     }}
                     onDismissSecret={async (id) => {
@@ -1043,7 +1114,7 @@ export function App() {
                             await refreshPendingSecrets();
                         }
                         catch(err) {
-                            setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                            setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                         }
                     }}
                     waitingModal={waitingModal}
@@ -1056,7 +1127,7 @@ export function App() {
                             await refreshData();
                         }
                         catch(err) {
-                            setErrorMessage(`상태를 변경하지 못했습니다: ${(err as Error).message}`);
+                            setActionError(`상태를 변경하지 못했습니다: ${(err as Error).message}`);
                         }
                     }}
                     previewModal={previewModal}
@@ -1074,7 +1145,7 @@ export function App() {
                             await refreshSettingsData();
                         }
                         catch(err) {
-                            setErrorMessage(`설정을 적용하지 못했습니다: ${(err as Error).message}`);
+                            setActionError(`설정을 적용하지 못했습니다: ${(err as Error).message}`);
                         }
                     }}
                     confirmModal={confirmModal}
@@ -1087,7 +1158,7 @@ export function App() {
                             await handler();
                         }
                         catch(err) {
-                            setErrorMessage(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
+                            setActionError(`요청을 처리하지 못했습니다: ${(err as Error).message}`);
                         }
                     }}
                 />

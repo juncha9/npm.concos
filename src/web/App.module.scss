@@ -29,6 +29,7 @@
     overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-gutter: stable;
+    scroll-padding-block-start: calc(var(--top-bar-height, 104px) + #{$space-3});
 
     @include tablet {
         height: auto;

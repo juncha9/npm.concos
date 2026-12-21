@@ -3,6 +3,7 @@ import { Icon } from "@iconify/react";
 import type { MessageSummary } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { useTick } from "@/_libs/use-tick";
 import { TypedText } from "@/components/LiveText/LiveText";
 import { MessageKindTag } from "@/components/StatusTag/StatusTag";
 import styles from "./MessageTicker.module.scss";
@@ -48,6 +49,7 @@ export function MessageTicker({ messages, onOpenMessage, layout }: MessageTicker
     const [shownId, setShownId] = useState<number | null>(null);
     const [current, setCurrent] = useState<{ message: MessageSummary; fresh: boolean } | null>(null);
     const lineRef = useRef<HTMLSpanElement>(null);
+    useTick();
 
     if(shownId == null && messages != null) {
         setShownId(newestId(messages));

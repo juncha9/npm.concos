@@ -101,7 +101,7 @@
     padding: rem(44) $space-5;
     text-align: center;
 
-    h3 {
+    h2 {
         margin: 0 0 $space-1;
         font-size: rem(15);
         font-weight: 600;
@@ -112,7 +112,12 @@
         max-width: 24rem;
         color: $color-font-sub;
         font-size: $text-base;
+        word-break: keep-all;
     }
+}
+
+.reset_btn {
+    margin-top: $space-4;
 }
 
 .empty_icon {

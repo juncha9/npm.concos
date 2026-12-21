@@ -48,6 +48,9 @@ export function MessageRow({ message, open, selected = false, onSelect, onHover 
                         {(message.topics ?? []).slice(0, 1).map((topic) => (
                             <Chip key={topic} variant="soft" size="sm">{topic}</Chip>
                         ))}
+                        {(message.topics?.length ?? 0) > 1 && (
+                            <Chip variant="soft" size="sm" className="tabular">+{(message.topics?.length ?? 1) - 1}</Chip>
+                        )}
                     </span>
                     <span className={`${styles.time} tabular`}>{formatAgo(message.at)}</span>
                     {open === false && <span className={styles.preview}>{message.text}</span>}

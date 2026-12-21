@@ -13,6 +13,7 @@ import { RecentMessages } from "./RecentMessages";
 
 interface InspectorPaneProps {
     mode: InspectorMode;
+    showRecentStream?: boolean;
     agentDetail: AgentDetail | null;
     taskDetail: TaskDetail | null;
     messageDetail: MessageSummary | null;
@@ -33,6 +34,7 @@ interface InspectorPaneProps {
 
 export function InspectorPane({
     mode,
+    showRecentStream = true,
     agentDetail,
     taskDetail,
     messageDetail,
@@ -72,9 +74,9 @@ export function InspectorPane({
         </Button>
     );
 
-    const streamCard = (
+    const streamCard = showRecentStream == true ? (
         <RecentMessages messages={recentMessages} onSelectMessage={onSelectMessage} onGotoMessages={onGotoMessages} />
-    );
+    ) : null;
 
     if(mode === "agent" && agentDetail != null) {
         const { agent, pending, checkpoints } = agentDetail;

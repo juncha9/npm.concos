@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import styles from "./ResizableInspector.module.scss";
 
 const STORAGE_KEY = "concos-inspector-width";
@@ -17,11 +17,14 @@ function loadWidth(): number {
 }
 
 interface ResizableInspectorProps {
+    /** On narrow viewports (<= 1180px), renders as a right-side overlay drawer instead of stacking below the list. */
+    overlay?: boolean;
+    onCloseOverlay?: () => void;
     children: ReactNode;
 }
 
 /** Holds the inspector's width, so a drag re-renders this wrapper and not the app around it. */
-export function ResizableInspector({ children }: ResizableInspectorProps) {
+export function ResizableInspector({ overlay = false, onCloseOverlay, children }: ResizableInspectorProps) {
     const rootRef = useRef<HTMLDivElement>(null);
     const dragRef = useRef<{ startX: number; startWidth: number; width: number } | null>(null);
     // the width the user chose; a narrow window limits what is shown without changing it
@@ -30,8 +33,26 @@ export function ResizableInspector({ children }: ResizableInspectorProps) {
     const [dragging, setDragging] = useState<boolean>(false);
     const width = Math.min(chosenWidth, maxWidth);
 
+    // Close overlay drawer on Escape
+    useEffect(() => {
+        if(overlay == false || onCloseOverlay == null) {
+            return;
+        }
+        const onKeyDown = (event: KeyboardEvent) => {
+            if(event.key === "Escape") {
+                event.preventDefault();
+                onCloseOverlay();
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [overlay, onCloseOverlay]);
+
     // The room left for the inspector changes with the window and when the left rail folds.
     useLayoutEffect(() => {
+        if(overlay == true) {
+            return;
+        }
         const parent = rootRef.current?.parentElement;
         if(parent == null) {
             return;
@@ -41,7 +62,7 @@ export function ResizableInspector({ children }: ResizableInspectorProps) {
         const observer = new ResizeObserver(measure);
         observer.observe(parent);
         return () => observer.disconnect();
-    }, []);
+    }, [overlay]);
 
     const clampWidth = (next: number) => Math.round(Math.min(maxWidth, Math.max(MIN_WIDTH, next)));
 
@@ -49,6 +70,27 @@ export function ResizableInspector({ children }: ResizableInspectorProps) {
         setChosenWidth(next);
         window.localStorage.setItem(STORAGE_KEY, String(next));
     };
+
+    if(overlay == true) {
+        return (
+            <>
+                <div
+                    className={styles.overlay_backdrop}
+                    aria-hidden="true"
+                    onClick={() => onCloseOverlay?.()}
+                />
+                <div
+                    ref={rootRef}
+                    className={`${styles.resizable_inspector} ${styles.overlay_drawer}`}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="상세 인스펙터"
+                >
+                    {children}
+                </div>
+            </>
+        );
+    }
 
     return (
         <div ref={rootRef} className={styles.resizable_inspector} style={{ "--inspector-width": `${width}px` } as CSSProperties}>

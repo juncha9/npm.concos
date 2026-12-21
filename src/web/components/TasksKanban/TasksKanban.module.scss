@@ -11,6 +11,22 @@
 .new_task_card {
     margin-bottom: $space-4;
     border: 1px solid $color-border;
+    background: $color-background;
+}
+
+.search_empty {
+    margin-bottom: $space-3;
+    padding: $space-3 $space-4;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    background: $color-background;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    font-size: $text-sm;
+    color: $color-font-sub;
 }
 
 .card_header {
@@ -81,6 +97,9 @@
 }
 
 .col_title {
+    margin: 0;
+    font-size: inherit;
+    font-weight: inherit;
     display: inline-flex;
     align-items: center;
     gap: $space-2;
@@ -153,10 +172,15 @@
     flex-direction: column;
     gap: $space-2;
     cursor: grab;
-    touch-action: none;
+    touch-action: pan-y;
 
     &:active {
         cursor: grabbing;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 2px;
     }
 
     &.dragging {
@@ -198,6 +222,7 @@
     height: rem(18);
     color: $color-font-sub;
     flex-shrink: 0;
+    touch-action: none;
 }
 
 .task_id {
@@ -219,6 +244,7 @@
     line-height: 1.45;
     color: $color-font;
     word-break: keep-all;
+    overflow-wrap: anywhere;
 }
 
 .wait_box {
@@ -229,6 +255,7 @@
     font-size: $text-sm;
     line-height: 1.45;
     word-break: keep-all;
+    overflow-wrap: anywhere;
 }
 
 .foot {

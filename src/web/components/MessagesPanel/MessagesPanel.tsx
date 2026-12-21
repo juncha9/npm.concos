@@ -16,6 +16,8 @@ interface MessagesPanelProps {
     messages: MessageSummary[];
     loading: boolean;
     searchQuery: string;
+    hasFilter: boolean;
+    onResetFilters: () => void;
     /** Changes with the project, search and kind filter. */
     filterResetKey: string;
     wsStatus: WsStatus;
@@ -40,6 +42,8 @@ export function MessagesPanel({ loading, ...historyProps }: MessagesPanelProps) 
 function MessageHistory({
     messages,
     searchQuery,
+    hasFilter,
+    onResetFilters,
     filterResetKey,
     wsStatus,
     selectedMessageId,
@@ -97,9 +101,13 @@ function MessageHistory({
                     <Card.Title className={styles.feed_title}>
                         메시지 기록
                         <Chip variant="soft" size="sm" className="tabular">{shown.length}</Chip>
-                        {wsStatus === "connected"
-                            ? <StatusTag label="실시간" tone="success" pulse />
-                            : <StatusTag label="연결 중" tone="warning" />}
+                        {wsStatus === "connected" ? (
+                            <StatusTag label="실시간" tone="success" pulse />
+                        ) : wsStatus === "connecting" ? (
+                            <StatusTag label="연결 중" tone="warning" />
+                        ) : (
+                            <StatusTag label="연결 끊김" tone="danger" />
+                        )}
                     </Card.Title>
                     {searchQuery.trim() && (
                         <small>검색어: &quot;{searchQuery.trim()}&quot;</small>
@@ -110,8 +118,17 @@ function MessageHistory({
                     {shown.length === 0 ? (
                         <div className={styles.empty}>
                             <div className={styles.empty_icon}><Icon icon={ICONS.messages} width={22} height={22} /></div>
-                            <h3>표시할 메시지가 없습니다</h3>
-                            <p>검색어 또는 종류 필터를 조정하면 다른 메시지를 확인할 수 있습니다.</p>
+                            <h2>{hasFilter ? "조건에 맞는 메시지가 없습니다" : "아직 주고받은 메시지가 없습니다"}</h2>
+                            <p>
+                                {hasFilter
+                                    ? "검색어나 프로젝트·종류 필터를 초기화하면 전체 메시지를 확인할 수 있습니다."
+                                    : "에이전트가 send_message로 대화를 시작하면 여기에 실시간으로 표시됩니다."}
+                            </p>
+                            {hasFilter && (
+                                <Button variant="secondary" size="sm" className={styles.reset_btn} onPress={onResetFilters}>
+                                    필터 초기화
+                                </Button>
+                            )}
                         </div>
                     ) : (
                         <MessageList>

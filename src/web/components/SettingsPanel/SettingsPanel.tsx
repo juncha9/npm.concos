@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { Button, Card, Chip, Input, Label, Spinner, Switch } from "@heroui/react";
 import { CLIENT_STATE_META } from "@/_defs/labels";
@@ -8,14 +8,22 @@ import { ICONS } from "@/_libs/icons";
 import { HelpPopover, StatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./SettingsPanel.module.scss";
 
+const HOOKS_STATE_LABELS: Record<string, string> = {
+    on: "켜짐",
+    partial: "일부",
+    off: "꺼짐",
+};
+
 interface SettingsPanelProps {
     webUiClosed: boolean;
     clients: ClientStatusItem[] | null;
     runtimeInfo: RuntimeInfo | null;
     searchQuery: string;
+    onClearSearch?: () => void;
     onClientPreview: (host: string, label: string, action: string) => void;
     onToggleModule: (moduleName: "docs" | "secrets", nextEnabled: boolean) => void;
-    onSaveWebPort: (rawPort: string) => Promise<void>;
+    /** Resolves to an inline validation/save error message, or null on success. */
+    onSaveWebPort: (rawPort: string) => Promise<string | null>;
     onDisableWebUi: () => void;
     onRestartServer: () => void;
     onStopServer: () => void;
@@ -26,6 +34,7 @@ export function SettingsPanel({
     clients,
     runtimeInfo,
     searchQuery,
+    onClearSearch,
     onClientPreview,
     onToggleModule,
     onSaveWebPort,
@@ -34,6 +43,10 @@ export function SettingsPanel({
     onStopServer,
 }: SettingsPanelProps) {
     const [portInput, setPortInput] = useState("auto");
+    const [portError, setPortError] = useState<string | null>(null);
+    const [savingPort, setSavingPort] = useState(false);
+    const savingPortRef = useRef(false);
+    const portInputRef = useRef<HTMLInputElement>(null);
 
     const currentPort = runtimeInfo?.settings?.webUi?.port ?? 0;
     useEffect(() => {
@@ -77,7 +90,23 @@ export function SettingsPanel({
 
     const handlePortSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        await onSaveWebPort(portInput);
+        if(savingPortRef.current == true) {
+            return;
+        }
+        savingPortRef.current = true;
+        setSavingPort(true);
+        setPortError(null);
+        try {
+            const error = await onSaveWebPort(portInput);
+            if(error != null) {
+                setPortError(error);
+                portInputRef.current?.focus();
+            }
+        }
+        finally {
+            savingPortRef.current = false;
+            setSavingPort(false);
+        }
     };
 
     return (
@@ -94,10 +123,16 @@ export function SettingsPanel({
                         <small>클라이언트 등록 정보를 불러오는 중입니다.</small>
                     </div>
                 ) : visibleClients.length === 0 ? (
-                    <div className={styles.card_body}><small>표시할 클라이언트가 없습니다.</small></div>
+                    <div className={`${styles.card_body} ${styles.empty_inline}`}>
+                        <small>{query ? `"${searchQuery.trim()}"와 일치하는 클라이언트가 없습니다.` : "표시할 클라이언트가 없습니다."}</small>
+                        {query && onClearSearch != null && (
+                            <Button variant="secondary" size="sm" onPress={onClearSearch}>검색어 지우기</Button>
+                        )}
+                    </div>
                 ) : (
                     visibleClients.map((client) => {
                         const meta = CLIENT_STATE_META[client.state] ?? { label: client.state, tone: "default" as const };
+                        const hooksLabel = HOOKS_STATE_LABELS[client.hooksState || "off"] ?? "꺼짐";
                         return (
                             <div key={client.id} className={styles.row}>
                                 <div className={styles.row_top}>
@@ -106,7 +141,7 @@ export function SettingsPanel({
                                         <StatusTag label={meta.label} tone={meta.tone} />
                                         {client.supportsHooks ? (
                                             <StatusTag
-                                                label={`Hooks ${client.hooksState || "off"}`}
+                                                label={`Hooks ${hooksLabel}`}
                                                 tone={client.hooksState === "on" ? "success" : client.hooksState === "partial" ? "warning" : "default"}
                                             />
                                         ) : (
@@ -171,13 +206,13 @@ export function SettingsPanel({
                     <div className={styles.row_top}>
                         <div>
                             <div className={styles.inline_group}>
-                                <strong>Docs (librian)</strong>
+                                <strong>문서 (Docs)</strong>
                                 <StatusTag label={docsEnabled ? "켜짐" : "꺼짐"} tone={docsEnabled ? "success" : "default"} />
                             </div>
                             <small className={styles.sub_copy}>*.docs 마크다운 폴더를 인덱싱해 5개 문서 도구를 제공합니다.</small>
                         </div>
                         <Switch
-                            aria-label="Docs 모듈 켜기"
+                            aria-label="문서 모듈 켜기"
                             isSelected={docsEnabled}
                             onChange={(checked) => onToggleModule("docs", checked)}
                         >
@@ -191,13 +226,13 @@ export function SettingsPanel({
                     <div className={styles.row_top}>
                         <div>
                             <div className={styles.inline_group}>
-                                <strong>Secrets (env-tweezers)</strong>
+                                <strong>비밀 관리 (Secrets)</strong>
                                 <StatusTag label={secretsEnabled ? "켜짐" : "꺼짐"} tone={secretsEnabled ? "success" : "default"} />
                             </div>
                             <small className={styles.sub_copy}>.env와 .creds/*.md 파일을 대화에 노출하지 않고 9개 도구로 관리합니다.</small>
                         </div>
                         <Switch
-                            aria-label="Secrets 모듈 켜기"
+                            aria-label="비밀 관리 모듈 켜기"
                             isSelected={secretsEnabled}
                             onChange={(checked) => onToggleModule("secrets", checked)}
                         >
@@ -217,15 +252,26 @@ export function SettingsPanel({
                 </Card.Header>
                 <Card.Content className={styles.card_body}>
                     <form className={styles.port_form} onSubmit={handlePortSubmit}>
-                        <Label htmlFor="web-ui-port-input" className={styles.port_label}>웹 포트</Label>
-                        <Input
-                            id="web-ui-port-input"
-                            value={portInput}
-                            onChange={(e) => setPortInput(e.target.value)}
-                            placeholder="auto 또는 1024-65535"
-                            className={styles.short_input}
-                        />
-                        <Button variant="secondary" size="sm" type="submit">저장</Button>
+                        <div className={styles.port_controls}>
+                            <Label htmlFor="web-ui-port-input" className={styles.port_label}>웹 포트</Label>
+                            <Input
+                                ref={portInputRef}
+                                id="web-ui-port-input"
+                                value={portInput}
+                                aria-invalid={portError != null ? true : undefined}
+                                aria-describedby={portError != null ? "web-ui-port-error" : undefined}
+                                onChange={(e) => {
+                                    setPortInput(e.target.value);
+                                    if(portError != null) setPortError(null);
+                                }}
+                                placeholder="auto 또는 1024-65535"
+                                className={styles.short_input}
+                            />
+                            <Button variant="secondary" size="sm" type="submit" isDisabled={savingPort}>저장</Button>
+                        </div>
+                        {portError != null && (
+                            <p id="web-ui-port-error" className={styles.form_error} role="alert">{portError}</p>
+                        )}
                         <small className={styles.sub_copy}>0 또는 auto를 입력하면 기본 고정 포트(41270)를 우선 사용하고, 사용 중이면 빈 포트를 자동 할당합니다.</small>
                     </form>
 

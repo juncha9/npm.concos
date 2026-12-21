@@ -7,7 +7,16 @@ import type { AgentSummary, MessageSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
 import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
+import { HelpPopover } from "@/components/StatusTag/StatusTag";
 import styles from "./TopBar.module.scss";
+
+const SEARCH_PLACEHOLDERS: Record<TabKey, string> = {
+    agents: "에이전트 이름, 역할, 작업 검색",
+    tasks: "작업 번호, 제목, 대기 사유 검색",
+    messages: "메시지 내용, 보낸 이 검색",
+    paths: "프로젝트, 경로 검색",
+    settings: "클라이언트 이름 검색",
+};
 
 interface TopBarProps {
     selectedProject: string;
@@ -17,9 +26,11 @@ interface TopBarProps {
     onOpenMessage: (messageId: number) => void;
     searchQuery: string;
     onSearchChange: (value: string) => void;
+    hasInspector: boolean;
     inspectorOpen: boolean;
     onOpenInspector: () => void;
     showNewTaskForm: boolean;
+    wakingAll: boolean;
     onWakeAll: () => void;
     onToggleNewTask: () => void;
     onRefreshSettings: () => void;
@@ -31,11 +42,12 @@ interface TopBarProps {
         unread: number;
         ended: number;
         flagged: number;
+        liveTotal: number;
     };
     flaggedAgents: AgentSummary[];
     endedAgents: AgentSummary[];
     taskMetrics: { open: number; waiting: number; done: number };
-    messageMetrics: { visible: number; unread: number };
+    messageMetrics: { visible: number; unread: number; total: number };
     settingsMetrics: { version: string; pid?: number; shimActive: boolean };
     pathMetrics: { projects: number; docsFolders: number };
     moduleFlags: { docs: boolean; secrets: boolean } | null;
@@ -61,9 +73,11 @@ export function TopBar({
     onOpenMessage,
     searchQuery,
     onSearchChange,
+    hasInspector,
     inspectorOpen,
     onOpenInspector,
     showNewTaskForm,
+    wakingAll,
     onWakeAll,
     onToggleNewTask,
     onRefreshSettings,
@@ -113,8 +127,8 @@ export function TopBar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder={activeTab === "paths" ? "프로젝트, 경로 검색" : "이름, 작업, 메시지 검색"}
-            aria-label="검색"
+            placeholder={SEARCH_PLACEHOLDERS[activeTab]}
+            aria-label={SEARCH_PLACEHOLDERS[activeTab]}
             className={styles.search_input}
         />
     );
@@ -136,20 +150,29 @@ export function TopBar({
                     )}
                     <div className={styles.crumb}>
                         <span className={styles.crumb_muted}>{scopeLabel}</span>
-                        <span className={styles.crumb_sep}>/</span>
-                        <span>{TAB_TITLES[activeTab]}</span>
+                        <span className={styles.crumb_sep} aria-hidden="true">/</span>
+                        <h1 className={styles.crumb_title}>{TAB_TITLES[activeTab]}</h1>
                     </div>
                 </div>
 
                 <div className={styles.actions_row}>
                     {activeTab === "agents" && (
-                        <Button variant="primary" size="sm" onPress={onWakeAll}>
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            isDisabled={agentMetrics.liveTotal === 0 || wakingAll}
+                            onPress={onWakeAll}
+                        >
                             <Icon icon={ICONS.bell} width={14} height={14} />
-                            모두 깨우기
+                            {wakingAll ? "요청 중" : "모두 깨우기"}
                         </Button>
                     )}
                     {activeTab === "tasks" && (
-                        <Button variant="primary" size="sm" onPress={onToggleNewTask}>
+                        <Button
+                            variant={showNewTaskForm ? "secondary" : "primary"}
+                            size="sm"
+                            onPress={onToggleNewTask}
+                        >
                             <Icon icon={showNewTaskForm ? ICONS.x : ICONS.plus} width={14} height={14} />
                             {showNewTaskForm ? "닫기" : "새 작업"}
                         </Button>
@@ -160,7 +183,7 @@ export function TopBar({
                             새로고침
                         </Button>
                     )}
-                    {inspectorOpen === false && (
+                    {hasInspector == true && inspectorOpen === false && (
                         <Button id="inspector-open" variant="secondary" size="sm" onPress={onOpenInspector}>
                             <Icon icon={ICONS.panelRight} width={14} height={14} />
                             상세 열기
@@ -184,16 +207,6 @@ export function TopBar({
                         <span className={styles.metric}>종료 <b>{agentMetrics.ended}</b></span>
                         {searchInput}
                         <div className={styles.metrics_right}>
-                            {moduleFlags && (
-                                <>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
-                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
-                                    </Chip>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
-                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
-                                    </Chip>
-                                </>
-                            )}
                             <UIFilterChip
                                 label="상태"
                                 options={agentStatusOptions}
@@ -242,7 +255,7 @@ export function TopBar({
                         <span className={styles.metric}>완료 <b>{taskMetrics.done}</b></span>
                         {searchInput}
                         <div className={styles.metrics_right}>
-                            <span className={styles.hint}>카드를 끌어 다른 상태로 옮기거나, 클릭해 상세 인스펙터에서 상태를 변경할 수 있습니다.</span>
+                            <HelpPopover topic="kanban" />
                         </div>
                     </>
                 )}
@@ -259,14 +272,16 @@ export function TopBar({
                                 value={messageKindFilter}
                                 onChange={onMessageKindChange}
                             />
-                            <ActionConfirmPopover
-                                triggerLabel="읽은 메시지 정리"
-                                title="읽은 메시지 정리"
-                                description="수신자가 모두 읽은 일반 메시지를 기록에서 삭제합니다."
-                                confirmLabel="정리"
-                                danger
-                                onConfirm={onDeleteRead}
-                            />
+                            {messageMetrics.total > 0 && (
+                                <ActionConfirmPopover
+                                    triggerLabel="읽은 메시지 정리"
+                                    title="읽은 메시지 정리"
+                                    description="수신자가 모두 읽은 일반 메시지를 기록에서 삭제합니다."
+                                    confirmLabel="정리"
+                                    danger
+                                    onConfirm={onDeleteRead}
+                                />
+                            )}
                         </div>
                     </>
                 )}

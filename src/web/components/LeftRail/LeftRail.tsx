@@ -1,5 +1,5 @@
 import { Icon } from "@iconify/react";
-import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel, useUIMenuPanel } from "@akms/ui-kit";
+import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel, UIMenuPopover, useUIMenuPanel } from "@akms/ui-kit";
 import { Button, Card, Tabs } from "@heroui/react";
 import type { Key } from "@heroui/react";
 import type { MessageSummary, PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
@@ -43,7 +43,7 @@ interface LeftRailProps {
 const WS_LABELS: Record<WsStatus, string> = {
     connected: "연결됨",
     connecting: "연결 중",
-    disconnected: "재연결",
+    disconnected: "연결 끊김",
 };
 
 export function LeftRail({
@@ -65,7 +65,7 @@ export function LeftRail({
     messages,
     onOpenMessage,
 }: LeftRailProps) {
-    const { isMobile } = useUIMenuPanel();
+    const { isMobile, collapsed } = useUIMenuPanel();
     const maxActivity = Math.max(1, ...activitySeries);
     const barWidth = activitySeries.length > 0 ? 100 / activitySeries.length : 10;
     const firstSecret = pendingSecrets[0];
@@ -162,24 +162,65 @@ export function LeftRail({
                     onClick={() => onSelectTab("settings")}
                 />
 
-                <UIMenuLabel variant="secondary" label="프로젝트" />
+                {collapsed == true && (
+                    <UIMenuPopover
+                        label={selectedProject === "all" ? "프로젝트" : `프로젝트: ${selectedProject}`}
+                        startItem={{ icon: ICONS.folder }}
+                    >
+                        <UIMenuButton
+                            label="전체 프로젝트"
+                            startItem={{ icon: ICONS.folder }}
+                            isSelected={selectedProject === "all"}
+                            endItem={{
+                                node: (
+                                    <span className={styles.row_end}>
+                                        {anyBlocked && <span className={styles.dot_err} aria-label="막힘 있음" />}
+                                        <span className={`${styles.row_cnt} tabular`}>{totalLiveAgents}</span>
+                                    </span>
+                                ),
+                            }}
+                            onClick={() => onSelectProject("all")}
+                        />
+                        {projects.map((proj) => (
+                            <UIMenuButton
+                                key={proj.name}
+                                label={proj.name}
+                                startItem={{ icon: ICONS.folder }}
+                                isSelected={selectedProject === proj.name}
+                                endItem={{
+                                    node: (
+                                        <span className={styles.row_end}>
+                                            {proj.blockedCount > 0 && <span className={styles.dot_err} aria-label="막힘 있음" />}
+                                            <span className={`${styles.row_cnt} tabular`}>{proj.liveCount}</span>
+                                        </span>
+                                    ),
+                                }}
+                                onClick={() => onSelectProject(proj.name)}
+                            />
+                        ))}
+                    </UIMenuPopover>
+                )}
 
-                <UIMenuButton
-                    label="전체 프로젝트"
-                    startItem={{ icon: ICONS.folder }}
-                    isSelected={selectedProject === "all"}
-                    endItem={{
-                        node: (
-                            <span className={styles.row_end}>
-                                {anyBlocked && <span className={styles.dot_err} aria-label="막힘 있음" />}
-                                <span className={`${styles.row_cnt} tabular`}>{totalLiveAgents}</span>
-                            </span>
-                        ),
-                    }}
-                    onClick={() => onSelectProject("all")}
-                />
+                {collapsed == false && <UIMenuLabel variant="secondary" label="프로젝트" />}
 
-                {projects.map((proj) => (
+                {collapsed == false && (
+                    <UIMenuButton
+                        label="전체 프로젝트"
+                        startItem={{ icon: ICONS.folder }}
+                        isSelected={selectedProject === "all"}
+                        endItem={{
+                            node: (
+                                <span className={styles.row_end}>
+                                    {anyBlocked && <span className={styles.dot_err} aria-label="막힘 있음" />}
+                                    <span className={`${styles.row_cnt} tabular`}>{totalLiveAgents}</span>
+                                </span>
+                            ),
+                        }}
+                        onClick={() => onSelectProject("all")}
+                    />
+                )}
+
+                {collapsed == false && projects.map((proj) => (
                     <UIMenuButton
                         key={proj.name}
                         label={proj.name}

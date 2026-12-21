@@ -12,9 +12,7 @@
 
     @include tablet {
         position: static;
-        height: auto;
-        border-left: 0;
-        border-top: 1px solid $color-border;
+        height: 100dvh;
     }
 }
 
@@ -99,6 +97,12 @@
 .inline_alert {
     padding: $space-2 $space-3;
     word-break: keep-all;
+    overflow-wrap: anywhere;
+
+    > * {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
 }
 
 .kv_dl {
@@ -167,9 +171,11 @@
 
 .sender_pair {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: rem(4);
     min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .static_item {
@@ -191,10 +197,16 @@
 .stream_head {
     display: flex;
     justify-content: space-between;
+    align-items: flex-start;
     gap: $space-2;
     font-size: $text-xs;
     color: $color-font-sub;
     margin-bottom: $space-1;
+
+    > :last-child {
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
 }
 
 .work_list {

@@ -7,11 +7,40 @@ $handle-width: rem(8);
     flex-shrink: 0;
     width: var(--inspector-width);
     padding-left: $handle-width;
+}
 
-    // stacked under the list, where there is no width to share
-    @include tablet {
-        width: 100%;
-        padding-left: 0;
+.overlay_backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: color-mix(in oklab, var(--foreground) 32%, transparent);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+
+    @supports not (backdrop-filter: blur(2px)) {
+        background: color-mix(in oklab, var(--foreground) 44%, transparent);
+    }
+}
+
+.overlay_drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(rem(420), 92vw);
+    padding-left: 0;
+    box-shadow: var(--overlay-shadow);
+
+    @media (prefers-reduced-motion: no-preference) {
+        animation: drawer-slide-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+@keyframes drawer-slide-in {
+    from {
+        transform: translateX(rem(24));
+        opacity: 0;
     }
 }
 

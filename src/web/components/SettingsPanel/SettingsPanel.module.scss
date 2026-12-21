@@ -51,6 +51,15 @@
     color: $color-font-sub;
 }
 
+.empty_inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    color: $color-font-sub;
+}
+
 .row {
     padding: $space-3 $space-4;
     border-top: 1px solid $color-divider;
@@ -104,10 +113,23 @@
 
 .port_form {
     display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    margin-bottom: $space-4;
+}
+
+.port_controls {
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: $space-2;
-    margin-bottom: $space-4;
+}
+
+.form_error {
+    margin: 0;
+    font-size: $text-sm;
+    color: $color-danger;
+    word-break: keep-all;
 }
 
 .port_label {

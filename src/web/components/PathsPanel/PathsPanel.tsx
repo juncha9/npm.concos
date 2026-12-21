@@ -329,6 +329,7 @@ function AddDocsForm({ workspacePath, takenNames, connected, onAdd }: {
     const [excludeText, setExcludeText] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     const [picking, setPicking] = useState(false);
     const pickRef = useRef<AbortController | null>(null);
 
@@ -374,7 +375,7 @@ function AddDocsForm({ workspacePath, takenNames, connected, onAdd }: {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if(saving) {
+        if(savingRef.current == true) {
             return;
         }
         let folder = root.trim();
@@ -399,15 +400,22 @@ function AddDocsForm({ workspacePath, takenNames, connected, onAdd }: {
             return;
         }
         const exclude = excludeText.split(",").map((item) => item.trim()).filter(Boolean);
+        savingRef.current = true;
         setSaving(true);
-        const failure = await onAdd({
-            scope: workspacePath == null ? "shared" : "workspace",
-            workspacePath,
-            name: name.trim(),
-            root: folder,
-            exclude: exclude.length > 0 ? exclude : undefined,
-        });
-        setSaving(false);
+        let failure: string | null = null;
+        try {
+            failure = await onAdd({
+                scope: workspacePath == null ? "shared" : "workspace",
+                workspacePath,
+                name: name.trim(),
+                root: folder,
+                exclude: exclude.length > 0 ? exclude : undefined,
+            });
+        }
+        finally {
+            savingRef.current = false;
+            setSaving(false);
+        }
         if(failure != null) {
             setError(failure);
             return;

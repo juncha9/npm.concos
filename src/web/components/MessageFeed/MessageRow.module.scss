@@ -154,7 +154,9 @@ $kind-width: rem(52);
 .topics {
     grid-area: topics;
     display: flex;
-    max-width: rem(160);
+    align-items: center;
+    gap: $space-1;
+    max-width: rem(210);
     overflow: hidden;
 
     @include narrow-list {

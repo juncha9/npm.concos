@@ -50,7 +50,11 @@ export const DOCS_SOURCE_LABELS: Record<string, string> = {
 export const HELP_COPY = {
     modules: {
         title: "내장 모듈",
-        body: "Docs 모듈은 프로젝트에 연결된 마크다운 문서 폴더를 인덱싱해 5개 도구로 제공합니다. Secrets 모듈은 .env와 .creds/*.md 파일을 대화 기록에 노출하지 않고 안전하게 다룹니다.",
+        body: "문서 모듈(librian)은 프로젝트에 연결된 마크다운 문서 폴더를 인덱싱해 5개 도구로 제공합니다. 비밀 관리 모듈(env-tweezers)은 .env와 .creds/*.md 파일을 대화 기록에 노출하지 않고 9개 도구로 안전하게 다룹니다.",
+    },
+    kanban: {
+        title: "작업 칸반 사용법",
+        body: "카드를 끌어 진행 중·대기 중·완료 열로 옮기거나, 카드를 클릭해 상세 인스펙터에서 상태를 변경할 수 있습니다.",
     },
     docsPaths: {
         title: "문서 폴더가 연결되는 방법",

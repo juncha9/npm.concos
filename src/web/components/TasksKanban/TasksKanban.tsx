@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     closestCenter,
     DndContext,
@@ -23,6 +23,7 @@ import { Button, Card, Chip, Input, Label, Spinner, TextArea } from "@heroui/rea
 import type { TaskStatus, TaskSummary } from "@/_defs/types";
 import { formatAgo, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { useTick } from "@/_libs/use-tick";
 import { TaskAgents } from "./TaskAgents";
 import styles from "./TasksKanban.module.scss";
 
@@ -148,9 +149,11 @@ function SortableKanbanCard({ task, selected, onSelect }: KanbanCardProps) {
                 <div className={styles.wait_box}>{task.waiting_on}</div>
             )}
 
-            <div className={styles.foot}>
-                <TaskAgents on={task.on} working={task.working} />
-            </div>
+            {((task.on?.length ?? 0) > 0 || (task.working?.length ?? 0) > 0) && (
+                <div className={styles.foot}>
+                    <TaskAgents on={task.on} working={task.working} />
+                </div>
+            )}
         </article>
     );
 }
@@ -195,10 +198,10 @@ function KanbanColumn({
             data-kanban-col={status}
         >
             <div className={styles.col_head}>
-                <span className={styles.col_title}>
+                <h2 className={styles.col_title}>
                     <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-hidden="true" />
                     <span>{label}</span>
-                </span>
+                </h2>
                 <Chip variant="soft" size="sm" className={`${styles.count_chip} tabular`}>{total}</Chip>
             </div>
 
@@ -261,6 +264,8 @@ interface TasksKanbanProps {
     loading: boolean;
     showNewTaskForm: boolean;
     selectedTaskId: number | null;
+    searchQuery?: string;
+    onClearSearch?: () => void;
     filterResetKey?: string;
     /** Done tasks of the project, also those not loaded; null while searching. */
     doneTotal: number | null;
@@ -278,6 +283,8 @@ export function TasksKanban({
     loading,
     showNewTaskForm,
     selectedTaskId,
+    searchQuery = "",
+    onClearSearch,
     filterResetKey,
     doneTotal,
     canSearchOlderDone,
@@ -293,6 +300,8 @@ export function TasksKanban({
     const [newInstruction, setNewInstruction] = useState("");
     const [newWaitingOn, setNewWaitingOn] = useState("");
     const [creating, setCreating] = useState(false);
+    const creatingRef = useRef(false);
+    useTick();
 
     useEffect(() => {
         setVisibleLimits({ ...DEFAULT_VISIBLE_LIMITS });
@@ -342,9 +351,10 @@ export function TasksKanban({
         const title = newTitle.trim();
         const instruction = newInstruction.trim();
         const waitingOn = newWaitingOn.trim();
-        if(!title || !instruction || creating) {
+        if(!title || !instruction || creatingRef.current == true) {
             return;
         }
+        creatingRef.current = true;
         setCreating(true);
         try {
             const ok = await onCreateTask({ title, instruction, waitingOn: waitingOn || undefined });
@@ -355,6 +365,7 @@ export function TasksKanban({
             }
         }
         finally {
+            creatingRef.current = false;
             setCreating(false);
         }
     };
@@ -418,6 +429,15 @@ export function TasksKanban({
                         </form>
                     </Card.Content>
                 </Card>
+            )}
+
+            {searchQuery.trim() !== "" && tasks.length === 0 && (
+                <div className={styles.search_empty}>
+                    <span>&quot;{searchQuery.trim()}&quot;와 일치하는 작업이 없습니다.</span>
+                    {onClearSearch != null && (
+                        <Button variant="secondary" size="sm" onPress={onClearSearch}>검색어 지우기</Button>
+                    )}
+                </div>
             )}
 
             <DndContext

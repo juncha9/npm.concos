@@ -5,18 +5,27 @@
     top: 0;
     z-index: 15;
     background: $color-surface;
+
+    // On mobile, only the compact header bar sticks so metrics/search/ticker don't eat half the viewport.
+    @include mobile {
+        position: static;
+    }
 }
 
 .header_row {
     min-height: $topbar-height;
     padding: $space-2 $space-5;
     border-bottom: 1px solid $color-border;
+    background: $color-surface;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: $space-3;
 
     @include mobile {
+        position: sticky;
+        top: 0;
+        z-index: 15;
         padding: $space-2 $space-3;
         flex-wrap: wrap;
     }
@@ -36,6 +45,14 @@
     font-size: $text-md;
     font-weight: 600;
     min-width: 0;
+    @include truncate(1);
+}
+
+.crumb_title {
+    margin: 0;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
     @include truncate(1);
 }
 
@@ -90,7 +107,7 @@
     }
 
     .ok {
-        color: $color-success;
+        color: $color-success-soft-fg;
     }
 
     .err {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { UIPasswordField } from "@akms/ui-kit";
 import { Alert, Button, Card, Chip, Input, Label, Modal, TextArea } from "@heroui/react";
@@ -38,12 +38,14 @@ function SecretItemForm({
     const [value, setValue] = useState("");
     const [multilineRevealed, setMultilineRevealed] = useState(false);
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if(!value || busy) {
+        if(!value || busyRef.current == true) {
             return;
         }
+        busyRef.current = true;
         setBusy(true);
         try {
             await onSubmit(item.id, value);
@@ -51,6 +53,7 @@ function SecretItemForm({
             setMultilineRevealed(false);
         }
         finally {
+            busyRef.current = false;
             setBusy(false);
         }
     };
@@ -171,6 +174,7 @@ export function AppModals({
 }: AppModalsProps) {
     const [waitingReason, setWaitingReason] = useState("");
     const [submittingWaiting, setSubmittingWaiting] = useState(false);
+    const submittingWaitingRef = useRef(false);
 
     useEffect(() => {
         if(waitingModal) {
@@ -235,12 +239,14 @@ export function AppModals({
                             onSubmit={async (e) => {
                                 e.preventDefault();
                                 const trimmed = waitingReason.trim();
-                                if(!waitingModal || !trimmed || submittingWaiting) return;
+                                if(!waitingModal || !trimmed || submittingWaitingRef.current == true) return;
+                                submittingWaitingRef.current = true;
                                 setSubmittingWaiting(true);
                                 try {
                                     await onConfirmWaiting(waitingModal.taskId, trimmed);
                                 }
                                 finally {
+                                    submittingWaitingRef.current = false;
                                     setSubmittingWaiting(false);
                                 }
                             }}

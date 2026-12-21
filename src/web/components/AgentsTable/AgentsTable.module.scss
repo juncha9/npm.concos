@@ -151,6 +151,10 @@
     min-width: rem(44);
 }
 
+.ctx_text {
+    color: $color-font-sub;
+}
+
 .ctx_progress {
     flex: 1;
     min-width: 0;
@@ -164,7 +168,7 @@
     padding: rem(48) $space-5;
     text-align: center;
 
-    h3 {
+    h2 {
         margin: 0 0 $space-1;
         font-size: rem(15);
         font-weight: 600;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, Popover } from "@heroui/react";
 import type { ButtonProps } from "@heroui/react";
 import styles from "./ActionConfirmPopover.module.scss";
@@ -33,17 +33,20 @@ export function ActionConfirmPopover({
 }: ActionConfirmPopoverProps) {
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
 
     const handleConfirm = async () => {
-        if(busy) {
+        if(busyRef.current == true) {
             return;
         }
+        busyRef.current = true;
         setBusy(true);
         try {
             await onConfirm();
             setOpen(false);
         }
         finally {
+            busyRef.current = false;
             setBusy(false);
         }
     };
