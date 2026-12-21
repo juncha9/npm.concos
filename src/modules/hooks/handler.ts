@@ -8,7 +8,7 @@ import { resolveIpcEndpoint } from "../server/ipc-protocol";
 import { ensureServerRunning, requestOnce } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
 import type { RoomStore } from "../store/room-store";
-import { clientPidFromEnvironment, getHostAdapter } from "./adapters";
+import { clientPidFromEnvironment, getHostAdapter, HOST_ADAPTERS } from "./adapters";
 import { describeContinue, describeNotices, describeTasks, describeWorkDue } from "./notices";
 import { HOOK_EVENTS } from "./types";
 import type { HookEvent, HookEventKind, HookResult, HostAdapter } from "./types";
@@ -32,6 +32,13 @@ export function processHook(store: RoomStore, event: HookEvent, room = SHARED_RO
         lines.push(`concos shared waiting room; agent_id=${joined.agent_id}; handle=${joined.handle}`);
         lines.push(`Call join with resume_handle=${joined.handle}, your absolute working_directory and this session's name as display_name to keep this participant.`);
         lines.push(`Hooks record your working/waiting status and edited files; keep reporting summary and next step with check_in. ${others} other participant(s).`);
+        const adapter = HOST_ADAPTERS.find((item) => item.id == event.host);
+        if(adapter?.backgroundWaitWake != null) {
+            const command = adapter.backgroundWaitWake.sessionIdEnv != null
+                ? `concos wait-wake (or concos wait-wake --agent ${joined.agent_id})`
+                : `concos wait-wake --agent ${joined.agent_id}`;
+            lines.push(`To wake while idle, run \`${command}\` in the background (it prints the message and exits when one arrives; run it again after handling).`);
+        }
     }
     if(unread > 0) {
         lines.push(`${describeNotices(notices, unread)} Read them with read_messages.`);

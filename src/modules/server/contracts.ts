@@ -320,6 +320,7 @@ export type IpcRequestType =
     | "mcp.close"
     | "hook.event"
     | "wake.wait"
+    | "wake.wait_agent"
     | "board.subscribe"
     | "board.unsubscribe"
     | "board.call"
@@ -369,6 +370,18 @@ export interface WakeWaitPayload {
 export type WakeWaitResponse =
     | { action: "wake"; text: string }
     | { action: "stop" };
+
+export interface WakeWaitAgentPayload {
+    agentId?: string;
+    host?: string;
+    sessionId?: string;
+    idleMs?: number;
+    watchMs?: number;
+}
+
+export type WakeWaitAgentResponse =
+    | { action: "wake"; text: string }
+    | { action: "stop"; reason?: "replaced_or_ended" | "not_found" | "native_wake" | "timeout"; host?: string };
 
 export interface WebUiHandle {
     url: string;

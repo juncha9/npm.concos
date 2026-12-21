@@ -44,6 +44,7 @@ function extractEditedFiles(toolArgs: unknown): string[] {
 export const antigravity: HostAdapter = {
     id: "antigravity",
     label: "Antigravity CLI",
+    backgroundWaitWake: { sessionIdEnv: "ANTIGRAVITY_CONVERSATION_ID" },
     registrations: [
         { event: "SessionStart", kind: "session-start", timeout: 10 },
         { event: "PreInvocation", kind: "prompt", timeout: 10 },

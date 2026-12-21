@@ -35,6 +35,7 @@ import {
 import type { AgentStatus, MessageKind, TaskStatus } from "../../_defs";
 import type { $logger } from "../../_libs/logger";
 import { CONCOS_VERSION } from "../../_libs/version";
+import { HOST_ADAPTERS } from "../hooks/adapters";
 import { RoomError } from "../store/room-error";
 import type { CheckInResult, FullMessage, RoomStore, RosterEntry, WakeFor } from "../store/room-store";
 import type { ToolDefinition, ToolResult } from "./stdio-server";
@@ -210,6 +211,18 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
         session.lastHandle = result.handle;
         toolAgentId = result.agent_id;
         session.joinedAgentIds.add(result.agent_id);
+        const clientLower = args.client.trim().toLowerCase();
+        const needsBackgroundWaitWake = clientLower.includes("cursor") || HOST_ADAPTERS.some(
+            (adapter) => adapter.backgroundWaitWake != null && (
+                clientLower.includes(adapter.id) || clientLower.includes(adapter.label.toLowerCase())
+            ),
+        );
+        if(needsBackgroundWaitWake == true) {
+            return {
+                ...result,
+                idle_wake: `Run \`concos wait-wake --agent ${result.agent_id}\` in the background to wake when a message arrives (exits on wake or next prompt; restart after handling).`,
+            };
+        }
         return result;
     }));
 

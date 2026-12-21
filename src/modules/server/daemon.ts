@@ -23,6 +23,7 @@ import type {
     HookEventResponse,
     IpcRequest,
     ServerInfo,
+    WakeWaitAgentPayload,
     WakeWaitPayload,
     WebUiHandle,
     WebUiRuntime,
@@ -366,6 +367,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
                 return handleHookEvent(request.payload as HookEventPayload);
             case "wake.wait":
                 return wakeHub.waitForWake(request.payload as WakeWaitPayload, context.abortSignal);
+            case "wake.wait_agent":
+                return wakeHub.waitForAgentWake(request.payload as WakeWaitAgentPayload, context.abortSignal);
             case "board.subscribe": {
                 context.boardSubscribed = true;
                 return { subscribed: true, seq: eventBus.currentSeq };

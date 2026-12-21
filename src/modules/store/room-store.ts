@@ -376,6 +376,11 @@ export interface WakeWatch {
     generation: number;
 }
 
+export type StartWakeWatchForAgentResult =
+    | { status: "ok"; watch: WakeWatch; host: string | null }
+    | { status: "not_found" }
+    | { status: "native_wake"; host: string };
+
 export type WakeCheck =
     | { state: "stop" }
     | { state: "wait" }
@@ -1725,6 +1730,49 @@ export class RoomStore {
                 UPDATE agent SET wake_generation = wake_generation + 1, watch_seen_at = :now WHERE id = :id RETURNING wake_generation
             `).get({ id: row.id, now: new Date().toISOString() }) as { wake_generation: number };
             return { agentId: row.id, generation: started.wake_generation };
+        });
+    }
+
+    /**
+     * Starts a background `concos wait-wake` watch by `agentId` or `(host, sessionId)`.
+     * Rejects cards whose host already has native idle-wake hooks (`nativeWakeHosts`).
+     */
+    startWakeWatchForAgent(
+        target: { agentId?: string; host?: string; sessionId?: string },
+        nativeWakeHosts: readonly string[],
+    ): StartWakeWatchForAgentResult {
+        return runInTransaction(this.database, () => {
+            let row: { id: string; host: string | null; mcp_host: string | null; left_at: string | null } | undefined;
+            if(target.agentId != null) {
+                row = this.prepare(`
+                    SELECT id, host, mcp_host, left_at FROM agent WHERE id = :id
+                `).get({ id: target.agentId }) as typeof row;
+            }
+            else if(target.host != null && target.sessionId != null) {
+                row = this.prepare(`
+                    SELECT id, host, mcp_host, left_at FROM agent
+                    WHERE (host = :host AND host_session_id = :session_id)
+                        OR (mcp_host = :host AND mcp_session_id = :session_id)
+                    ORDER BY CASE WHEN host = :host AND host_session_id = :session_id THEN 0 ELSE 1 END,
+                        last_seen_at DESC
+                    LIMIT 1
+                `).get({ host: target.host, session_id: target.sessionId }) as typeof row;
+            }
+            if(row == null || row.left_at != null) {
+                return { status: "not_found" };
+            }
+            const cardHost = row.host ?? row.mcp_host;
+            if(cardHost != null && nativeWakeHosts.includes(cardHost) == true) {
+                return { status: "native_wake", host: cardHost };
+            }
+            const started = this.prepare(`
+                UPDATE agent SET wake_generation = wake_generation + 1, watch_seen_at = :now WHERE id = :id RETURNING wake_generation
+            `).get({ id: row.id, now: new Date().toISOString() }) as { wake_generation: number };
+            return {
+                status: "ok",
+                watch: { agentId: row.id, generation: started.wake_generation },
+                host: cardHost,
+            };
         });
     }
 
@@ -4155,6 +4203,13 @@ export class RoomStore {
         this.prepare(`
             UPDATE agent SET watch_seen_at = :now WHERE id = :id AND wake_generation = :generation
         `).run({ now: new Date().toISOString(), id: watch.agentId, generation: watch.generation });
+    }
+
+    /** Clears `watch_seen_at` when a background wait-wake ends, unless a newer watch or wake replaced it. */
+    clearWatch(watch: WakeWatch): void {
+        this.prepare(`
+            UPDATE agent SET watch_seen_at = NULL WHERE id = :id AND wake_generation = :generation
+        `).run({ id: watch.agentId, generation: watch.generation });
     }
 
     /**

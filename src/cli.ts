@@ -24,6 +24,8 @@ Usage
   concos setup --host <client> --remove [--apply]
                                             Unregister: remove the concos MCP entry and hooks only
   concos mcp                                Run the MCP bridge over stdio
+  concos wait-wake [--agent <id>] [--host <host> --session <id>] [--idle <sec>] [--timeout <sec>]
+                                            Wait in the background until a message wakes this session
   concos server start|stop|status|restart|run
                                             Manage the single concos background server
   concos status [--json]                     Show participants and recent messages
@@ -64,6 +66,12 @@ async function main(): Promise<void> {
         const { runBridge } = await import("./modules/mcp/bridge");
         parseArgs({ args: rest, options: { room: { type: "string" } } });
         await runBridge();
+        return;
+    }
+
+    if(command == "wait-wake") {
+        const { runWaitWake } = await import("./modules/cli/wait-wake");
+        await runWaitWake(rest);
         return;
     }
 

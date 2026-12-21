@@ -6,7 +6,13 @@ import type { HookEvent, HostAdapter } from "../hooks/types";
 import { recordWakeFailure } from "../hooks/wake-failures";
 import { isRunning } from "../hooks/watch";
 import type { RoomStore, WakeWatch } from "../store/room-store";
-import type { BoardChangeEvent, WakeWaitPayload, WakeWaitResponse } from "./contracts";
+import type {
+    BoardChangeEvent,
+    WakeWaitAgentPayload,
+    WakeWaitAgentResponse,
+    WakeWaitPayload,
+    WakeWaitResponse,
+} from "./contracts";
 import type { EventBus } from "./event-bus";
 
 const START_RETRY_LIMIT = 5;
@@ -14,17 +20,19 @@ const START_RETRY_DELAY_MS = 150;
 
 /** Hosts whose sessions can be woken directly from the server (e.g. Codex). */
 const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
+/** Hosts that already have native idle-wake hooks (Claude Code, Codex). */
+const NATIVE_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.wake != null).map((adapter) => adapter.id);
 
-interface ClaudeWaiter {
+interface PendingWaiter {
     readonly watch: WakeWatch;
-    readonly adapter: HostAdapter;
+    readonly wakeCarries?: HostAdapter["wakeCarries"];
+    readonly clearOnStop: boolean;
     quietEnough: boolean;
     settled: boolean;
     idleTimer: NodeJS.Timeout | null;
     expiryTimer: NodeJS.Timeout | null;
     keepAliveTimer: NodeJS.Timeout | null;
-    resolve: (response: WakeWaitResponse) => void;
-    finish: (response: WakeWaitResponse) => void;
+    finish: (response: WakeWaitAgentResponse) => void;
     cleanup: () => void;
 }
 
@@ -75,7 +83,7 @@ export class WakeHub {
     private readonly defaultIdleMs: number;
     private readonly defaultWatchMs: number;
     private readonly defaultKeepAliveMs: number;
-    private readonly waiters = new Map<string, ClaudeWaiter>();
+    private readonly waiters = new Map<string, PendingWaiter>();
     private readonly directWatchers = new Map<string, DirectWatcher>();
     private readonly unsubscribeBus: () => void;
     private closed = false;
@@ -131,28 +139,92 @@ export class WakeHub {
             return { action: "stop" };
         }
 
+        const result = await this.registerWaiter({
+            watch: watch,
+            wakeCarries: adapter.wakeCarries,
+            idleMs: idleMs,
+            watchMs: watchMs,
+            clientPid: payload.clientPid,
+            clearOnStop: false,
+            abortSignal: abortSignal,
+        });
+        return result.action == "wake" ? { action: "wake", text: result.text } : { action: "stop" };
+    }
+
+    /**
+     * Handles an IPC `wake.wait_agent` request for hosts without native idle-wake hooks
+     * (Antigravity, Cursor). Clears `watch_seen_at` if ended by abort, disconnect, or stop.
+     */
+    async waitForAgentWake(
+        payload: WakeWaitAgentPayload,
+        abortSignal?: AbortSignal,
+    ): Promise<WakeWaitAgentResponse> {
+        if(this.closed == true || abortSignal?.aborted == true) {
+            return { action: "stop", reason: "timeout" };
+        }
+        const target = {
+            agentId: payload.agentId,
+            host: payload.host,
+            sessionId: payload.sessionId,
+        };
+        if(target.agentId == null && (target.host == null || target.sessionId == null)) {
+            return { action: "stop", reason: "not_found" };
+        }
+
+        const started = this.store.startWakeWatchForAgent(target, NATIVE_WAKE_HOSTS);
+        if(started.status == "native_wake") {
+            return { action: "stop", reason: "native_wake", host: started.host };
+        }
+        if(started.status == "not_found") {
+            return { action: "stop", reason: "not_found" };
+        }
+
+        const adapter = started.host != null ? HOST_ADAPTERS.find((item) => item.id == started.host) : undefined;
+        const idleMs = payload.idleMs ?? this.defaultIdleMs;
+        const watchMs = payload.watchMs ?? this.defaultWatchMs;
+
+        return this.registerWaiter({
+            watch: started.watch,
+            wakeCarries: adapter?.wakeCarries,
+            idleMs: idleMs,
+            watchMs: watchMs,
+            clearOnStop: true,
+            abortSignal: abortSignal,
+        });
+    }
+
+    private registerWaiter(params: {
+        watch: WakeWatch;
+        wakeCarries?: HostAdapter["wakeCarries"];
+        idleMs: number;
+        watchMs: number;
+        clientPid?: number;
+        clearOnStop: boolean;
+        abortSignal?: AbortSignal;
+    }): Promise<WakeWaitAgentResponse> {
+        const { watch, wakeCarries, idleMs, watchMs, clientPid, clearOnStop, abortSignal } = params;
+
         // Replace any earlier waiter for this agent immediately
         this.cancelForAgent(watch.agentId);
 
-        return new Promise<WakeWaitResponse>((resolve) => {
-            const clientPid = payload.clientPid;
+        return new Promise<WakeWaitAgentResponse>((resolve) => {
             const watchParent = clientPid != null && isRunning(clientPid);
             const keepOnline = clientPid == null || watchParent;
 
-            const entry: ClaudeWaiter = {
+            const entry: PendingWaiter = {
                 watch: watch,
-                adapter: adapter,
+                wakeCarries: wakeCarries,
+                clearOnStop: clearOnStop,
                 quietEnough: idleMs <= 0,
                 settled: false,
                 idleTimer: null,
                 expiryTimer: null,
                 keepAliveTimer: null,
-                resolve: resolve,
                 finish: () => undefined,
                 cleanup: () => undefined,
             };
 
-            const finish = (response: WakeWaitResponse): void => {
+            const finish = (response: WakeWaitAgentResponse): void => {
                 if(entry.settled == true) {
                     return;
                 }
@@ -173,12 +245,20 @@ export class WakeHub {
                 if(this.waiters.get(watch.agentId) == entry) {
                     this.waiters.delete(watch.agentId);
                 }
+                if(entry.clearOnStop == true && response.action == "stop") {
+                    try {
+                        this.store.clearWatch(watch);
+                    }
+                    catch(ex) {
+                        $logger.warn(`clearWatch failed for ${watch.agentId}: ${String(ex)}`);
+                    }
+                }
                 resolve(response);
             };
             entry.finish = finish;
-            entry.cleanup = () => finish({ action: "stop" });
+            entry.cleanup = () => finish({ action: "stop", reason: "replaced_or_ended" });
 
-            const onAbort = (): void => finish({ action: "stop" });
+            const onAbort = (): void => finish({ action: "stop", reason: "timeout" });
             abortSignal?.addEventListener("abort", onAbort, { once: true });
 
             this.waiters.set(watch.agentId, entry);
@@ -187,19 +267,19 @@ export class WakeHub {
                 entry.idleTimer = setTimeout(() => {
                     entry.idleTimer = null;
                     entry.quietEnough = true;
-                    this.evaluateClaudeWaiter(entry, finish);
+                    this.evaluateWaiter(entry, finish);
                 }, idleMs);
                 entry.idleTimer.unref();
             }
 
             entry.expiryTimer = setTimeout(() => {
-                finish({ action: "stop" });
+                finish({ action: "stop", reason: "timeout" });
             }, watchMs);
             entry.expiryTimer.unref();
 
             entry.keepAliveTimer = setInterval(() => {
                 if(watchParent == true && clientPid != null && isRunning(clientPid) == false) {
-                    finish({ action: "stop" });
+                    finish({ action: "stop", reason: "replaced_or_ended" });
                     return;
                 }
                 try {
@@ -211,12 +291,12 @@ export class WakeHub {
                 catch(ex) {
                     $logger.warn(`wake keepalive failed for ${watch.agentId}: ${String(ex)}`);
                 }
-                this.evaluateClaudeWaiter(entry, finish);
+                this.evaluateWaiter(entry, finish);
             }, this.defaultKeepAliveMs);
             entry.keepAliveTimer.unref();
 
             if(entry.quietEnough == true) {
-                this.evaluateClaudeWaiter(entry, finish);
+                this.evaluateWaiter(entry, finish);
             }
         });
     }
@@ -406,14 +486,14 @@ export class WakeHub {
             return;
         }
         for(const waiter of [...this.waiters.values()]) {
-            this.evaluateClaudeWaiter(waiter, waiter.finish);
+            this.evaluateWaiter(waiter, waiter.finish);
         }
         for(const watcher of [...this.directWatchers.values()]) {
             this.evaluateDirectWatcher(watcher, watcher.cleanup);
         }
     }
 
-    private evaluateClaudeWaiter(entry: ClaudeWaiter, finish: (response: WakeWaitResponse) => void): void {
+    private evaluateWaiter(entry: PendingWaiter, finish: (response: WakeWaitAgentResponse) => void): void {
         if(entry.settled == true) {
             return;
         }
@@ -426,11 +506,11 @@ export class WakeHub {
             return;
         }
         if(check.state == "stop") {
-            finish({ action: "stop" });
+            finish({ action: "stop", reason: "replaced_or_ended" });
             return;
         }
         if(check.state == "wake") {
-            const wake = describeWake(check.notices, check.unread, entry.adapter.wakeCarries);
+            const wake = describeWake(check.notices, check.unread, entry.wakeCarries);
             try {
                 this.store.markDelivered(entry.watch.agentId, wake.delivered);
             }

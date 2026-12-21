@@ -67,6 +67,11 @@ export interface HostAdapter {
     /** The idle wake hooks, registered separately from `registrations`; only hosts that can wake a session have them. */
     wake?: HookRegistration[];
     /**
+     * Hosts without native idle-wake hooks use the background `concos wait-wake` command.
+     * `sessionIdEnv` names the environment variable that identifies the host session automatically.
+     */
+    backgroundWaitWake?: { sessionIdEnv?: string };
+    /**
      * Hands the wake line to the waiting session from outside it. Without one, the watch exits
      * with code 2 and the line on stderr, which Claude Code's asyncRewake turns into a turn.
      */
