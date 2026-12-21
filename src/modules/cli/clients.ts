@@ -11,9 +11,9 @@ export const MCP_CLIENTS = [
 
 /**
  * Clients whose hooks are exposed in registration and setup (Claude Code, Codex CLI,
- * Antigravity CLI). The other clients keep their hook adapters for earlier registrations.
+ * Antigravity CLI, Cursor). The other clients keep their hook adapters for earlier registrations.
  */
-export const HOOK_CLIENTS = ["claude", "codex", "antigravity"] as const;
+export const HOOK_CLIENTS = ["claude", "codex", "antigravity", "cursor"] as const;
 
 export function getMcpClient(id: string) {
     const client = MCP_CLIENTS.find((entry) => entry.id == id);

@@ -517,7 +517,7 @@ describe("turn end", () => {
 
     it("never continues a turn on a host without a way to continue it", () => {
         const payload = { session_id: "s", sessionId: "s", conversation_id: "s", conversationId: "s", cwd: directory };
-        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex", "antigravity"]);
+        expect(HOST_ADAPTERS.filter((adapter) => adapter.continueTurn != null).map((adapter) => adapter.id)).toEqual(["claude", "codex", "antigravity", "cursor"]);
         for(const id of ["claude", "codex"]) {
             const adapter = getHostAdapter(id);
             expect(adapter.normalize("turn-end", { ...payload, stop_hook_active: false })?.canContinue).toBe(true);
@@ -530,6 +530,14 @@ describe("turn end", () => {
         expect(antigravity.normalize("turn-end", { ...payload, continuationActive: false, terminationReason: "USER_CANCELED" })?.canContinue).toBe(false);
         expect(antigravity.normalize("turn-end", { ...payload, continuationActive: false, terminationReason: "ERROR" })?.canContinue).toBe(false);
         expect(antigravity.continueTurn?.("why")).toEqual({ decision: "continue", reason: "why" });
+        const cursor = getHostAdapter("cursor");
+        expect(cursor.normalize("turn-end", { ...payload, status: "completed", loop_count: 0 })?.canContinue).toBe(true);
+        expect(cursor.normalize("turn-end", payload)?.canContinue).toBe(true);
+        expect(cursor.normalize("turn-end", { ...payload, status: "aborted", loop_count: 0 })?.canContinue).toBe(false);
+        expect(cursor.normalize("turn-end", { ...payload, status: "error", loop_count: 0 })?.canContinue).toBe(false);
+        expect(cursor.normalize("turn-end", { ...payload, status: "completed", loop_count: 1 })?.canContinue).toBe(false);
+        expect(cursor.normalize("turn-end", { ...payload, status: "completed", loop_count: 0, stop_hook_active: true })?.canContinue).toBe(false);
+        expect(cursor.continueTurn?.("why")).toEqual({ followup_message: "why" });
         const copilot = getHostAdapter("copilot").normalize("turn-end", payload);
         expect(copilot?.canContinue).toBeUndefined();
         const joined = start({ host: "copilot" });
@@ -1652,11 +1660,16 @@ describe("host payload adapters", () => {
         expect(turnEnd?.transcriptPath).toBe(transcript);
         expect(antigravity.contextSize!(turnEnd!)).toEqual({ tokens: 14500, window: null });
         expect(getHostAdapter("copilot").normalize("file-edited", { ...base, toolName: "edit", toolArgs: JSON.stringify({ path: "file.ts" }), toolResult: { resultType: "success" } })?.files).toEqual(["file.ts"]);
-        expect(getHostAdapter("cursor").normalize("file-edited", { conversation_id: "s", workspace_roots: [directory], file_path: "file.ts" })?.files).toEqual(["file.ts"]);
-        expect(() => getHostAdapter("cursor").normalize("session-start", { conversation_id: "s", workspace_roots: [directory, path.dirname(directory)] })).toThrow();
-        expect(getHostAdapter("cursor").output("session-start", "hi")).toEqual({ additional_context: "hi" });
+        const cursor = getHostAdapter("cursor");
+        expect(cursor.normalize("session-start", { session_id: "s", workspace_roots: [directory], is_background_agent: false, composer_mode: "agent" })).toMatchObject({ host: "cursor", sessionId: "s", cwd: directory });
+        expect(cursor.normalize("file-edited", { conversation_id: "s", workspace_roots: [directory], file_path: "file.ts", edits: [{ old_string: "a", new_string: "b" }] })?.files).toEqual(["file.ts"]);
+        expect(cursor.normalize("session-end", { session_id: "s", workspace_roots: [directory], reason: "completed", duration_ms: 100 })).toMatchObject({ host: "cursor", kind: "session-end", sessionId: "s" });
+        expect(() => cursor.normalize("session-start", { conversation_id: "s", workspace_roots: [directory, path.dirname(directory)] })).toThrow();
+        expect(cursor.output("session-start", "hi")).toEqual({ additional_context: "hi" });
         expect(getHostAdapter("copilot").output("session-start", "hi")).toEqual({ additionalContext: "hi" });
-        expect(getHostAdapter("cursor").output("prompt", "hi")).toEqual({ continue: true });
+        expect(cursor.output("prompt", "hi")).toEqual({ continue: true });
+        expect(cursor.output("session-end", "hi")).toEqual({});
+        expect(cursor.output("turn-end", "hi")).toEqual({});
         expect(getHostAdapter("copilot").output("prompt", "hi")).toEqual({});
     });
 });

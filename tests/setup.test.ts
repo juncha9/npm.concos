@@ -359,13 +359,74 @@ describe("user-wide setup", () => {
 describe("hooks", () => {
     const commands = (groups: { hooks: { command: string }[] }[]) => groups.map((group) => group.hooks[0].command);
 
-    it("are offered for Claude Code, Codex and Antigravity CLI once MCP is registered", () => {
-        expect(() => planHooks({ host: "cursor", home: directory }, "on")).toThrow(/available for claude, codex, antigravity/);
+    it("are offered for Claude Code, Codex, Antigravity CLI and Cursor once MCP is registered", () => {
+        expect(() => planHooks({ host: "copilot", home: directory }, "on")).toThrow(/available for claude, codex, antigravity, cursor/);
         expect(() => planHooks({ host: "claude", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(() => planHooks({ host: "antigravity", home: directory }, "on")).toThrow(/Register concos MCP/);
+        expect(() => planHooks({ host: "cursor", home: directory }, "on")).toThrow(/Register concos MCP/);
         expect(inspectHooks({ host: "codex", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
         expect(inspectHooks({ host: "antigravity", home: directory })).toEqual({ state: "off", present: 0, expected: 4 });
+        expect(inspectHooks({ host: "cursor", home: directory })).toEqual({ state: "off", present: 0, expected: 5 });
         expect(fs.readdirSync(directory)).toEqual([]);
+    });
+
+    it("adds Cursor version 1 flat hooks alongside user hooks, serializes timeout/loop_limit, updates legacy entries, and removes only concos", () => {
+        const input = { host: "cursor", home: directory };
+        applySetup(planSetup(input));
+        const mcpData = parseJson(fs.readFileSync(path.join(directory, ".cursor", "mcp.json"), "utf8"));
+        expect(mcpData.mcpServers.concos).toEqual({ type: "stdio", command: "concos", args: ["mcp"] });
+
+        const file = path.join(directory, ".cursor", "hooks.json");
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({
+            hooks: {
+                stop: [
+                    { command: "./user-stop.sh", loop_limit: null, failClosed: true, matcher: "Stop" },
+                    { type: "command", command: "concos hook turn-end --host cursor --room old" },
+                ],
+                afterFileEdit: [
+                    { command: "./format.sh", timeout: 30 },
+                ],
+            },
+        }, null, 2));
+
+        // update rewrites legacy flat entry and adds missing version: 1 header
+        const updated = planUpdate(input);
+        expect(updated).toHaveLength(1);
+        applySetup(updated);
+        const afterUpdate = parseJson(fs.readFileSync(file, "utf8"));
+        expect(afterUpdate.version).toBe(1);
+        expect(afterUpdate.hooks.stop[1]).toEqual({ type: "command", command: "concos hook turn-end --host cursor", timeout: 10, loop_limit: 1 });
+        expect(inspectHooks(input)).toEqual({ state: "partial", present: 1, expected: 5 });
+
+        applySetup(planHooks(input, "on"));
+        const data = parseJson(fs.readFileSync(file, "utf8"));
+        expect(data.version).toBe(1);
+        expect(data.hooks.sessionStart).toEqual([{ type: "command", command: "concos hook session-start --host cursor", timeout: 10 }]);
+        expect(data.hooks.beforeSubmitPrompt).toEqual([{ type: "command", command: "concos hook prompt --host cursor", timeout: 10 }]);
+        expect(data.hooks.afterFileEdit).toEqual([
+            { command: "./format.sh", timeout: 30 },
+            { type: "command", command: "concos hook file-edited --host cursor", timeout: 10 },
+        ]);
+        expect(data.hooks.stop).toEqual([
+            { command: "./user-stop.sh", loop_limit: null, failClosed: true, matcher: "Stop" },
+            { type: "command", command: "concos hook turn-end --host cursor", timeout: 10, loop_limit: 1 },
+        ]);
+        expect(data.hooks.sessionEnd).toEqual([{ type: "command", command: "concos hook session-end --host cursor", timeout: 10 }]);
+        expect(inspectHooks(input)).toEqual({ state: "on", present: 5, expected: 5 });
+        expect(planHooks(input, "on")).toEqual([]);
+        expect(inspectSettings(input)).toEqual([]);
+
+        applySetup(planHooks(input, "off"));
+        const afterOff = parseJson(fs.readFileSync(file, "utf8"));
+        expect(afterOff).toEqual({
+            version: 1,
+            hooks: {
+                stop: [{ command: "./user-stop.sh", loop_limit: null, failClosed: true, matcher: "Stop" }],
+                afterFileEdit: [{ command: "./format.sh", timeout: 30 }],
+            },
+        });
+        expect(inspectHooks(input)).toEqual({ state: "off", present: 0, expected: 5 });
     });
 
     it("adds Antigravity named hooks alongside other top-level hooks, re-enables disabled concos block, and removes only concos", () => {
@@ -704,6 +765,22 @@ describe("settings concos cannot use", () => {
         ]);
     });
 
+    it("validates Cursor hooks.json version and flat per-script fields", () => {
+        write(".cursor/hooks.json", JSON.stringify({
+            version: 0,
+            hooks: {
+                stop: [{ command: "./ok.sh", loop_limit: -1, failClosed: "yes", matcher: 12 }],
+            },
+        }));
+        const file = path.join(".cursor", "hooks.json");
+        expect(problems("cursor")).toEqual([
+            `${file}: version must be a positive integer`,
+            `${file}: hooks.stop[0].loop_limit must be a non-negative integer or null`,
+            `${file}: hooks.stop[0].failClosed must be a boolean`,
+            `${file}: hooks.stop[0].matcher must be a string`,
+        ]);
+    });
+
     it("refuses the client with every problem, ten at most, and changes nothing", () => {
         write(".claude/settings.json", JSON.stringify({ hooks: { Stop: Array.from({ length: 12 }, () => "loose") } }));
         expect(() => ensureUsableSettings({ host: "claude", home: directory })).toThrow(
@@ -762,11 +839,27 @@ describe("registration in one preview", () => {
         expect(planRegistration(input, { wake: true })).toEqual([]);
     });
 
-    it.each(["cursor", "copilot"])("refuses idle wake for %s without writing settings", (host) => {
-        const input = { host, home: directory };
-        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex, antigravity/);
-        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex, antigravity/);
+    it("refuses idle wake for copilot without writing settings", () => {
+        const input = { host: "copilot", home: directory };
+        expect(() => planWake(input, "on")).toThrow(/Hooks are available for claude, codex, antigravity, cursor/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Hooks are available for claude, codex, antigravity, cursor/);
         expect(fs.readdirSync(directory)).toEqual([]);
+    });
+
+    it("refuses idle wake for Cursor without writing settings, while registering MCP and hooks together", () => {
+        const input = { host: "cursor", home: directory };
+        expect(() => planWake(input, "on")).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(() => planRegistration(input, { wake: true })).toThrow(/Idle wake is available for Claude Code and Codex CLI/);
+        expect(fs.readdirSync(directory)).toEqual([]);
+        const changes = planRegistration(input, { wake: false });
+        expect(changes.map((change) => change.path)).toEqual([
+            path.join(directory, ".cursor", "mcp.json"),
+            path.join(directory, ".cursor", "hooks.json"),
+        ]);
+        applySetup(changes);
+        expect(inspectSetup(input).registered).toBe(true);
+        expect(inspectHooks(input)).toEqual({ state: "on", present: 5, expected: 5 });
+        expect(planRegistration(input, { wake: false })).toEqual([]);
     });
 
     it("refuses idle wake for Antigravity CLI without writing settings, while registering MCP and hooks together", () => {
@@ -786,7 +879,7 @@ describe("registration in one preview", () => {
     });
 
     it("writes nothing a change would leave unreadable", () => {
-        expect(planRegistration({ host: "cursor", home: directory }, { wake: false })).toHaveLength(1);
+        expect(planRegistration({ host: "copilot", home: directory }, { wake: false })).toHaveLength(1);
         const file = path.join(directory, "settings.json");
         fs.writeFileSync(file, '{"keep": true}');
         expect(() => applySetup([{ path: file, before: '{"keep": true}', after: '{"keep": true', additions: [], removals: [], notes: [] }])).toThrow(/invalid JSON/);

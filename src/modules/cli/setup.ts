@@ -278,6 +278,9 @@ function hooksRootKey(format: HostAdapter["setup"]["hookFormat"]): string {
 }
 
 function isGroupEntry(format: HostAdapter["setup"]["hookFormat"], entry: unknown): boolean {
+    if(format == "cursor") {
+        return false;
+    }
     if(format != "antigravity") {
         return true;
     }
@@ -326,6 +329,21 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
         if(handler.args !== undefined) {
             check(Array.isArray(handler.args) && handler.args.every((arg: unknown) => typeof arg == "string"), `${location}.args`, "a list of strings");
         }
+        if(hookFormat == "cursor") {
+            if(handler.loop_limit !== undefined) {
+                check(
+                    handler.loop_limit === null || (typeof handler.loop_limit == "number" && Number.isInteger(handler.loop_limit) && handler.loop_limit >= 0),
+                    `${location}.loop_limit`,
+                    "a non-negative integer or null",
+                );
+            }
+            if(handler.failClosed !== undefined) {
+                check(typeof handler.failClosed == "boolean", `${location}.failClosed`, "a boolean");
+            }
+            if(handler.matcher !== undefined) {
+                check(typeof handler.matcher == "string", `${location}.matcher`, "a string");
+            }
+        }
     };
     const objectShape = toml ? "a table" : "an object";
     if(parts.servers == true) {
@@ -339,6 +357,9 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
     const hookFormat = parts.adapter?.setup.hookFormat ?? "grouped";
     const matcherEvents = matcherEventsOf(parts.adapter);
     const rootKey = hooksRootKey(hookFormat);
+    if(parts.hooks == true && hookFormat == "cursor" && data.version !== undefined) {
+        check(typeof data.version == "number" && Number.isInteger(data.version) && data.version >= 1, "version", "a positive integer");
+    }
     if(parts.hooks == true && data[rootKey] !== undefined && check(isRecord(data[rootKey]), rootKey, objectShape)) {
         if(hookFormat == "antigravity" && data[rootKey].enabled !== undefined) {
             check(typeof data[rootKey].enabled == "boolean", `${rootKey}.enabled`, "a boolean");
@@ -348,7 +369,8 @@ function settingsProblems(file: string, parts: { servers: boolean; hooks: boolea
             if(check(Array.isArray(entries), `${rootKey}.${event}`, "a list") == false) continue;
             (entries as unknown[]).forEach((value, entryIndex) => {
                 const at = `${rootKey}.${event}[${entryIndex}]`;
-                const grouped = hookFormat != "antigravity" || matcherEvents.has(event) || isGroupEntry(hookFormat, value);
+                const grouped = (hookFormat == "grouped" || hookFormat == "copilot")
+                    || (hookFormat == "antigravity" && (matcherEvents.has(event) || isGroupEntry(hookFormat, value)));
                 if(grouped == false) {
                     checkHandler(value, at);
                     return;
@@ -552,9 +574,16 @@ function hookEntry(adapter: HostAdapter, registration: HookRegistration, launch 
     if(registration.asyncRewake == true) {
         handler.asyncRewake = true;
     }
-    const grouped = adapter.setup.hookFormat != "antigravity" || registration.matcher != null;
+    const flat = adapter.setup.hookFormat == "cursor";
+    if(flat == true && registration.matcher != null) {
+        handler.matcher = registration.matcher;
+    }
+    if(flat == true && registration.kind == "turn-end") {
+        handler.loop_limit = 1;
+    }
+    const grouped = flat == false && (adapter.setup.hookFormat != "antigravity" || registration.matcher != null);
     const group: Record<string, unknown> = {};
-    if(registration.matcher != null) {
+    if(grouped == true && registration.matcher != null) {
         group.matcher = registration.matcher;
     }
     group.hooks = [handler];
@@ -817,6 +846,9 @@ function addHooks(change: SetupChange, input: SetupTarget): void {
     if(format == "antigravity" && json(change)[rootKey]?.enabled === false) {
         removeJson(change, [rootKey, "enabled"], false);
     }
+    if(format == "cursor" && json(change).version === undefined) {
+        setJson(change, ["version"], 1);
+    }
     const before = change.additions.length;
     for(const item of expectedHooks(input.host)) {
         const entries = hookLists(json(change), change.path, format)[item.event];
@@ -1010,6 +1042,9 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
         }
     }
     if(hooksFile.additions.length + hooksFile.removals.length > 0) {
+        if(format == "cursor" && json(hooksFile).version === undefined) {
+            setJson(hooksFile, ["version"], 1);
+        }
         if(input.host == "codex") {
             hooksFile.notes.push(CODEX_HOOK_TRUST_NOTE);
         }
