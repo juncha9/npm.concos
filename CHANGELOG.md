@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.3.2] - 2026-12-21
+
+### Fixed
+
+- **Prevent Windows `EPERM` lock warnings during global `npm install -g concos-mcp@latest`**:
+  - Copy only the packaged native shim binary (`concos-shim` / `concos-shim.exe`) out of `node_modules` into `<dataDir>/bin/concos-shim(.exe)` while keeping the Node.js package in global `node_modules` for in-place updates.
+  - Register `<dataDir>/bin/concos-shim(.exe)` in AI client settings and mark older `node_modules` shim registrations as `Update available` for one-step migration via `concos setup`.
+  - Swap updated native shim binaries safely on Windows via rename-aside (`concos-shim.old-*`) with transient-lock retry and automatic pruning of unlocked `.old-*`/`.tmp-*` copies.
+  - Pin the background daemon's working directory (`cwd`) to `<dataDir>` so it never holds a directory handle inside `node_modules`.
+
+### Added
+
+- **Automatic global `postinstall` shim sync**: Added `dist/postinstall.js` (`package.json` `postinstall`) to stage `<dataDir>/bin/concos-shim(.exe)` and refresh `runtime.json` immediately on `npm install -g concos-mcp`, while silently skipping dev checkouts, project-local installs, `_npx` caches, and filesystem errors.
+
+---
+
 ## [1.3.1] - 2026-12-21
 
 ### Added
