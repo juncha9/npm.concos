@@ -133,6 +133,12 @@ export async function runWaitWake(args: string[], options: WaitWakeOptions = {})
             stderr.write(
                 `concos: ${response.host ?? "this host"} already uses native idle wake; concos wait-wake is not needed.\n`,
             );
+            return;
+        }
+        if(response.reason == "not_found") {
+            throw new RoomError(
+                "wait-wake: no active participant found for that agent/session. Call join first, or pass --agent <agent_id>.",
+            );
         }
     }
     catch(ex) {

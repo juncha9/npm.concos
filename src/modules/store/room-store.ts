@@ -1678,6 +1678,7 @@ export class RoomStore {
                     editing_updated_at = CASE WHEN :editing_changed THEN :now ELSE editing_updated_at END,
                     last_seen_at = :now, last_call_at = :now, disconnected_at = :disconnected,
                     wake_generation = wake_generation + :wake_step,
+                    watch_seen_at = CASE WHEN :wake_step = 1 THEN NULL ELSE watch_seen_at END,
                     work_due_since = CASE WHEN :edited = 1 AND task_id IS NOT NULL THEN COALESCE(work_due_since, :now) ELSE work_due_since END
                 WHERE id = :id
             `).run({
@@ -1742,15 +1743,15 @@ export class RoomStore {
         nativeWakeHosts: readonly string[],
     ): StartWakeWatchForAgentResult {
         return runInTransaction(this.database, () => {
-            let row: { id: string; host: string | null; mcp_host: string | null; left_at: string | null } | undefined;
+            let row: { id: string; host: string | null; mcp_host: string | null; left_at: string | null; disconnected_at: string | null } | undefined;
             if(target.agentId != null) {
                 row = this.prepare(`
-                    SELECT id, host, mcp_host, left_at FROM agent WHERE id = :id
+                    SELECT id, host, mcp_host, left_at, disconnected_at FROM agent WHERE id = :id
                 `).get({ id: target.agentId }) as typeof row;
             }
             else if(target.host != null && target.sessionId != null) {
                 row = this.prepare(`
-                    SELECT id, host, mcp_host, left_at FROM agent
+                    SELECT id, host, mcp_host, left_at, disconnected_at FROM agent
                     WHERE (host = :host AND host_session_id = :session_id)
                         OR (mcp_host = :host AND mcp_session_id = :session_id)
                     ORDER BY CASE WHEN host = :host AND host_session_id = :session_id THEN 0 ELSE 1 END,
@@ -1758,7 +1759,7 @@ export class RoomStore {
                     LIMIT 1
                 `).get({ host: target.host, session_id: target.sessionId }) as typeof row;
             }
-            if(row == null || row.left_at != null) {
+            if(row == null || row.left_at != null || row.disconnected_at != null) {
                 return { status: "not_found" };
             }
             const cardHost = row.host ?? row.mcp_host;
@@ -1830,7 +1831,7 @@ export class RoomStore {
             const notices = confirmed.check.notices;
             this.prepare(`
                 UPDATE agent
-                SET wake_generation = wake_generation + 1, hook_nudged_seq = :nudged_seq, woken_at_list = :woken_at_list
+                SET wake_generation = wake_generation + 1, watch_seen_at = NULL, hook_nudged_seq = :nudged_seq, woken_at_list = :woken_at_list
                 WHERE id = :id
             `).run({
                 nudged_seq: notices[notices.length - 1].seq,
@@ -1971,7 +1972,7 @@ export class RoomStore {
             const notices = confirmed.wake.notices;
             this.prepare(`
                 UPDATE agent
-                SET wake_generation = wake_generation + 1, hook_nudged_seq = :nudged_seq, woken_at_list = :woken_at_list
+                SET wake_generation = wake_generation + 1, watch_seen_at = NULL, hook_nudged_seq = :nudged_seq, woken_at_list = :woken_at_list
                 WHERE id = :id
             `).run({
                 nudged_seq: notices[notices.length - 1].seq,

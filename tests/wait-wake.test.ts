@@ -361,9 +361,102 @@ describe("concos wait-wake", () => {
         }
     });
 
-    it("throws RoomError when no target can be identified", async () => {
+    it("throws RoomError when no target can be identified or participant is missing/disconnected", async () => {
         await expect(
             runWaitWake([], { dataDirectory, environment: {} }),
         ).rejects.toThrow(RoomError);
+
+        const daemon = await startServerDaemon({
+            dataDirectory,
+            wakeIdleMs: 50,
+            wakeWatchMs: 5000,
+        });
+        daemons.push(daemon);
+
+        await expect(
+            runWaitWake(["--agent", "agt_missing_000"], { dataDirectory, environment: {} }),
+        ).rejects.toThrow(/no active participant found/i);
+
+        const database = await openDatabase(dataDirectory);
+        let disconnectedId = "";
+        try {
+            const store = new RoomStore(database);
+            const joined = store.join({
+                displayName: "Cursor Offline",
+                client: "Cursor",
+                workingDirectory: workDirectory,
+                workspaceRoot: null,
+                resumeHandle: null,
+            });
+            disconnectedId = joined.agent_id;
+            database.prepare("UPDATE agent SET disconnected_at = :now WHERE id = :id")
+                .run({ now: new Date().toISOString(), id: disconnectedId });
+        }
+        finally {
+            database.close();
+        }
+
+        await expect(
+            runWaitWake(["--agent", disconnectedId], { dataDirectory, environment: {} }),
+        ).rejects.toThrow(/no active participant found/i);
+    });
+
+    it("clears watch_seen_at immediately after wake and after PreInvocation prompt cancel", async () => {
+        const daemon = await startServerDaemon({
+            dataDirectory,
+            wakeIdleMs: 20,
+            wakeWatchMs: 5000,
+        });
+        daemons.push(daemon);
+
+        const hookClient = new IpcClient(resolveIpcEndpoint(dataDirectory));
+        await hookClient.connect();
+        try {
+            const started = await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "session-start",
+                raw: { conversationId: "agy-clear-watch-1", cwd: workDirectory },
+            });
+            const agentId = /agent_id=([\w-]+)/.exec(JSON.stringify(started.output))![1];
+
+            // 1) Prompt cancel clears watch_seen_at immediately
+            const firstWait = runWaitWake(["--agent", agentId, "--idle", "5", "--timeout", "30"], {
+                dataDirectory,
+                environment: {},
+            });
+            await vi.waitFor(() => {
+                expect(readWatchSeenAt(dataDirectory, agentId)).not.toBeNull();
+            }, { timeout: 2000 });
+
+            await hookClient.call<HookEventResponse>("hook.event", {
+                host: "antigravity",
+                kind: "prompt",
+                raw: { conversationId: "agy-clear-watch-1", cwd: workDirectory, invocationNum: 0 },
+            });
+            await firstWait;
+            expect(readWatchSeenAt(dataDirectory, agentId)).toBeNull();
+
+            // 2) Wake delivery also clears watch_seen_at immediately
+            let stdout = "";
+            const secondWait = runWaitWake(["--agent", agentId, "--idle", "0", "--timeout", "30"], {
+                dataDirectory,
+                environment: {},
+                stdout: { write: (chunk: string) => { stdout += chunk; } },
+            });
+            await vi.waitFor(() => {
+                expect(readWatchSeenAt(dataDirectory, agentId)).not.toBeNull();
+            }, { timeout: 2000 });
+
+            await hookClient.call("board.call", {
+                action: "sendMessage",
+                params: { to: [agentId], text: "wake and clear", kind: "note" },
+            });
+            await secondWait;
+            expect(stdout).toContain("wake and clear");
+            expect(readWatchSeenAt(dataDirectory, agentId)).toBeNull();
+        }
+        finally {
+            hookClient.close();
+        }
     });
 });
