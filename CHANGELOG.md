@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.5.0] - 2026-12-21
+
+### Added
+
+- **Web Console Relationship Graph + Live Flow view (`목록` / `관계도`)**:
+  - Added a lazy-loaded `@xyflow/react` 13 canvas view on the `에이전트 현황` tab (`TopBar` view-mode switch, defaulting to `목록` and persisting choice in `localStorage`) that maps editing files, agents, and active tasks into a deterministic 3-column project-lane topology with overlap highlights, curved agent-to-agent message arcs (`질문 · 안 읽음` badges), and a compact `MiniMap`.
+  - Added a viewport-synced SVG/rAF live overlay (`LivePulseLayer`) showing flying message pulses on incoming WebSocket messages, check-in/arrival ripples, pulsing unanswered-question halos, and a bottom 30-minute activity sparkline with clickable live event chips — automatically pausing when idle, hidden, paused, or under `prefers-reduced-motion: reduce`.
+  - Added per-project dragged node position persistence in `localStorage` (`concos-graph-pos:<scope>`) with one-click `자동 정렬` reset, `문제만 강조` filtering, and a new `file` detail view in `InspectorPane` for inspecting overlapping files and jumping directly to editing agents.
+
+---
+
 ## [1.4.0] - 2026-12-21
 
 ### Added
