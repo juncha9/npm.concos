@@ -4,6 +4,7 @@ import { fileArgument, normalizeEvent, object } from "./shared";
 export const cursor: HostAdapter = {
     id: "cursor",
     label: "Cursor",
+    backgroundWaitWake: {},
     registrations: [
         { event: "sessionStart", kind: "session-start", timeout: 10 },
         { event: "beforeSubmitPrompt", kind: "prompt", timeout: 10 },

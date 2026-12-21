@@ -212,7 +212,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
         toolAgentId = result.agent_id;
         session.joinedAgentIds.add(result.agent_id);
         const clientLower = args.client.trim().toLowerCase();
-        const needsBackgroundWaitWake = clientLower.includes("cursor") || HOST_ADAPTERS.some(
+        const needsBackgroundWaitWake = HOST_ADAPTERS.some(
             (adapter) => adapter.backgroundWaitWake != null && (
                 clientLower.includes(adapter.id) || clientLower.includes(adapter.label.toLowerCase())
             ),

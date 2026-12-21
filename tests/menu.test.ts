@@ -84,10 +84,10 @@ describe("registration menu", () => {
     });
 
     it("registers on Enter at the question, since yes is its default", async () => {
-        const output = await menu("setup\ncursor\n\nback\nquit\n");
+        const output = await menu("setup\ncopilot\n\nback\nquit\n");
         expect(output).toContain("Register these settings? (Y/n)");
-        expect(output).toContain("MCP registered for Cursor.");
-        expect(inspectSetup({ host: "cursor", home: path.join(directory, "user") }).registered).toBe(true);
+        expect(output).toContain("MCP registered for Copilot CLI.");
+        expect(inspectSetup({ host: "copilot", home: path.join(directory, "user") }).registered).toBe(true);
     });
 
     it.each([
@@ -1015,13 +1015,13 @@ describe("hooks on the registration screen", () => {
 
     it("writes nothing when the hook preview is declined, and offers no hooks for other clients", async () => {
         applySetup(planSetup({ host: "codex", home: home() }));
-        applySetup(planSetup({ host: "cursor", home: home() }));
+        applySetup(planSetup({ host: "copilot", home: home() }));
         const declined = await menu("codex\non\n\nback\nquit\n", { host: "codex", startWithSetup: true });
         expect(declined).toContain("open /hooks in Codex");
         expect(fs.existsSync(path.join(home(), ".codex", "hooks.json"))).toBe(false);
-        const cursor = await menu("cursor\nback\nquit\n", { host: "cursor", startWithSetup: true });
-        expect(cursor).toContain("already has the same registration");
-        expect(cursor).not.toContain("Cursor · Hooks");
+        const copilot = await menu("copilot\nback\nquit\n", { host: "copilot", startWithSetup: true });
+        expect(copilot).toContain("already has the same registration");
+        expect(copilot).not.toContain("Copilot CLI · Hooks");
     });
 
     it("unregisters a client from its row, taking out only the concos entry and hooks", async () => {
