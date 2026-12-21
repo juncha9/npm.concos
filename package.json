@@ -42,6 +42,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "npm run build && vitest run",
     "prepack": "npm run typecheck && npm run build",
+    "postinstall": "node -e \"import('node:fs').then(async f=>{if(f.existsSync('dist/postinstall.js')){const m=await import('./dist/postinstall.js');m.runPostinstall()}}).catch(()=>{})\"",
     "release": "node scripts/publish-release.mjs",
     "release:shim": "node scripts/publish-shim.mjs"
   },

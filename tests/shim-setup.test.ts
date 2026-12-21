@@ -27,6 +27,7 @@ import {
     writeRuntimeInfo,
     writeServerPid,
 } from "../src/modules/server/lifecycle";
+import { runPostinstall } from "../src/postinstall";
 
 const tempDirs: string[] = [];
 
@@ -353,5 +354,66 @@ describe("lifecycle runtime.json and shim package staging", () => {
             const stagedBinary = path.join(stageRoot, "packages/shim/bin", target.id, target.binaryName);
             expect(fs.readFileSync(stagedBinary, "utf8")).toBe(`binary-${target.id}`);
         }
+    });
+
+    it("syncs staged shim and runtime.json during global postinstall and skips dev/local/_npx installs", () => {
+        const targetSpec = SHIM_TARGETS.find((item) => item.platform === process.platform && item.arch === process.arch);
+        if(targetSpec == null) {
+            return;
+        }
+
+        // 1) Global install layout: <prefix>/node_modules/concos-mcp + <prefix>/concos(.cmd)
+        const globalRoot = makeTempDir("concos-postinstall-global-");
+        const dataDir = path.join(globalRoot, "data");
+        const globalPkgRoot = path.join(globalRoot, "prefix", "node_modules", "concos-mcp");
+        const globalCli = touchFile(path.join(globalPkgRoot, "dist", "cli.js"), "// global cli");
+        touchFile(path.join(globalRoot, "prefix", "concos.cmd"), "@echo off");
+        touchFile(path.join(globalRoot, "prefix", "concos"), "#!/bin/sh");
+        const globalShim = touchFile(
+            path.join(globalPkgRoot, "node_modules", SHIM_PACKAGE_NAME, "bin", targetSpec.id, targetSpec.binaryName),
+            "global-shim-v1",
+        );
+
+        const first = runPostinstall({
+            packageRoot: globalPkgRoot,
+            dataDirectory: dataDir,
+            env: { CONCOS_HOME: dataDir },
+        });
+        expect(first).toEqual({
+            ran: true,
+            reason: "synced",
+            shimPath: installedShimPath(dataDir),
+            shimUpdated: true,
+        });
+        expect(fs.readFileSync(installedShimPath(dataDir), "utf8")).toBe("global-shim-v1");
+        expect(readRuntimeInfo(dataDir)?.cliPath).toBe(path.resolve(globalCli));
+
+        // 2) Upgrade with a new shim binary replaces staged shim in place
+        fs.writeFileSync(globalShim, "global-shim-v2", "utf8");
+        const second = runPostinstall({
+            packageRoot: globalPkgRoot,
+            dataDirectory: dataDir,
+            env: { CONCOS_HOME: dataDir },
+        });
+        expect(second.ran).toBe(true);
+        expect(second.shimUpdated).toBe(true);
+        expect(fs.readFileSync(installedShimPath(dataDir), "utf8")).toBe("global-shim-v2");
+
+        // 3) Dev checkout, project-local install, and _npx cache are skipped without touching dataDir
+        const skippedDataDir = path.join(globalRoot, "skipped-data");
+        const devPkgRoot = path.join(globalRoot, "npm.concos");
+        touchFile(path.join(devPkgRoot, "dist", "cli.js"), "// dev cli");
+        expect(runPostinstall({ packageRoot: devPkgRoot, dataDirectory: skippedDataDir, env: {} }).reason).toBe("skipped_non_global");
+
+        const localPkgRoot = path.join(globalRoot, "project", "node_modules", "concos-mcp");
+        touchFile(path.join(localPkgRoot, "dist", "cli.js"), "// local cli");
+        touchFile(path.join(globalRoot, "project", "node_modules", ".bin", "concos"), "#!/bin/sh");
+        expect(runPostinstall({ packageRoot: localPkgRoot, dataDirectory: skippedDataDir, env: {} }).reason).toBe("skipped_non_global");
+
+        const npxPkgRoot = path.join(globalRoot, "_npx", "abc", "node_modules", "concos-mcp");
+        touchFile(path.join(npxPkgRoot, "dist", "cli.js"), "// npx cli");
+        expect(runPostinstall({ packageRoot: npxPkgRoot, dataDirectory: skippedDataDir, env: { npm_config_global: "true" } }).reason).toBe("skipped_non_global");
+
+        expect(fs.existsSync(skippedDataDir)).toBe(false);
     });
 });
