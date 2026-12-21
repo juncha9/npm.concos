@@ -14,10 +14,13 @@ import {
     resolveMcpPath,
 } from "../src/modules/cli/setup";
 import {
+    installedShimPath,
     isConcosShimBinary,
+    pruneStaleShimCopies,
     resolveNativeShim,
     SHIM_PACKAGE_NAME,
     SHIM_TARGETS,
+    syncInstalledShim,
 } from "../src/modules/cli/shim-resolver";
 import {
     readRuntimeInfo,
@@ -208,6 +211,94 @@ describe("setup.ts native shim registration, upgrade detection, and safe unregis
 
         const mcpJson = JSON.parse(fs.readFileSync(resolveMcpPath({ host: "claude", home }), "utf8"));
         expect(mcpJson.mcpServers.concos).toEqual({ command: shimPath, args: ["mcp"] });
+    });
+
+    it("copies native shim into <CONCOS_HOME>/bin, skips identical bytes, replaces updated binaries, and prunes stale .old copies", () => {
+        const root = makeTempDir("concos-shim-sync-");
+        const dataDir = path.join(root, "data");
+        const platform = process.platform;
+        const arch = process.arch;
+        const targetSpec = SHIM_TARGETS.find((item) => item.platform === platform && item.arch === arch);
+        if(targetSpec == null) {
+            return;
+        }
+        const sourceBinary = touchFile(
+            path.join(root, "node_modules", SHIM_PACKAGE_NAME, "bin", targetSpec.id, targetSpec.binaryName),
+            "shim-v1-bytes",
+        );
+
+        // 1) Initial sync copies binary into <dataDir>/bin/concos-shim(.exe)
+        const first = syncInstalledShim(dataDir, { env: {}, packageRoot: root, platform, arch });
+        expect(first).toEqual({
+            path: installedShimPath(dataDir, platform),
+            source: path.resolve(sourceBinary),
+            updated: true,
+        });
+        expect(fs.readFileSync(first!.path, "utf8")).toBe("shim-v1-bytes");
+
+        // 2) Identical bytes are a no-op
+        const second = syncInstalledShim(dataDir, { env: {}, packageRoot: root, platform, arch });
+        expect(second?.updated).toBe(false);
+
+        // 3) Updated binary replaces target cleanly (renaming old on Windows and removing if unlocked)
+        fs.writeFileSync(sourceBinary, "shim-v2-bytes-longer", "utf8");
+        const third = syncInstalledShim(dataDir, { env: {}, packageRoot: root, platform, arch });
+        expect(third?.updated).toBe(true);
+        expect(fs.readFileSync(third!.path, "utf8")).toBe("shim-v2-bytes-longer");
+
+        // 4) Stale .old-* / .tmp-* copies left behind by previously running sessions are pruned
+        const ext = platform === "win32" ? ".exe" : "";
+        const staleOld = touchFile(path.join(dataDir, "bin", `concos-shim.old-2026-01-01${ext}`), "old");
+        const staleTmp = touchFile(path.join(dataDir, "bin", `concos-shim.tmp-1234${ext}`), "tmp");
+        expect(pruneStaleShimCopies(dataDir)).toBe(2);
+        expect(fs.existsSync(staleOld)).toBe(false);
+        expect(fs.existsSync(staleTmp)).toBe(false);
+        expect(fs.existsSync(third!.path)).toBe(true);
+    });
+
+    it("detects an old node_modules shim path as updateAvailable and migrates it to <CONCOS_HOME>/bin on applySetup", () => {
+        const root = makeTempDir("concos-shim-migrate-");
+        const home = path.join(root, "home");
+        const dataDir = path.join(root, "data");
+        const cliScript = touchFile(path.join(root, "concos-mcp", "dist", "cli.js"), "// cli");
+        const targetSpec = SHIM_TARGETS.find((item) => item.platform === process.platform && item.arch === process.arch);
+        if(targetSpec == null) {
+            return;
+        }
+        const pkgShim = touchFile(
+            path.join(root, "concos-mcp", "node_modules", SHIM_PACKAGE_NAME, "bin", targetSpec.id, targetSpec.binaryName),
+            "packaged-shim-bytes",
+        );
+        const mcpPath = resolveMcpPath({ host: "claude", home });
+        fs.mkdirSync(path.dirname(mcpPath), { recursive: true });
+        fs.writeFileSync(mcpPath, JSON.stringify({
+            mcpServers: { concos: { command: pkgShim, args: ["mcp"] } },
+        }, null, 2), "utf8");
+
+        const originalArgv1 = process.argv[1];
+        process.argv[1] = cliScript;
+        vi.stubEnv("CONCOS_HOME", dataDir);
+        vi.stubEnv("CONCOS_NO_NATIVE_SHIM", "");
+        vi.stubEnv("CONCOS_SHIM_BIN", "");
+        try {
+            const expectedStaged = installedShimPath(dataDir);
+            // Preview must NOT write the staged binary yet
+            expect(inspectSetup({ host: "claude", home }).registered).toBe(true);
+            const changes = planUpdate({ host: "claude", home });
+            expect(changes).toHaveLength(1);
+            expect(fs.existsSync(expectedStaged)).toBe(false);
+
+            // applySetup stages the binary and rewrites client config to <CONCOS_HOME>/bin
+            applySetup(changes);
+            expect(fs.existsSync(expectedStaged)).toBe(true);
+            expect(fs.readFileSync(expectedStaged, "utf8")).toBe("packaged-shim-bytes");
+            const updatedMcp = JSON.parse(fs.readFileSync(mcpPath, "utf8"));
+            expect(updatedMcp.mcpServers.concos).toEqual({ command: expectedStaged, args: ["mcp"] });
+            expect(planUpdate({ host: "claude", home })).toEqual([]);
+        }
+        finally {
+            process.argv[1] = originalArgv1;
+        }
     });
 });
 

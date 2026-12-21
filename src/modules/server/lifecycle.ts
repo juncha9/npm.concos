@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NODE_FLAGS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
+import { syncInstalledShim } from "../cli/shim-resolver";
 import { isRunning } from "../hooks/watch";
 import type { IpcRequestType, ServerInfo, ServerPidRecord } from "./contracts";
 import { IpcClient } from "./ipc-client";
@@ -206,10 +207,12 @@ function isLockStale(lockPath: string): boolean {
 }
 
 function defaultSpawnServer(dataDirectory: string, cliEntry: string): void {
+    fs.mkdirSync(dataDirectory, { recursive: true });
     const child = spawn(
         process.execPath,
         [...NODE_FLAGS, cliEntry, "server", "run"],
         {
+            cwd: dataDirectory,
             detached: true,
             stdio: "ignore",
             windowsHide: true,
@@ -245,6 +248,13 @@ export async function ensureServerRunning(options: EnsureServerOptions = {}): Pr
         }
         catch {
             // best-effort runtime metadata refresh
+        }
+        try {
+            const packageRoot = path.resolve(path.dirname(path.resolve(cliEntry)), "..");
+            syncInstalledShim(dataDirectory, { packageRoot });
+        }
+        catch {
+            // best-effort staged shim refresh
         }
     }
 

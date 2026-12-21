@@ -5,14 +5,14 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { parse as parseToml } from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveNativeShim } from "../src/modules/cli/shim-resolver";
+import { installedShimPath, resolveNativeShim } from "../src/modules/cli/shim-resolver";
 import { stopServer } from "../src/modules/server/lifecycle";
 
 const CLI = path.resolve("dist/cli.js");
 const NATIVE_SHIM = resolveNativeShim();
 function expectedStart(...args: string[]): { command: string; args: string[] } {
     if(NATIVE_SHIM != null) {
-        return { command: NATIVE_SHIM, args: args };
+        return { command: installedShimPath(environment.CONCOS_HOME!), args: args };
     }
     return { command: process.execPath, args: ["--max-semi-space-size=1", CLI, ...args] };
 }

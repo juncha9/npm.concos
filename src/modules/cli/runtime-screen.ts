@@ -10,7 +10,7 @@ import { PromptBackError } from "./prompter";
 import type { Prompter, SelectItem } from "./prompter";
 import { fetchLatestVersion, isGlobalInstallation, newer, showSelfUpdate } from "./self-update";
 import type { AvailableUpdate, SelfUpdateOptions } from "./self-update";
-import { resolveNativeShim } from "./shim-resolver";
+import { installedShimPath, resolveNativeShim } from "./shim-resolver";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The version shown for a live card no MCP server has reported one for: a session only its hooks keep alive. */
@@ -132,7 +132,14 @@ export async function showRuntime(
         const dataDirectory = resolveDataDirectory();
         const data = readRuntimeData(dataDirectory);
         const serverStatus = await getServerStatus(dataDirectory);
-        const shimPath = resolveNativeShim();
+        const stagedShim = installedShimPath(dataDirectory);
+        let shimPath: string | null = null;
+        if(fs.existsSync(stagedShim) == true) {
+            shimPath = stagedShim;
+        }
+        else {
+            shimPath = resolveNativeShim();
+        }
         let packageRoot = path.dirname(path.dirname(cliPath));
         try {
             packageRoot = path.dirname(path.dirname(fs.realpathSync(cliPath)));

@@ -13,7 +13,7 @@ import type { HookRegistration, HostAdapter } from "../hooks/types";
 import { writeRuntimeInfo } from "../server/lifecycle";
 import { RoomError } from "../store/room-error";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
-import { isConcosShimBinary, NO_NATIVE_SHIM_ENV, resolveNativeShim, SHIM_BIN_ENV } from "./shim-resolver";
+import { installedShimPath, isConcosShimBinary, NO_NATIVE_SHIM_ENV, resolveNativeShim, SHIM_BIN_ENV, syncInstalledShim } from "./shim-resolver";
 
 export interface SetupChange {
     path: string;
@@ -66,7 +66,7 @@ function currentLaunch(): Launch {
     const packageRoot = path.resolve(path.dirname(script), "..");
     const nativeShim = resolveNativeShim({ packageRoot });
     if(nativeShim != null) {
-        return { command: nativeShim, args: [] };
+        return { command: installedShimPath(resolveDataDirectory()), args: [] };
     }
     return { command: process.execPath, args: [...NODE_FLAGS, path.resolve(script)] };
 }
@@ -1174,6 +1174,19 @@ export function applySetup(changes: SetupChange[]): void {
     for(const change of changes) {
         verifyUnchanged(change.path, change.before);
         verifyReadable(change);
+    }
+    const launch = currentLaunch();
+    const explicitShim = process.env[SHIM_BIN_ENV]?.trim();
+    const usesStagedShim = changes.some((change) => change.additions.length > 0) == true
+        && isConcosShimBinary(launch.command) == true
+        && (explicitShim == null || explicitShim === "");
+    if(usesStagedShim == true) {
+        const script = process.argv[1] ?? "";
+        let packageRoot: string | undefined = undefined;
+        if(isConcosScript(script) == true) {
+            packageRoot = path.resolve(path.dirname(script), "..");
+        }
+        syncInstalledShim(resolveDataDirectory(), { packageRoot });
     }
     // one time for every file this change touches, so its backups read as one set
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");

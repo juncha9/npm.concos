@@ -22,7 +22,7 @@ import {
     resolveMcpPath,
 } from "../cli/setup";
 import type { SetupChange } from "../cli/setup";
-import { resolveNativeShim } from "../cli/shim-resolver";
+import { installedShimPath, resolveNativeShim } from "../cli/shim-resolver";
 import { checkFolder as checkDocsFolderOnDisk } from "../docs/folder-check";
 import type { FolderCheck } from "../docs/folder-check";
 import type { WorkspaceDocsManager } from "../docs/workspace-docs";
@@ -422,7 +422,14 @@ export class BoardService implements WebBoardBackend {
     getRuntimeInfo(): RuntimeInfoResponse {
         const server = this.getServerInfo();
         const settings = loadSettings(server.dataDirectory);
-        const shimPath = resolveNativeShim();
+        const stagedShim = installedShimPath(server.dataDirectory);
+        let shimPath: string | null = null;
+        if(fs.existsSync(stagedShim) == true) {
+            shimPath = stagedShim;
+        }
+        else {
+            shimPath = resolveNativeShim();
+        }
         const data = readRuntimeData(server.dataDirectory);
         return {
             server: server,
