@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.3.1] - 2026-12-21
+
+### Added
+
+- **Consistent background `concos wait-wake` adoption for Antigravity and Cursor**:
+  - Added `idle_wake` guidance to `SERVER_INSTRUCTIONS` (delivered to running sessions via `concos_updated`) and `check_in` (`you.idle_wake`, omitted once a watch is active or on Claude Code/Codex/finished cards), recommending starting `concos wait-wake` in parallel with the final tool call to keep extra token cost minimal.
+  - Added a one-shot `Stop` hook safety net for joined, non-finished Antigravity and Cursor sessions that end a turn without an active `WakeHub` waiter (`decision: "continue"` on Antigravity, `followup_message` on Cursor; skipped on unjoined tabs, finished cards, canceled/errored stops, and already-continued turns).
+
+---
+
 ## [1.3.0] - 2026-12-21
 
 ### Added
