@@ -53,15 +53,16 @@ export function TaskStatusTag({ status }: { status: TaskStatus }) {
     return <StatusTag label="완료" tone="success" />;
 }
 
-export function MessageKindTag({ kind, posted }: { kind: string; posted?: boolean }) {
+/** muted: grey regardless of kind, for a message shown as the latest rather than as new. */
+export function MessageKindTag({ kind, posted, muted = false }: { kind: string; posted?: boolean; muted?: boolean }) {
     if(posted || kind === "notice") {
-        return <StatusTag label="공지" tone="accent" />;
+        return <StatusTag label="공지" tone={muted ? "default" : "accent"} />;
     }
     if(kind === "question") {
-        return <StatusTag label="질문" tone="warning" />;
+        return <StatusTag label="질문" tone={muted ? "default" : "warning"} />;
     }
     if(kind === "reply") {
-        return <StatusTag label="답변" tone="success" />;
+        return <StatusTag label="답변" tone={muted ? "default" : "success"} />;
     }
     return <StatusTag label="메모" tone="default" />;
 }

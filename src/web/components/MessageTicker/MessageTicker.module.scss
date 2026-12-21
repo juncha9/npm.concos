@@ -1,0 +1,222 @@
+@use "@/_styles/imports" as *;
+
+.message_ticker {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    background: $color-surface;
+    color: $color-font;
+    text-align: left;
+    transition: background-color 0.6s ease;
+
+    // the accent bar of a message that just arrived, as in the message list
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: rem(3);
+        background: $color-primary;
+        opacity: 0;
+        transition: opacity 0.6s ease;
+    }
+}
+
+button.message_ticker {
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: -2px;
+    }
+}
+
+// a message that just arrived: accent bar, tint, full ink
+.fresh {
+    background: color-mix(in oklab, var(--accent) 9%, var(--surface));
+
+    &::before {
+        opacity: 1;
+    }
+}
+
+// a strip of its own under the top bar: two lines, the second slides when it does not fit
+.band {
+    justify-content: center;
+    min-height: rem(60);
+    padding: $space-2 $space-5;
+    border-bottom: 1px solid $color-border;
+
+    .head,
+    .line {
+        margin-right: $space-6;
+    }
+
+    @include mobile {
+        padding: $space-2 $space-4;
+    }
+}
+
+// a card of its own in the left menu: wraps to three lines and never slides
+.slot {
+    justify-content: flex-start;
+    // tag row 20 + names 16 + three lines of 20, with the gaps and padding
+    height: rem(128);
+    padding: $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+
+    &.fresh {
+        border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+    }
+
+    .line {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        white-space: normal;
+        font-size: $text-base;
+        line-height: rem(20);
+    }
+
+    .text {
+        display: inline;
+    }
+
+    .sender {
+        font-size: $text-xs;
+        line-height: rem(16);
+    }
+}
+
+button.slot:hover {
+    border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
+}
+
+.slot_wrap {
+    min-width: 0;
+}
+
+.slot_label {
+    padding: 0 $space-1 $space-2;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.slot_label_fresh {
+    font-weight: 700;
+    color: $color-primary;
+}
+
+.empty {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: $space-2;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}
+
+.slot.empty {
+    align-items: flex-start;
+}
+
+.head {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    font-size: $text-xs;
+    line-height: rem(20);
+}
+
+.state {
+    flex: none;
+    font-weight: 700;
+    color: $color-primary;
+
+    .idle & {
+        font-weight: 600;
+        color: $color-font-sub;
+    }
+}
+
+.sender {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: rem(2);
+    font-weight: 600;
+    color: $color-font;
+
+    span {
+        @include truncate(1);
+    }
+
+    .idle & {
+        font-weight: 500;
+        color: $color-font-sub;
+    }
+}
+
+.arrow {
+    flex: none;
+    color: $color-font-sub;
+}
+
+.time {
+    flex: none;
+    margin-left: auto;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.more {
+    flex: none;
+    padding: 0 rem(6);
+    border-radius: 999px;
+    background: $color-primary;
+    color: $color-primary-fg;
+    font-weight: 700;
+    line-height: rem(16);
+}
+
+.line {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: $text-md;
+    line-height: rem(20);
+
+    .idle & {
+        color: $color-font-sub;
+        text-overflow: ellipsis;
+    }
+}
+
+.text {
+    display: inline-block;
+
+    // a grey message ends in an ellipsis instead of sliding
+    .idle & {
+        display: inline;
+    }
+}
+
+.go {
+    position: absolute;
+    top: 50%;
+    right: $space-4;
+    transform: translateY(-50%);
+    color: $color-font-sub;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .message_ticker,
+    .message_ticker::before {
+        transition: none;
+    }
+}

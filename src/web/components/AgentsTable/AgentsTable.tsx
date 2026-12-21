@@ -61,14 +61,6 @@ export function AgentsTable({
 
     return (
         <div className={styles.agents_table}>
-            <div className={styles.head}>
-                <span>에이전트</span>
-                <span>상태</span>
-                <span>현재 작업 · 메모</span>
-                <span>컨텍스트</span>
-                <span className={styles.align_right}>갱신</span>
-            </div>
-
             {groups.map(([project, members]) => {
                 const blockedCount = members.filter((agent) => agent.blocker).length;
                 const workingCount = members.filter((agent) => agent.status === "working" && !agent.blocker && !agent.ended).length;
@@ -81,14 +73,16 @@ export function AgentsTable({
                             {workingCount > 0 && <StatusTag label={`작업 중 ${workingCount}`} tone="accent" />}
                             {blockedCount > 0 && <StatusTag label={`막힘 ${blockedCount}`} tone="danger" />}
                         </h3>
-                        {members.map((agent) => (
-                            <AgentRow
-                                key={agent.agent_id}
-                                agent={agent}
-                                selected={selectedAgentId === agent.agent_id}
-                                onSelectAgent={onSelectAgent}
-                            />
-                        ))}
+                        <div className={styles.cards}>
+                            {members.map((agent) => (
+                                <AgentCard
+                                    key={agent.agent_id}
+                                    agent={agent}
+                                    selected={selectedAgentId === agent.agent_id}
+                                    onSelectAgent={onSelectAgent}
+                                />
+                            ))}
+                        </div>
                     </section>
                 );
             })}
@@ -96,7 +90,7 @@ export function AgentsTable({
     );
 }
 
-function AgentRow({ agent, selected, onSelectAgent }: { agent: AgentSummary; selected: boolean; onSelectAgent: (agentId: string) => void }) {
+function AgentCard({ agent, selected, onSelectAgent }: { agent: AgentSummary; selected: boolean; onSelectAgent: (agentId: string) => void }) {
     const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 대기 ${agent.pending_count}` : "";
     const issueText = (agent.issues?.length ?? 0) > 0 ? ` · 점검 ${agent.issues?.length}` : "";
     const primaryNote = agent.task || agent.role || "진행 중인 작업 없음";
@@ -107,10 +101,11 @@ function AgentRow({ agent, selected, onSelectAgent }: { agent: AgentSummary; sel
 
     return (
         <div
-            className={`${styles.row} ${selected ? styles.selected : ""}`}
+            className={`${styles.card} ${selected ? styles.selected : ""} ${agent.blocker ? styles.blocked : ""}`}
             data-agent-id={agent.agent_id}
             role="button"
             tabIndex={0}
+            aria-pressed={selected}
             onClick={() => onSelectAgent(agent.agent_id)}
             onKeyDown={(e) => {
                 if(e.key === "Enter" || e.key === " ") {
@@ -119,40 +114,40 @@ function AgentRow({ agent, selected, onSelectAgent }: { agent: AgentSummary; sel
                 }
             }}
         >
-            <div className={styles.name_cell}>
-                <strong>{agent.name}</strong>
-                <small>{agent.client}{pendingText}{issueText}</small>
-            </div>
-
-            <div>
+            <div className={styles.card_top}>
+                <strong className={styles.name}>{agent.name}</strong>
                 <AgentStatusTag agent={agent} />
             </div>
+            <div className={`${styles.meta} tabular`}>
+                <span className={styles.meta_text}>{agent.client}{pendingText}{issueText}</span>
+                <span className={styles.ago}>{formatAgo(agent.updated_at)}</span>
+            </div>
 
-            <div className={styles.task_cell}>
+            <div className={styles.task}>
                 <span className={styles.task_primary}>{primaryNote}</span>
                 {subNote && (
                     <small className={agent.blocker ? styles.err_text : ""}>{subNote}</small>
                 )}
             </div>
 
-            <div className={`${styles.ctx_cell} tabular`}>
-                <div>{formatTokens(agent.context)}</div>
-                <ProgressBar
-                    value={pct}
-                    minValue={0}
-                    maxValue={100}
-                    color={pct >= 75 ? "warning" : "accent"}
-                    size="sm"
-                    aria-label={`${agent.name} 컨텍스트 사용률`}
-                    className={styles.ctx_progress}
-                >
-                    <ProgressBar.Track className={styles.ctx_track}>
-                        <ProgressBar.Fill />
-                    </ProgressBar.Track>
-                </ProgressBar>
-            </div>
-
-            <div className={`${styles.ago_cell} tabular`}>{formatAgo(agent.updated_at)}</div>
+            {agent.context != null && (
+                <div className={`${styles.ctx} tabular`}>
+                    <span className={styles.ctx_label}>{formatTokens(agent.context)}</span>
+                    <ProgressBar
+                        value={pct}
+                        minValue={0}
+                        maxValue={100}
+                        color={pct >= 75 ? "warning" : "accent"}
+                        size="sm"
+                        aria-label={`${agent.name} 컨텍스트 사용률`}
+                        className={styles.ctx_progress}
+                    >
+                        <ProgressBar.Track className={styles.ctx_track}>
+                            <ProgressBar.Fill />
+                        </ProgressBar.Track>
+                    </ProgressBar>
+                </div>
+            )}
         </div>
     );
 }

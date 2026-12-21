@@ -26,7 +26,6 @@ export function useLiveMessages(messages: MessageSummary[], options: { resetKey?
     const [shownId, setShownId] = useState(() => newestId(messages));
     const [openIds, setOpenIds] = useState<number[]>([]);
     const [unseenCount, setUnseenCount] = useState(0);
-    const [lastArrived, setLastArrived] = useState<MessageSummary | null>(null);
     const hoveredIdRef = useRef<number | null>(null);
     const releasedAtRef = useRef(0);
     const awayRef = useRef(away);
@@ -55,7 +54,6 @@ export function useLiveMessages(messages: MessageSummary[], options: { resetKey?
         const timer = window.setTimeout(() => {
             releasedAtRef.current = Date.now();
             setShownId(next.id);
-            setLastArrived(next);
             if(awayRef.current) {
                 setUnseenCount((count) => count + index + 1);
                 return;
@@ -86,6 +84,10 @@ export function useLiveMessages(messages: MessageSummary[], options: { resetKey?
         hoveredIdRef.current = id;
     }, []);
 
-    const shown = useMemo(() => messages.filter((message) => message.id <= shownId), [messages, shownId]);
-    return { shown, openIds, unseenCount, lastArrived, setHoveredId };
+    // newest first: the overview arrives oldest first, a search newest first
+    const shown = useMemo(
+        () => messages.filter((message) => message.id <= shownId).sort((a, b) => b.id - a.id),
+        [messages, shownId],
+    );
+    return { shown, openIds, unseenCount, setHoveredId };
 }

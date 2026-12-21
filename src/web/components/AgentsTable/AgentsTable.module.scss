@@ -4,32 +4,6 @@
     background: $color-surface;
 }
 
-.head,
-.row {
-    display: grid;
-    grid-template-columns: minmax(rem(168), 1.15fr) rem(92) minmax(rem(180), 1.75fr) rem(92) rem(68);
-    gap: $space-3;
-    align-items: center;
-    padding: 0 $space-5;
-}
-
-.head {
-    height: rem(36);
-    border-bottom: 1px solid $color-border;
-    font-size: $text-xs;
-    font-weight: 600;
-    color: $color-font-sub;
-    letter-spacing: 0.03em;
-
-    @include content-narrow {
-        display: none;
-    }
-}
-
-.align_right {
-    text-align: right;
-}
-
 .group_head {
     margin: 0;
     min-height: rem(36);
@@ -57,53 +31,92 @@
     font-weight: 400;
 }
 
-.row {
-    min-height: rem(56);
-    padding-top: $space-2;
-    padding-bottom: $space-2;
-    border-bottom: 1px solid $color-divider;
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(rem(320), 1fr));
+    gap: $space-3;
+    padding: $space-4 $space-5 $space-5;
+
+    @include content-narrow {
+        grid-template-columns: minmax(0, 1fr);
+        padding: $space-3 $space-4 $space-4;
+    }
+}
+
+.card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    padding: $space-3 $space-4;
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    background: $color-surface;
     cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
 
     &:hover {
+        border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
         background: $color-state-hover;
     }
 
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 2px;
+    }
+
+    &.blocked {
+        border-color: $color-danger-a35;
+    }
+
     &.selected {
+        border-color: var(--accent);
         background: $color-state-selected;
     }
 
-    @include content-narrow {
-        grid-template-columns: minmax(0, 1fr) auto;
-        gap: $space-2;
-        padding: $space-3 $space-4;
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
     }
 }
 
-.name_cell {
+.card_top {
     min-width: 0;
-
-    strong {
-        display: block;
-        font-size: $text-base;
-        font-weight: 600;
-        color: $color-font;
-        @include truncate(1);
-    }
-
-    small {
-        display: block;
-        font-size: $text-xs;
-        color: $color-font-sub;
-        @include truncate(1);
-    }
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
 }
 
-.task_cell {
+.name {
     min-width: 0;
+    font-size: $text-base;
+    font-weight: 600;
+    color: $color-font;
+    @include truncate(1);
+}
 
-    @include content-narrow {
-        grid-column: 1 / -1;
-    }
+.meta {
+    min-width: 0;
+    display: flex;
+    justify-content: space-between;
+    gap: $space-2;
+    margin-top: rem(-4);
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.meta_text {
+    min-width: 0;
+    @include truncate(1);
+}
+
+.ago {
+    flex: none;
+    white-space: nowrap;
+}
+
+.task {
+    min-width: 0;
 
     .task_primary {
         display: block;
@@ -125,32 +138,26 @@
     }
 }
 
-.ctx_cell {
+.ctx {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
     font-size: $text-xs;
     color: $color-font-sub;
+}
 
-    @include content-narrow {
-        grid-column: 1 / -1;
-    }
+.ctx_label {
+    flex: none;
+    min-width: rem(44);
 }
 
 .ctx_progress {
-    margin-top: $space-1;
+    flex: 1;
+    min-width: 0;
 }
 
 .ctx_track {
     height: rem(4);
-}
-
-.ago_cell {
-    font-size: $text-sm;
-    color: $color-font-sub;
-    white-space: nowrap;
-    text-align: right;
-
-    @include content-narrow {
-        text-align: left;
-    }
 }
 
 .empty {

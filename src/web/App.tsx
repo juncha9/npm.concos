@@ -576,6 +576,12 @@ export function App() {
         setMessageDetail(detail);
     };
 
+    // the message ticker (left menu slot or top band) opens the message in 메시지 기록
+    const handleOpenTickerMessage = (messageId: number) => {
+        handleSelectTab("messages");
+        void handleSelectMessage(messageId);
+    };
+
     const handleMoveTaskStatus = async (task: TaskSummary, nextStatus: TaskStatus) => {
         if(nextStatus === "waiting") {
             setWaitingModal({ taskId: task.id, title: task.title, currentReason: task.waiting_on || "" });
@@ -626,6 +632,8 @@ export function App() {
                     activitySeries={overview?.activity?.events_per_minute ?? []}
                     themePreference={themePreference}
                     onChangeTheme={handleChangeTheme}
+                    messages={overview?.messages ?? null}
+                    onOpenMessage={handleOpenTickerMessage}
                 />
 
                 <div className={styles.workspace}>
@@ -633,6 +641,8 @@ export function App() {
                         <TopBar
                             selectedProject={selectedProject}
                             activeTab={activeTab}
+                            messages={overview?.messages ?? null}
+                            onOpenMessage={handleOpenTickerMessage}
                             searchQuery={searchQuery}
                             onSearchChange={setSearchQuery}
                             inspectorOpen={inspectorOpen}

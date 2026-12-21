@@ -3,14 +3,18 @@ import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Alert, Button, Chip, Input } from "@heroui/react";
 import { TAB_TITLES } from "@/_defs/labels";
-import type { AgentSummary, TabKey } from "@/_defs/types";
+import type { AgentSummary, MessageSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
+import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
 import styles from "./TopBar.module.scss";
 
 interface TopBarProps {
     selectedProject: string;
     activeTab: TabKey;
+    /** null until the room is loaded. Shown here only while the left menu is folded or a drawer. */
+    messages: MessageSummary[] | null;
+    onOpenMessage: (messageId: number) => void;
     searchQuery: string;
     onSearchChange: (value: string) => void;
     inspectorOpen: boolean;
@@ -53,6 +57,8 @@ interface TopBarProps {
 export function TopBar({
     selectedProject,
     activeTab,
+    messages,
+    onOpenMessage,
     searchQuery,
     onSearchChange,
     inspectorOpen,
@@ -83,7 +89,7 @@ export function TopBar({
     roomWarnings,
     isOverlapDanger,
 }: TopBarProps) {
-    const { toggle } = useUIMenuPanel();
+    const { toggle, collapsed } = useUIMenuPanel();
     const isMobile = UICommon.useIsMobile();
     const barRef = useRef<HTMLDivElement>(null);
 
@@ -162,6 +168,11 @@ export function TopBar({
                     )}
                 </div>
             </header>
+
+            {/* the left menu holds the messages; with the menu folded or in a drawer they come here */}
+            {(isMobile == true || collapsed == true) && (
+                <MessageTicker messages={messages} onOpenMessage={onOpenMessage} layout="band" />
+            )}
 
             <div className={styles.metrics_strip}>
                 {activeTab === "agents" && (

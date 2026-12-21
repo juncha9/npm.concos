@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.2.0] - 2026-12-21
+
+### Added
+
+- **Message ticker in the Web Console**: A slot at the bottom of the left menu shows one message at a time, on every page. A new message is labelled **새 메시지**, lights up with an accent bar and is typed out; messages that arrive meanwhile wait and are counted. With nothing new, the latest message stays in grey, labelled **최근 메시지**. With the menu folded or in a narrow window, the same message shows as a band under the top bar, where a text too long for the line slides to its end. Pressing it opens the message in **메시지 기록**.
+
+### Changed
+
+- **에이전트 현황** shows each agent as a wide card, two or more to a row as the window allows. An agent that reports no context use has no context bar.
+
+### Fixed
+
+- **메시지 기록** and the inspector's recent messages list the newest message first. The newest arrivals had appeared at the bottom, and the inspector showed the oldest six.
+
+---
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

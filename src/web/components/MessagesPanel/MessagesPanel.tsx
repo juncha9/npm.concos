@@ -47,7 +47,7 @@ function MessageHistory({
 }: Omit<MessagesPanelProps, "loading">) {
     const panelRef = useRef<HTMLDivElement>(null);
     const [away, setAway] = useState(false);
-    const { shown, openIds, unseenCount, lastArrived, setHoveredId } = useLiveMessages(messages, { resetKey: filterResetKey, away: away });
+    const { shown, openIds, unseenCount, setHoveredId } = useLiveMessages(messages, { resetKey: filterResetKey, away: away });
     useTick();
 
     useEffect(() => {
@@ -129,10 +129,6 @@ function MessageHistory({
                     )}
                 </Card.Content>
             </Card>
-
-            <span className="sr-only" role="status">
-                {lastArrived != null && `${lastArrived.from_name}의 새 메시지`}
-            </span>
         </div>
     );
 }

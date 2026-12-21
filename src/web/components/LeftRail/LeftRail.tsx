@@ -1,9 +1,10 @@
 import { Icon } from "@iconify/react";
-import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel } from "@akms/ui-kit";
+import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel, useUIMenuPanel } from "@akms/ui-kit";
 import { Button, Card, Tabs } from "@heroui/react";
 import type { Key } from "@heroui/react";
-import type { PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
+import type { MessageSummary, PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
+import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
 import styles from "./LeftRail.module.scss";
 
 export interface ProjectRailItem {
@@ -34,6 +35,9 @@ interface LeftRailProps {
     activitySeries: number[];
     themePreference: ThemePreference;
     onChangeTheme: (pref: ThemePreference) => void;
+    /** null until the room is loaded. */
+    messages: MessageSummary[] | null;
+    onOpenMessage: (messageId: number) => void;
 }
 
 const WS_LABELS: Record<WsStatus, string> = {
@@ -58,7 +62,10 @@ export function LeftRail({
     activitySeries,
     themePreference,
     onChangeTheme,
+    messages,
+    onOpenMessage,
 }: LeftRailProps) {
+    const { isMobile } = useUIMenuPanel();
     const maxActivity = Math.max(1, ...activitySeries);
     const barWidth = activitySeries.length > 0 ? 100 / activitySeries.length : 10;
     const firstSecret = pendingSecrets[0];
@@ -210,6 +217,10 @@ export function LeftRail({
                 )}
             >
                 <div className={styles.footer_stack}>
+                    {/* in the drawer the top bar shows the messages instead */}
+                    {isMobile == false && (
+                        <MessageTicker messages={messages} onOpenMessage={onOpenMessage} layout="slot" />
+                    )}
                     {firstSecret != null && (
                         <Card className={styles.secret_card} data-secret-banner="true">
                             <div className={styles.secret_head}>
