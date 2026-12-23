@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNodes, useViewport } from "@xyflow/react";
 import type { AgentSummary, MessageSummary } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
 import { useTick } from "@/_libs/use-tick";
-import { agentNodeId, computeMessageArc, evalCubic, type GraphMessageLink } from "./graph-layout";
+import { agentNodeId, computeMessageArc, evalCubic, GRAPH_DIMS, type GraphMessageLink } from "./graph-layout";
 import styles from "./AgentsGraph.module.scss";
 
 export interface LiveEventItem {
@@ -40,13 +41,13 @@ interface LivePulseLayerProps {
     agents: AgentSummary[];
     messages: MessageSummary[];
     messageLinks: GraphMessageLink[];
-    activitySeries: number[];
     playing: boolean;
     reducedMotion: boolean;
     problemsOnly: boolean;
     problemIds: Set<string>;
     onSelectAgent: (agentId: string) => void;
     onSelectMessage: (messageId: number) => void;
+    dockSlotId?: string;
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -68,20 +69,20 @@ function messageTone(kind: string): string {
 }
 
 /**
- * Live SVG pulse/ripple overlay locked to React Flow's viewport transform + bottom activity ticker.
+ * Live SVG pulse/ripple overlay locked to React Flow's viewport transform + compact bottom-left live pill.
  * Renders via rAF ONLY while pulses or ripples are in flight, stopping to 0% idle GPU/CPU when quiet.
  */
 export function LivePulseLayer({
     agents,
     messages,
     messageLinks,
-    activitySeries,
     playing,
     reducedMotion,
     problemsOnly,
     problemIds,
     onSelectAgent,
     onSelectMessage,
+    dockSlotId,
 }: LivePulseLayerProps) {
     const viewport = useViewport();
     const nodes = useNodes();
@@ -93,15 +94,20 @@ export function LivePulseLayer({
     const rafRef = useRef<number>(0);
     const seenMsgIdsRef = useRef<Set<number> | null>(null);
     const seenAgentUpdatedRef = useRef<Map<string, string> | null>(null);
-    const nodePosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+    const nodeRectRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(new Map());
     const [events, setEvents] = useState<LiveEventItem[]>([]);
 
-    // Keep latest node positions in a ref so the rAF loop tracks live dragging without React re-renders
-    const nextPos = new Map<string, { x: number; y: number }>();
+    // Keep latest node rects in a ref so the rAF loop tracks live dragging without React re-renders
+    const nextRects = new Map<string, { x: number; y: number; w: number; h: number }>();
     for(const n of nodes) {
-        nextPos.set(n.id, n.position);
+        nextRects.set(n.id, {
+            x: n.position.x,
+            y: n.position.y,
+            w: n.measured?.width ?? GRAPH_DIMS.agent.w,
+            h: n.measured?.height ?? GRAPH_DIMS.agent.h,
+        });
     }
-    nodePosRef.current = nextPos;
+    nodeRectRef.current = nextRects;
 
     const canAnimate = playing && reducedMotion == false && document.hidden == false;
     const canAnimateRef = useRef(canAnimate);
@@ -132,7 +138,7 @@ export function LivePulseLayer({
             }
 
             let html = "";
-            const posMap = nodePosRef.current;
+            const rectMap = nodeRectRef.current;
             const onlyProb = problemsOnlyRef.current;
             const probSet = problemIdsRef.current;
 
@@ -149,13 +155,13 @@ export function LivePulseLayer({
                     });
                     return false;
                 }
-                const sp = posMap.get(agentNodeId(p.fromAgentId));
-                const tp = posMap.get(agentNodeId(p.toAgentId));
+                const sp = rectMap.get(agentNodeId(p.fromAgentId));
+                const tp = rectMap.get(agentNodeId(p.toAgentId));
                 if(sp == null || tp == null) return false;
 
                 const arc = computeMessageArc(sp, tp, p.arcIndex);
                 const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-                const op = onlyProb && p.hot == false ? 0.2 : 0.94;
+                const op = onlyProb && p.hot == false ? 0.18 : 0.94;
                 const t0 = Math.max(0, eased - 0.18);
                 let d = "";
                 for(let step = 0; step <= 10; step++) {
@@ -166,7 +172,7 @@ export function LivePulseLayer({
                 if(eased > 0.01) {
                     html += `<path d="${d}" fill="none" stroke="${p.tone}" stroke-width="3.2" stroke-linecap="round" opacity="${(op * 0.72).toFixed(2)}"/>`;
                 }
-                html += `<circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="5.5" fill="${p.tone}" opacity="${op.toFixed(2)}"/>`;
+                html += `<circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="5" fill="${p.tone}" opacity="${op.toFixed(2)}"/>`;
                 return true;
             });
 
@@ -174,12 +180,12 @@ export function LivePulseLayer({
                 if(r.t0 == null) r.t0 = now;
                 const t = Math.max(0, (now - r.t0) / r.dur);
                 if(t >= 1) return false;
-                const ap = posMap.get(agentNodeId(r.agentId));
+                const ap = rectMap.get(agentNodeId(r.agentId));
                 if(ap == null) return false;
-                const pad = 2 + t * 16;
+                const pad = 2 + t * 14;
                 const dim = onlyProb && probSet.has(agentNodeId(r.agentId)) == false;
-                const op = ((1 - t) * (dim ? 0.2 : 0.85)).toFixed(2);
-                html += `<rect x="${(ap.x - pad).toFixed(1)}" y="${(ap.y - pad).toFixed(1)}" width="${(232 + pad * 2).toFixed(1)}" height="${(68 + pad * 2).toFixed(1)}" rx="${(12 + pad * 0.35).toFixed(1)}" fill="none" stroke="${r.tone}" stroke-width="2.2" opacity="${op}"/>`;
+                const op = ((1 - t) * (dim ? 0.18 : 0.82)).toFixed(2);
+                html += `<rect x="${(ap.x - pad).toFixed(1)}" y="${(ap.y - pad).toFixed(1)}" width="${(ap.w + pad * 2).toFixed(1)}" height="${(ap.h + pad * 2).toFixed(1)}" rx="${(12 + pad * 0.35).toFixed(1)}" fill="none" stroke="${r.tone}" stroke-width="2" opacity="${op}"/>`;
                 return true;
             });
 
@@ -202,12 +208,11 @@ export function LivePulseLayer({
             linkByMsgId.set(link.message.id, arr);
         }
 
-        // Initial seed: populate bottom ticker with recent messages + one gentle opening pulse on the newest hot link
         if(seenMsgIdsRef.current == null) {
             seenMsgIdsRef.current = currentMsgIds;
             const seeded: LiveEventItem[] = [...messages]
                 .sort((a, b) => b.id - a.id)
-                .slice(0, 5)
+                .slice(0, 3)
                 .map((m) => ({
                     id: `m:${m.id}`,
                     kind: "message",
@@ -263,7 +268,7 @@ export function LivePulseLayer({
                 }
             }
             if(newEvents.length > 0) {
-                setEvents((prev) => [...newEvents, ...prev.map((e) => ({ ...e, fresh: false }))].slice(0, 5));
+                setEvents((prev) => [...newEvents, ...prev.map((e) => ({ ...e, fresh: false }))].slice(0, 3));
                 kickLoop.current();
             }
         }
@@ -299,12 +304,11 @@ export function LivePulseLayer({
             seenAgentUpdatedRef.current.set(a.agent_id, curAt);
         }
         if(checkins.length > 0) {
-            setEvents((prev) => [...checkins, ...prev.map((e) => ({ ...e, fresh: false }))].slice(0, 5));
+            setEvents((prev) => [...checkins, ...prev.map((e) => ({ ...e, fresh: false }))].slice(0, 3));
             kickLoop.current();
         }
     }, [agents]);
 
-    // Pause / resume on visibility change or play toggle, and clean up rAF on unmount
     useEffect(() => {
         const onVisibility = () => {
             if(document.hidden) {
@@ -335,69 +339,51 @@ export function LivePulseLayer({
         };
     }, [canAnimate]);
 
-    const series = activitySeries.length > 0 ? activitySeries : Array.from({ length: 24 }, () => 0);
-    const maxVal = Math.max(...series, 1);
-    const barW = 92 / series.length;
+    const [dockEl, setDockEl] = useState<HTMLElement | null>(null);
+    useEffect(() => {
+        if(!dockSlotId) {
+            setDockEl(null);
+            return;
+        }
+        setDockEl(document.getElementById(dockSlotId));
+    }, [dockSlotId]);
+
+    const footerContent = events.length > 0 ? (
+        <div className={styles.live_footer} aria-live="polite">
+            <span className={styles.live_indicator} title={reducedMotion ? "동작 줄이기" : playing ? "실시간 흐름 활성" : "일시정지됨"}>
+                <i className={`${styles.live_dot} ${playing && reducedMotion == false ? styles.live_dot_on : ""}`} />
+                최근 흐름
+            </span>
+            <ul className={styles.live_list}>
+                {events.map((ev) => (
+                    <li key={ev.id} className={ev.fresh ? styles.live_fresh : ""}>
+                        <button
+                            type="button"
+                            className={styles.live_chip}
+                            onClick={() => {
+                                if(ev.targetType === "message" && ev.messageId != null) {
+                                    onSelectMessage(ev.messageId);
+                                }
+                                else if(ev.targetType === "agent" && ev.agentId != null) {
+                                    onSelectAgent(ev.agentId);
+                                }
+                            }}
+                        >
+                            <span>{ev.label}</span>
+                            <span className={styles.live_time}>{formatAgo(ev.at)}</span>
+                        </button>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    ) : null;
 
     return (
         <>
             <svg className={styles.fx_svg} aria-hidden="true">
                 <g ref={fxGroupRef} transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.zoom})`} />
             </svg>
-
-            <div className={styles.live_dock} aria-live="polite">
-                <div className={styles.spark_wrap}>
-                    <span className={styles.spark_label}>30분 활동</span>
-                    <svg className={styles.spark_svg} viewBox="0 0 92 22" aria-hidden="true">
-                        {series.map((v, i) => {
-                            const h = Math.max(2, (v / maxVal) * 20);
-                            const isLast = i === series.length - 1 && v > 0;
-                            return (
-                                <rect
-                                    key={i}
-                                    x={(i * barW + 0.5).toFixed(1)}
-                                    y={(21 - h).toFixed(1)}
-                                    width={Math.max(1.2, barW - 1).toFixed(1)}
-                                    height={h.toFixed(1)}
-                                    rx={1}
-                                    fill={isLast ? "var(--accent)" : "var(--border)"}
-                                />
-                            );
-                        })}
-                    </svg>
-                </div>
-
-                <div className={styles.live_head}>
-                    <strong>실시간</strong>
-                    <span>{reducedMotion ? "동작 줄이기" : playing ? "활성" : "일시정지"}</span>
-                </div>
-
-                <ul className={styles.live_list}>
-                    {events.length === 0 ? (
-                        <li className={styles.live_empty}>최근 이벤트 없음</li>
-                    ) : (
-                        events.map((ev) => (
-                            <li key={ev.id} className={ev.fresh ? styles.live_fresh : ""}>
-                                <button
-                                    type="button"
-                                    className={styles.live_chip}
-                                    onClick={() => {
-                                        if(ev.targetType === "message" && ev.messageId != null) {
-                                            onSelectMessage(ev.messageId);
-                                        }
-                                        else if(ev.targetType === "agent" && ev.agentId != null) {
-                                            onSelectAgent(ev.agentId);
-                                        }
-                                    }}
-                                >
-                                    <span>{ev.label}</span>
-                                    <span className={styles.live_time}>{formatAgo(ev.at)}</span>
-                                </button>
-                            </li>
-                        ))
-                    )}
-                </ul>
-            </div>
+            {footerContent && (dockEl ? createPortal(footerContent, dockEl) : footerContent)}
         </>
     );
 }

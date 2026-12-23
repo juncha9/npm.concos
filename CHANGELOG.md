@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.6.0] - 2026-12-24
+
+### Changed
+
+- **Web Console relationship graph redesign (`관계도`)**:
+  - Replaced standalone task nodes and task-to-agent wires with color-tinted task group frames around agents sharing a task (2+ assignees); solo and unassigned tasks now appear as project-header chips and `#id` tags on agent cards. Hovering or selecting a task spotlights its members.
+  - Expanded agent cards with role, current activity or blocker, client, task tags, unread/file counts, and a context bar.
+  - Packed multiple projects into balanced rows, and omitted the file row for projects where nobody is editing files.
+  - Moved the toolbar and live-flow footer outside the canvas so they no longer cover cards, removed the duplicate 30-minute sparkline, and made the minimap opt-in.
+  - Changed the saved node position key to `concos-graph-pos-v3:<scope>`; positions saved in 1.5.0 are not carried over.
+
+### Fixed
+
+- Kept message arcs and unread badges visible when a single project is selected, by also matching senders and recipients by name and `to_agent_id`.
+
+---
+
 ## [1.5.0] - 2026-12-21
 
 ### Added

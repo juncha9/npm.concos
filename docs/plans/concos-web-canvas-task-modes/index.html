@@ -1,0 +1,1957 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Concos 관계도 - 작업(Task) 연결 표현 시안 비교</title>
+<style>
+[hidden] { display: none !important; }
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --fg: #14171f;
+  --muted: #667085;
+  --border: #dfe3eb;
+  --divider: #e8ebf0;
+  --accent: #3b63f6;
+  --accent-fg: #ffffff;
+  --accent-soft: #eaf0ff;
+  --accent-soft-fg: #274bdb;
+  --danger: #e5484d;
+  --danger-soft: #ffecee;
+  --danger-soft-fg: #c6282f;
+  --warning: #d97706;
+  --warning-soft: #fff4df;
+  --warning-soft-fg: #a15403;
+  --success: #16a34a;
+  --success-soft: #e9f9ef;
+  --success-soft-fg: #15803d;
+  --task-1: #3b63f6;
+  --task-1-soft: #eef3ff;
+  --task-2: #7c3aed;
+  --task-2-soft: #f3eeff;
+  --task-3: #0d9488;
+  --task-3-soft: #e8fbf8;
+  --task-4: #d97706;
+  --task-4-soft: #fff5e3;
+  --shadow-sm: 0 2px 8px rgba(16, 24, 40, 0.05);
+  --shadow-md: 0 6px 18px rgba(16, 24, 40, 0.09);
+  --dot: rgba(20, 23, 31, 0.12);
+}
+
+html.dark {
+  --bg: #0f1116;
+  --surface: #171a22;
+  --surface-2: #1f232e;
+  --fg: #eef1f6;
+  --muted: #98a2b3;
+  --border: #2a2f3d;
+  --divider: #232834;
+  --accent: #6384ff;
+  --accent-fg: #0b1020;
+  --accent-soft: rgba(99, 132, 255, 0.16);
+  --accent-soft-fg: #9eb5ff;
+  --danger: #ff6369;
+  --danger-soft: rgba(255, 99, 105, 0.15);
+  --danger-soft-fg: #ff9ea2;
+  --warning: #f5a524;
+  --warning-soft: rgba(245, 165, 36, 0.15);
+  --warning-soft-fg: #fcd07c;
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --success-soft-fg: #6ee7b7;
+  --task-1: #6384ff;
+  --task-1-soft: rgba(99, 132, 255, 0.13);
+  --task-2: #a78bfa;
+  --task-2-soft: rgba(167, 139, 250, 0.13);
+  --task-3: #2dd4bf;
+  --task-3-soft: rgba(45, 212, 191, 0.13);
+  --task-4: #f5a524;
+  --task-4-soft: rgba(245, 165, 36, 0.13);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --dot: rgba(255, 255, 255, 0.1);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Review bar (clearly outside the evaluated Concos shell) */
+.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: #14171f;
+  color: #eef1f6;
+  border-bottom: 1px solid #2b3140;
+  padding: 10px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.review-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.review-badge {
+  background: #3b63f6;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.review-title strong { font-size: 13.5px; font-weight: 700; }
+.review-title span { font-size: 12px; color: #98a2b3; }
+
+.variant-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.v-btn {
+  border: 1px solid #353c4e;
+  background: #1e2330;
+  color: #d0d7e4;
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.v-btn:hover { border-color: #6384ff; color: #fff; }
+.v-btn.active {
+  background: #3b63f6;
+  border-color: #3b63f6;
+  color: #fff;
+}
+.v-rec {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.review-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.seg {
+  display: inline-flex;
+  background: #1e2330;
+  border: 1px solid #353c4e;
+  border-radius: 8px;
+  padding: 2px;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: #98a2b3;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.seg button.active {
+  background: #32394b;
+  color: #fff;
+}
+
+/* Intro case summary */
+.page-wrap {
+  max-width: 1520px;
+  margin: 0 auto;
+  padding: 18px 20px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.case-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px 24px;
+  align-items: center;
+}
+@media (max-width: 960px) {
+  .case-card { grid-template-columns: 1fr; }
+}
+.case-card h1 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.case-card p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.active-note {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.active-note strong {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 3px;
+  color: var(--fg);
+}
+.active-note span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Mocked Concos Product Shell */
+.app-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow-md);
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr) 316px;
+  min-height: 700px;
+}
+@media (max-width: 1180px) {
+  .app-shell { grid-template-columns: 180px minmax(0, 1fr); }
+  .inspector { display: none; }
+}
+@media (max-width: 780px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .rail { display: none; }
+}
+
+.rail {
+  background: var(--surface);
+  border-right: 1px solid var(--divider);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px;
+}
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 12px;
+}
+.brand strong { font-size: 14px; }
+.brand small { color: var(--muted); font-size: 11px; }
+
+.rail-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 0 8px 4px;
+}
+.rail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-item {
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+}
+.rail-item:hover { background: var(--surface-2); }
+.rail-item.active {
+  background: var(--surface-2);
+  font-weight: 700;
+}
+.rail-count {
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dot-danger {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* Center workspace */
+.center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg);
+}
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--divider);
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.crumb {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.crumb span { color: var(--muted); font-weight: 500; }
+.topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.view-switch span {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.view-switch span.on {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+}
+
+.graph-toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--divider);
+  padding: 6px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.lg-line { width: 15px; height: 0; border-top: 2px solid var(--accent); }
+.lg-dash { border-top-style: dashed; border-color: var(--danger); }
+.lg-frame { width: 13px; height: 10px; border-radius: 3px; border: 1.5px solid var(--accent); background: var(--accent-soft); }
+
+.tb-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tb-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tb-btn:hover { border-color: var(--accent); }
+.tb-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.tb-pill {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger-soft);
+  color: var(--danger-soft-fg);
+}
+.tb-btn.active .tb-pill {
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+/* Interactive Canvas Stage */
+.stage-scroll {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: 18px;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.stage-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 780px;
+}
+
+.svg-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 6;
+}
+.msg-badge-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+.msg-pill {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  border: 2px solid var(--bg);
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(59, 99, 246, 0.32);
+}
+
+/* Project Zone */
+.proj-zone {
+  position: relative;
+  border-radius: 15px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklab, var(--surface-2) 60%, var(--bg));
+  padding: 12px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.proj-row-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+.proj-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--divider);
+}
+.proj-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.proj-title { font-size: 13px; font-weight: 700; }
+.pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.pill-accent { background: var(--accent-soft); color: var(--accent-soft-fg); border-color: transparent; }
+.pill-danger { background: var(--danger-soft); color: var(--danger-soft-fg); border-color: transparent; }
+.pill-warn { background: var(--warning-soft); color: var(--warning-soft-fg); border-color: transparent; }
+
+/* Option 3 / 1+3 Header Task Chips */
+.header-task-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.task-lens-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: border-color 0.14s, background 0.14s, transform 0.12s;
+}
+.task-lens-chip:hover, .task-lens-chip.active {
+  border-color: var(--tc, var(--accent));
+  background: var(--tc-soft, var(--accent-soft));
+}
+.task-lens-chip.unassigned {
+  border-style: dashed;
+  color: var(--muted);
+}
+.tc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tc, var(--accent));
+  flex-shrink: 0;
+}
+
+/* Option 1: Task Group Frame (Squad Enclosure) */
+.enclosure-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: stretch;
+}
+.squad-enclosure {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 260px;
+  border-radius: 13px;
+  border: 1.5px solid color-mix(in oklab, var(--tc, var(--accent)) 38%, var(--border));
+  background: color-mix(in oklab, var(--tc-soft, var(--accent-soft)) 42%, var(--surface));
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.squad-enclosure.wide {
+  flex: 1 1 100%;
+}
+.squad-enclosure.selected {
+  border-color: var(--tc, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--tc, var(--accent)) 28%, transparent);
+}
+.squad-enclosure-head {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--fg);
+  text-align: left;
+}
+.squad-enclosure-head:hover .enc-title { text-decoration: underline; }
+.enc-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.enc-id {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--tc, var(--accent));
+  color: #fff;
+  flex-shrink: 0;
+}
+.enc-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.enc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Agent grids */
+.agent-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(218px, 1fr));
+  gap: 32px 18px;
+}
+.agent-grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(222px, 1fr));
+  gap: 32px 18px;
+}
+.grid-pad-top {
+  padding-top: 14px;
+}
+
+/* Baseline v2 standalone Task Node */
+.v2-squad-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+.v2-task-node {
+  width: 248px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--tc, var(--accent));
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  text-align: left;
+}
+.v2-task-node.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+
+/* Option 2: Attached Task Ribbon / Folder Tab */
+.agent-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  z-index: 2;
+}
+.attached-tab {
+  align-self: flex-start;
+  max-width: 92%;
+  margin-left: 8px;
+  margin-bottom: -1px;
+  z-index: 3;
+  border: 1px solid color-mix(in oklab, var(--tc, var(--accent)) 45%, var(--border));
+  border-bottom: 0;
+  background: var(--tc-soft, var(--accent-soft));
+  color: var(--fg);
+  border-radius: 8px 8px 0 0;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attached-tab:hover, .attached-tab.active {
+  background: var(--tc, var(--accent));
+  color: #fff;
+}
+.attached-tab:hover .tc-dot, .attached-tab.active .tc-dot { background: #fff; }
+.attached-tab-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Agent Card */
+.agent-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 11px 8px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 100px;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  transition: border-color 0.14s, opacity 0.15s, box-shadow 0.14s;
+}
+.agent-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3.5px;
+  background: var(--border);
+}
+.agent-card.st-working::before { background: var(--accent); }
+.agent-card.st-waiting::before { background: var(--warning); }
+.agent-card.st-blocked::before { background: var(--danger); }
+.agent-card.st-blocked { border-color: color-mix(in oklab, var(--danger) 42%, var(--border)); }
+.agent-card.has-tab { border-top-left-radius: 6px; }
+.agent-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 30%, transparent);
+}
+.agent-card.hot-q {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 44%, transparent);
+}
+.agent-card:hover { border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); }
+
+.ag-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ag-name {
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.st-tag.working { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.st-tag.waiting { background: var(--warning-soft); color: var(--warning-soft-fg); }
+.st-tag.blocked { background: var(--danger-soft); color: var(--danger-soft-fg); }
+
+.ag-role {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-work {
+  font-size: 11.5px;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-blocker {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--danger-soft-fg);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ag-foot {
+  margin-top: auto;
+  padding-top: 5px;
+  border-top: 1px solid var(--divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.ag-foot-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.mini-chip {
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mini-chip.accent { background: var(--accent-soft); color: var(--accent-soft-fg); }
+.mini-chip.danger { background: var(--danger-soft); color: var(--danger-soft-fg); }
+.mini-chip.task-tag {
+  background: var(--tc-soft, var(--accent-soft));
+  color: var(--tc, var(--accent));
+  border: 1px solid color-mix(in oklab, var(--tc, var(--accent)) 28%, transparent);
+  cursor: pointer;
+}
+
+.ctx-bar {
+  width: 30px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.ctx-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Standby divider */
+.sub-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.sub-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--border);
+}
+
+/* File row */
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 22px;
+}
+.file-pill {
+  position: relative;
+  z-index: 2;
+  min-width: 196px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+.file-pill.overlap {
+  border-color: var(--danger);
+  background: color-mix(in oklab, var(--danger) 8%, var(--surface));
+}
+.file-pill.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.file-pill strong { display: block; font-size: 11.5px; }
+.file-pill small { display: block; font-size: 10px; color: var(--muted); }
+
+.dimmed { opacity: 0.2 !important; }
+
+/* Docked bottom live footer */
+.live-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--divider);
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+.live-chip {
+  border: 0;
+  background: var(--surface-2);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.live-chip:hover { outline: 1px solid var(--accent); }
+
+/* Right Inspector */
+.inspector {
+  background: var(--surface);
+  border-left: 1px solid var(--divider);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ins-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--divider);
+}
+.ins-head strong { font-size: 14px; }
+.ins-card {
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--surface);
+}
+.ins-card h3 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ins-card p { margin: 0; font-size: 12.5px; }
+.ins-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* Tradeoff table */
+.table-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  overflow-x: auto;
+}
+.table-card h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--divider);
+  vertical-align: top;
+}
+th { font-size: 11.5px; color: var(--muted); font-weight: 700; }
+tr.row-active { background: var(--accent-soft); }
+</style>
+</head>
+<body>
+  <header class="review-bar">
+    <div class="review-title">
+      <span class="review-badge">시안 비교</span>
+      <strong>Concos 관계도 · 작업(Task) 연결 표현 4안</strong>
+      <span>오프라인 인터랙티브 목업 (카드를 클릭·호버해 비교)</span>
+    </div>
+
+    <div class="variant-tabs" role="tablist" aria-label="시안 선택">
+      <button type="button" class="v-btn active" data-variant="opt1">안 1 · 작업 그룹 프레임 <span class="v-rec">추천</span></button>
+      <button type="button" class="v-btn" data-variant="opt2">안 2 · 카드 부착 작업 탭</button>
+      <button type="button" class="v-btn" data-variant="opt3">안 3 · 상단 작업 칩 + 전용 캔버스</button>
+      <button type="button" class="v-btn" data-variant="opt13">안 1+3 조합 · 하이브리드</button>
+      <button type="button" class="v-btn" data-variant="v2">비교 기준 · 현재 v2 (작업 노드)</button>
+    </div>
+
+    <div class="review-controls">
+      <div class="seg" aria-label="데이터셋 전환">
+        <button type="button" class="active" data-dataset="large">실제 규모 20명</button>
+        <button type="button" data-dataset="small">소규모 4명·겹침</button>
+      </div>
+      <div class="seg" aria-label="테마 전환">
+        <button type="button" class="active" data-theme="light">밝게</button>
+        <button type="button" data-theme="dark">어둡게</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <section class="case-card">
+      <div>
+        <h1>질문: 작업(Task)이 별도 상자(노드)가 아니라 에이전트에 붙어 있으면 어떻게 보일까?</h1>
+        <p>
+          예를 들어 <strong>platform</strong> 프로젝트에서 6명이 <strong>#137 커리큘럼 대체</strong>를, 3명이 <strong>#72 마루 런처 관리자 메뉴</strong>를 맡고 있는 상황입니다.
+          기존 v2처럼 작업을 별도 상자와 세로선으로 그리면 세로 공간의 약 30%가 작업 박스와 선에 쓰입니다.
+          위 탭으로 4가지 표현을 전환해 보시고, 작업 프레임·탭·칩에 마우스를 올리거나 클릭해 스포트라이트와 인스펙터 반응을 직접 확인해 보세요.
+        </p>
+      </div>
+      <div class="active-note" id="active-note"></div>
+    </section>
+
+    <section class="app-shell" aria-label="Concos 웹 콘솔 시안">
+      <aside class="rail">
+        <div class="brand">
+          <div class="brand-mark">C</div>
+          <div>
+            <strong>concos</strong>
+            <small>v1.5 · 시안</small>
+          </div>
+        </div>
+        <div>
+          <div class="rail-sec-title">메뉴</div>
+          <div class="rail-list">
+            <button type="button" class="rail-item active"><span>에이전트 현황</span><span class="rail-count" id="rail-total">20</span></button>
+            <button type="button" class="rail-item"><span>작업 칸반</span><span class="rail-count" id="rail-tasks">2</span></button>
+            <button type="button" class="rail-item"><span>메시지 기록</span><span class="rail-count">2</span></button>
+          </div>
+        </div>
+        <div>
+          <div class="rail-sec-title">프로젝트</div>
+          <div class="rail-list" id="rail-projects"></div>
+        </div>
+      </aside>
+
+      <div class="center">
+        <div class="topbar">
+          <div class="crumb"><span id="scope-label">전체 프로젝트</span> / 에이전트 현황</div>
+          <div class="topbar-right">
+            <div class="view-switch"><span>목록</span><span class="on">관계도</span></div>
+          </div>
+        </div>
+
+        <div class="graph-toolbar">
+          <div class="legend" id="graph-legend"></div>
+          <div class="tb-actions">
+            <button type="button" class="tb-btn" id="btn-problems">문제만 강조 <span class="tb-pill tabular" id="problem-count">2</span></button>
+            <button type="button" class="tb-btn" id="btn-clear-focus" hidden>강조 해제</button>
+          </div>
+        </div>
+
+        <div class="stage-scroll">
+          <div class="stage-canvas" id="stage-canvas"></div>
+        </div>
+
+        <div class="live-footer" id="live-footer"></div>
+      </div>
+
+      <aside class="inspector" id="inspector" aria-label="상세 인스펙터"></aside>
+    </section>
+
+    <section class="table-card">
+      <h2>시안별 차이점과 트레이드오프</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>시안</th>
+            <th>작업을 표현하는 방식</th>
+            <th>가장 좋은 상황</th>
+            <th>트레이드오프</th>
+          </tr>
+        </thead>
+        <tbody id="tradeoff-body">
+          <tr data-row="opt1">
+            <td><strong>안 1 · 작업 그룹 프레임 (추천)</strong></td>
+            <td>작업이 담당 에이전트들을 감싸는 컬러 프레임(헤더 클릭 시 상세)</td>
+            <td>3~6명이 한 작업에 묶이는 실제 팀 협업 구조 파악</td>
+            <td>다중 작업 겸임 에이전트는 주 프레임 + 보조 배지로 표시</td>
+          </tr>
+          <tr data-row="opt2">
+            <td><strong>안 2 · 카드 부착 작업 탭</strong></td>
+            <td>각 에이전트 카드 상단에 폴더 탭처럼 작업 제목을 직접 부착</td>
+            <td>카드를 자유롭게 드래그하거나 개별 에이전트 단위로 훑을 때</td>
+            <td>같은 작업에 6명이 붙으면 제목이 6번 반복되어 시각 중복 발생</td>
+          </tr>
+          <tr data-row="opt3">
+            <td><strong>안 3 · 상단 작업 칩 + 전용 캔버스</strong></td>
+            <td>캔버스엔 에이전트·메시지·파일만 두고, 프로젝트 헤더 작업 칩으로 스포트라이트</td>
+            <td>에이전트 수가 20명 이상으로 많아 최고 밀도·최대 배율이 필요할 때</td>
+            <td>카드에는 #번호만 보이고 전체 제목은 헤더 칩이나 호버로 확인</td>
+          </tr>
+          <tr data-row="opt13">
+            <td><strong>안 1+3 조합 · 하이브리드</strong></td>
+            <td>2명 이상 공동 작업은 그룹 프레임, 단독·미배정 작업은 상단 칩 + 카드 태그</td>
+            <td>대규모 팀 작업과 단독 소규모 작업이 섞여 있는 혼합 방</td>
+            <td>작업 인원 수(1명 vs 2명+)에 따라 표현 규칙이 두 가지로 나뉨</td>
+          </tr>
+          <tr data-row="v2">
+            <td><strong>비교 기준 · 현재 v2</strong></td>
+            <td>작업이 독립 카드 노드로 위에 뜨고 세로 직교 버스로 에이전트와 연결</td>
+            <td>작업과 에이전트의 1:N 연결 선 자체를 다이어그램으로 보고 싶을 때</td>
+            <td>작업 노드와 세로선이 세로 공간의 약 30%를 차지해 캔버스가 길어짐</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+
+<script>
+const DATASETS = {
+  large: {
+    projects: [
+      {
+        id: "platform",
+        name: "platform",
+        tasks: [
+          { id: 137, title: "커리큘럼 대체 - 설정 없이 유도하고 질리지 않는 코스 시스템 시안", status: "open", colorVar: "--task-1", softVar: "--task-1-soft", on: ["pf_m", "pf_s2", "pf_d1", "pf_d2", "pf_d3", "pf_d4"] },
+          { id: 72, title: "마루 런처 관리자 메뉴 - 콘솔 기능 일부를 런처에서", status: "open", colorVar: "--task-2", softVar: "--task-2-soft", on: ["pf_dm", "pf_c12", "pf_c14"] },
+        ],
+        agents: [
+          { id: "pf_d1", name: "PF:A 개발01", status: "working", role: "개발, 구현", work: "코스 추천 카드 인터랙션 프로토타입", client: "Antigravity", ctx: 55, tokens: "110k", pending: 0, editing: [] },
+          { id: "pf_m", name: "PF:A 마스터", status: "working", role: "총괄, 에이전트 관리", work: "코스 시안 4개 병합 검토", client: "Antigravity", ctx: 77, tokens: "154k", pending: 1, editing: [] },
+          { id: "pf_d2", name: "PF:A 개발02", status: "waiting", role: "개발, 구현", work: "모션 전환 시안 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_d3", name: "PF:A 개발03", status: "waiting", role: "개발, 구현", work: "난이도 곡선 시뮬레이터 완료", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_d4", name: "PF:A 개발04", status: "waiting", role: "개발, 구현", work: "보상 피드백 시안 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_s2", name: "PF:A 설계02", status: "waiting", role: "기획, 설계", work: "코스 전환 규칙 최종안 대기", client: "Antigravity CLI", ctx: 0, tokens: "", pending: 0, editing: [] },
+
+          { id: "pf_dm", name: "PF:D 마스터", status: "working", role: "PF 전체 조율 · 실섭 계획서", work: "런처 관리자 메뉴 리뷰 및 통합", client: "Claude Code", ctx: 46, tokens: "92k", pending: 0, editing: [] },
+          { id: "pf_c12", name: "PFC:D 개발12", status: "working", role: "플랫폼 작업 담당", work: "런처 관리자 권한 API 연결", client: "Claude Code", ctx: 38, tokens: "76k", pending: 1, editing: [] },
+          { id: "pf_c14", name: "PFC:D 개발14", status: "waiting", role: "PF 플랫폼 개발", work: "설정 화면 연동 대기", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+
+          { id: "pf_clean", name: "PF:D 정리", status: "blocked", role: "파일 정리, 용량 확보", blocker: "사용자 결정 대기: CR 산출물 삭제, platform.docs 커밋", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_vis", name: "PF:D 비전", status: "working", role: "비전 파이프라인 분석", work: "트래킹 프레임 지연 원인 측정 중", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_s1", name: "PF:A 설계01", status: "waiting", role: "기획, 설계 (단체체육 UI/UX)", work: "다음 UX 점검 요청 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_law", name: "PF:D 법무검토", status: "waiting", role: "법무 검토", work: "약관 개정안 요청 대기", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_s2d", name: "PF:D 설계2", status: "waiting", role: "기획, 설계, 검토", work: "설계 리뷰 대기", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "pf_c11", name: "PFC:D 개발11", status: "waiting", role: "플랫폼 작업 담당", work: "다음 작업 배정 대기", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+        ],
+        files: [],
+      },
+      {
+        id: "me",
+        name: "me",
+        tasks: [],
+        agents: [
+          { id: "me_m", name: "AK:A 마스터", status: "working", role: "총괄, 기획, 설계", work: "concos 관계도 작업 표현 시안 비교", client: "Antigravity CLI", ctx: 89, tokens: "178k", pending: 0, editing: [] },
+          { id: "me_d2", name: "AK:A 개발02", status: "waiting", role: "me 하위 프로젝트 개발", work: "작업 배정 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+          { id: "me_d1", name: "ME:A 개발 01", status: "waiting", role: "개발, 구현", work: "작업 배정 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+        ],
+        files: [],
+      },
+      {
+        id: "repo",
+        name: "repo",
+        tasks: [],
+        agents: [
+          { id: "repo_sk", name: "SK:A 스킬", status: "waiting", role: "스킬 개선, 저장소 관리", work: "스킬 피드백 대기", client: "Antigravity", ctx: 0, tokens: "", pending: 0, editing: [] },
+        ],
+        files: [],
+      },
+      {
+        id: "rea",
+        name: "rea",
+        tasks: [],
+        agents: [
+          { id: "rea_1", name: "rea", status: "waiting", role: "리버스 엔지니어링", work: "분석 요청 대기", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: [] },
+        ],
+        files: [],
+      },
+    ],
+    messages: [
+      { id: 901, from: "pf_d1", to: "pf_m", fromName: "PF:A 개발01", toName: "PF:A 마스터", kind: "question", hot: true, text: "코스 추천 카드에 난이도 배지를 넣을까요?" },
+      { id: 902, from: "pf_dm", to: "pf_c12", fromName: "PF:D 마스터", toName: "PFC:D 개발12", kind: "note", hot: false, text: "관리자 메뉴 권한 체크 미들웨어 먼저 PR 올려주세요." },
+    ],
+  },
+  small: {
+    projects: [
+      {
+        id: "npm.concos",
+        name: "npm.concos",
+        tasks: [
+          { id: 2, title: "태블릿 드로어 반응형 전환", status: "open", colorVar: "--task-1", softVar: "--task-1-soft", on: ["c_d1"] },
+          { id: 1, title: "웹 UI 관계도 캔버스 검수", status: "open", colorVar: "--task-2", softVar: "--task-2-soft", on: ["c_m"] },
+          { id: 3, title: "칸반 카드 밀도 정리", status: "open", colorVar: "--task-3", softVar: "--task-3-soft", on: ["c_d2"] },
+          { id: 4, title: "드로어 키보드 접근성 점검", status: "open", colorVar: "--task-4", softVar: "--task-4-soft", on: [] },
+        ],
+        agents: [
+          { id: "c_d1", name: "AK:A 개발01", status: "blocked", role: "프론트엔드", blocker: "드로어 전환 기준(1180px) 확정 답변 대기", client: "Claude Code", ctx: 64, tokens: "128k", pending: 0, editing: ["f_app", "f_top"] },
+          { id: "c_m", name: "AK:A 마스터", status: "working", role: "총괄 · 기획 · 설계", work: "관계도 시안 최종 검수", client: "Antigravity CLI", ctx: 0, tokens: "249k", pending: 1, editing: ["f_app"] },
+          { id: "c_d2", name: "AK:A 개발02", status: "working", role: "프론트엔드", work: "칸반 카드 푸터 간격 조정", client: "Codex", ctx: 81, tokens: "162k", pending: 1, editing: ["f_top", "f_kan"] },
+        ],
+        files: [
+          { id: "f_app", basename: "App.tsx", dir: "src/web", path: "src/web/App.tsx", editors: ["c_d1", "c_m"], overlap: true },
+          { id: "f_top", basename: "TopBar.tsx", dir: ".../components/TopBar", path: "src/web/components/TopBar/TopBar.tsx", editors: ["c_d1", "c_d2"], overlap: true },
+          { id: "f_kan", basename: "TasksKanban.tsx", dir: ".../components/TasksKanban", path: "src/web/components/TasksKanban/TasksKanban.tsx", editors: ["c_d2"], overlap: false },
+        ],
+      },
+      {
+        id: "npm.librian",
+        name: "npm.librian",
+        tasks: [
+          { id: 5, title: "인덱스 증분 갱신", status: "waiting", waitingOn: "스펙 확정 대기", colorVar: "--task-4", softVar: "--task-4-soft", on: ["l_1"] },
+        ],
+        agents: [
+          { id: "l_1", name: "AK:L 문서", status: "waiting", role: "문서 인덱서", work: "스펙 확정 후 증분 인덱싱 구현", client: "Claude Code", ctx: 0, tokens: "", pending: 0, editing: ["f_idx"] },
+        ],
+        files: [
+          { id: "f_idx", basename: "indexer.ts", dir: "src", path: "src/indexer.ts", editors: ["l_1"], overlap: false },
+        ],
+      },
+    ],
+    messages: [
+      { id: 41, from: "c_d1", to: "c_m", fromName: "AK:A 개발01", toName: "AK:A 마스터", kind: "question", hot: true, text: "드로어 전환 기준을 1180px로 확정해도 될까요?" },
+      { id: 42, from: "c_m", to: "c_d2", fromName: "AK:A 마스터", toName: "AK:A 개발02", kind: "note", hot: false, text: "칸반 카드 밀도 수정 후 스크린샷 공유 부탁합니다." },
+    ],
+  },
+};
+
+const VARIANT_META = {
+  opt1: {
+    title: "안 1 · 작업 그룹 프레임 (추천)",
+    desc: "작업 상자와 세로 연결선을 없애고, 작업이 담당 에이전트들을 감싸는 컬러 영역(프레임)이 됩니다. 선은 메시지와 편집 겹침만 남겨 캔버스가 훨씬 간결해집니다.",
+  },
+  opt2: {
+    title: "안 2 · 에이전트 카드 부착 작업 탭(리본)",
+    desc: "별도 박스나 프레임 없이 각 에이전트 카드 상단에 폴더 탭처럼 작업 제목을 직접 붙입니다. 탭에 마우스를 올리면 같은 작업 동료들이 함께 강조됩니다.",
+  },
+  opt3: {
+    title: "안 3 · 프로젝트 상단 작업 칩 + 에이전트 전용 캔버스",
+    desc: "캔버스에는 오직 에이전트·메시지·편집 파일만 표시해 배율을 극대화합니다. 프로젝트 헤더의 작업 칩을 호버하거나 클릭하면 해당 에이전트만 스포트라이트됩니다.",
+  },
+  opt13: {
+    title: "안 1+3 조합 · 하이브리드",
+    desc: "2명 이상 함께하는 협업 작업(#137, #72)은 그룹 프레임으로 묶고, 1명 단독 작업(#1, #2, #3)이나 미배정 작업(#4)은 프로젝트 상단 칩과 카드 태그로 가볍게 표현합니다.",
+  },
+  v2: {
+    title: "비교 기준 · 현재 v2 (작업 독립 노드)",
+    desc: "현재 구현된 v2 방식입니다. 작업이 독립 카드 노드로 위에 뜨고 세로 버스선으로 에이전트와 연결됩니다. 다른 시안과 세로 밀도와 시선 흐름을 비교해 보세요.",
+  },
+};
+
+const state = {
+  variant: "opt1",
+  dataset: "large",
+  projectFilter: "all",
+  problemsOnly: false,
+  focusedTaskId: null,
+  selected: { type: "agent", id: "pf_clean" },
+};
+
+function getDataset() {
+  return DATASETS[state.dataset];
+}
+
+function getScopedProjects() {
+  const ds = getDataset();
+  if(state.projectFilter === "all") return ds.projects;
+  return ds.projects.filter((p) => p.id === state.projectFilter);
+}
+
+function findAgent(id) {
+  for(const p of getDataset().projects) {
+    const a = p.agents.find((x) => x.id === id);
+    if(a) return { agent: a, project: p };
+  }
+  return null;
+}
+
+function findTask(taskId) {
+  for(const p of getDataset().projects) {
+    const t = p.tasks.find((x) => x.id === taskId);
+    if(t) return { task: t, project: p };
+  }
+  return null;
+}
+
+function findFile(fileId) {
+  for(const p of getDataset().projects) {
+    const f = p.files.find((x) => x.id === fileId);
+    if(f) return { file: f, project: p };
+  }
+  return null;
+}
+
+function getAgentTasks(agentId, proj) {
+  return proj.tasks.filter((t) => t.on.includes(agentId));
+}
+
+function computeProblems(projects, messages) {
+  const agentIds = new Set();
+  const fileIds = new Set();
+  const taskIds = new Set();
+  let count = 0;
+  const visibleAgentIds = new Set(projects.flatMap((p) => p.agents.map((a) => a.id)));
+
+  for(const p of projects) {
+    for(const a of p.agents) {
+      if(a.status === "blocked") { agentIds.add(a.id); count++; }
+    }
+    for(const f of p.files) {
+      if(f.overlap) {
+        fileIds.add(f.id);
+        count++;
+        for(const eid of f.editors) agentIds.add(eid);
+      }
+    }
+    for(const t of p.tasks) {
+      if(t.status === "waiting") {
+        taskIds.add(t.id);
+        count++;
+        for(const eid of t.on) agentIds.add(eid);
+      }
+    }
+  }
+  for(const m of messages) {
+    if(m.hot && visibleAgentIds.has(m.from) && visibleAgentIds.has(m.to)) {
+      agentIds.add(m.from);
+      agentIds.add(m.to);
+      count++;
+    }
+  }
+  return { agentIds, fileIds, taskIds, count };
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function statusTagHtml(status) {
+  if(status === "blocked") return `<span class="st-tag blocked">막힘</span>`;
+  if(status === "working") return `<span class="st-tag working">작업 중</span>`;
+  return `<span class="st-tag waiting">대기 중</span>`;
+}
+
+function renderAgentCard(agent, proj, opts) {
+  const { showTab, showTaskTag, dimmed, hotRecipient } = opts;
+  const tasks = getAgentTasks(agent.id, proj);
+  const primaryTask = tasks[0] ?? null;
+  const isSelected = state.selected.type === "agent" && state.selected.id === agent.id;
+  const hasOverlapFile = proj.files.some((f) => f.overlap && f.editors.includes(agent.id));
+
+  let tabHtml = "";
+  if(showTab && primaryTask) {
+    const tabActive = state.focusedTaskId === primaryTask.id || (state.selected.type === "task" && state.selected.id === primaryTask.id);
+    tabHtml = `
+      <button type="button" class="attached-tab ${tabActive ? "active" : ""}" data-task-focus="${primaryTask.id}" style="--tc: var(${primaryTask.colorVar}); --tc-soft: var(${primaryTask.softVar});" title="#${primaryTask.id} ${escapeHtml(primaryTask.title)}">
+        <i class="tc-dot"></i>
+        <span class="mono">#${primaryTask.id}</span>
+        <span class="attached-tab-text">${escapeHtml(primaryTask.title)}</span>
+      </button>`;
+  }
+
+  const bodyHtml = agent.blocker
+    ? `<div class="ag-blocker" title="${escapeHtml(agent.blocker)}">! ${escapeHtml(agent.blocker)}</div>`
+    : `<div class="ag-role">${escapeHtml(agent.role)}</div><div class="ag-work">${escapeHtml(agent.work || "진행 중인 작업 없음")}</div>`;
+
+  const taskTagHtml = showTaskTag && primaryTask
+    ? `<span class="mini-chip task-tag mono" data-task-focus="${primaryTask.id}" style="--tc: var(${primaryTask.colorVar}); --tc-soft: var(${primaryTask.softVar});" title="#${primaryTask.id} ${escapeHtml(primaryTask.title)}">#${primaryTask.id}</span>`
+    : "";
+
+  const rightFoot = agent.tokens
+    ? `<span class="tabular">${agent.ctx > 0 ? `<span class="ctx-bar"><i style="width:${agent.ctx}%"></i></span>` : ""}${escapeHtml(agent.tokens)}</span>`
+    : `<span>방금</span>`;
+
+  return `
+    <div class="agent-slot ${dimmed ? "dimmed" : ""}" data-agent-slot="${agent.id}">
+      ${tabHtml}
+      <div class="agent-card st-${agent.status} ${tabHtml ? "has-tab" : ""} ${isSelected ? "selected" : ""} ${hotRecipient ? "hot-q" : ""}" data-agent-id="${agent.id}" role="button" tabindex="0">
+        <div class="ag-top">
+          <strong class="ag-name">${escapeHtml(agent.name)}</strong>
+          ${statusTagHtml(agent.status)}
+        </div>
+        ${bodyHtml}
+        <div class="ag-foot">
+          <div class="ag-foot-l">
+            <span>${escapeHtml(agent.client)}</span>
+            ${taskTagHtml}
+            ${agent.pending > 0 ? `<span class="mini-chip accent tabular">대기 ${agent.pending}</span>` : ""}
+            ${agent.editing.length > 0 ? `<span class="mini-chip ${hasOverlapFile ? "danger" : ""} tabular">파일 ${agent.editing.length}</span>` : ""}
+          </div>
+          ${rightFoot}
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderTaskChip(task) {
+  const isActive = state.focusedTaskId === task.id || (state.selected.type === "task" && state.selected.id === task.id);
+  const unassigned = task.on.length === 0;
+  return `
+    <button type="button" class="task-lens-chip ${isActive ? "active" : ""} ${unassigned ? "unassigned" : ""}" data-task-focus="${task.id}" style="--tc: var(${task.colorVar}); --tc-soft: var(${task.softVar});" title="#${task.id} ${escapeHtml(task.title)}">
+      <i class="tc-dot"></i>
+      <span class="mono">#${task.id}</span>
+      <span>${escapeHtml(task.title.length > 22 ? task.title.slice(0, 22) + "..." : task.title)}</span>
+      <span class="tabular" style="color:var(--muted)">${unassigned ? "미배정" : task.on.length + "명"}</span>
+    </button>`;
+}
+
+function renderProjectZone(proj, problems, hotRecipients) {
+  const v = state.variant;
+  const workingCount = proj.agents.filter((a) => a.status === "working").length;
+  const blockedCount = proj.agents.filter((a) => a.status === "blocked").length;
+  const overlapCount = proj.files.filter((f) => f.overlap).length;
+
+  const isAgentDimmed = (agent) => {
+    if(state.problemsOnly && !problems.agentIds.has(agent.id)) return true;
+    if(state.focusedTaskId != null) {
+      const task = proj.tasks.find((t) => t.id === state.focusedTaskId);
+      if(!task || !task.on.includes(agent.id)) return true;
+    }
+    return false;
+  };
+
+  let headerTasksHtml = "";
+  let bodyHtml = "";
+
+  if(v === "opt1") {
+    const assignedTasks = proj.tasks.filter((t) => t.on.length > 0);
+    const unassignedTasks = proj.tasks.filter((t) => t.on.length === 0);
+    if(unassignedTasks.length > 0) {
+      headerTasksHtml = `<div class="header-task-chips">${unassignedTasks.map(renderTaskChip).join("")}</div>`;
+    }
+    const assignedIds = new Set(assignedTasks.flatMap((t) => t.on));
+    const standby = proj.agents.filter((a) => !assignedIds.has(a.id));
+
+    const framesHtml = assignedTasks.length > 0 ? `<div class="enclosure-list">${assignedTasks.map((task) => {
+      const members = proj.agents.filter((a) => task.on.includes(a.id));
+      const frameDim = (state.problemsOnly && !problems.taskIds.has(task.id) && members.every((m) => !problems.agentIds.has(m.id)))
+        || (state.focusedTaskId != null && state.focusedTaskId !== task.id);
+      const isSel = state.selected.type === "task" && state.selected.id === task.id;
+      const gridCls = members.length >= 3 ? "agent-grid-3" : "agent-grid-auto";
+      return `
+        <div class="squad-enclosure ${members.length >= 2 ? "wide" : ""} ${isSel ? "selected" : ""} ${frameDim ? "dimmed" : ""}" style="--tc: var(${task.colorVar}); --tc-soft: var(${task.softVar});">
+          <button type="button" class="squad-enclosure-head" data-task-focus="${task.id}">
+            <span class="enc-left">
+              <span class="enc-id mono">#${task.id}</span>
+              <span class="enc-title">${escapeHtml(task.title)}</span>
+            </span>
+            <span class="enc-right">
+              ${task.status === "waiting" ? `<span class="pill pill-warn">대기: ${escapeHtml(task.waitingOn || "대기 중")}</span>` : `<span class="pill pill-accent">진행 중</span>`}
+              <span class="pill tabular">${members.length}명</span>
+            </span>
+          </button>
+          <div class="${gridCls}">
+            ${members.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+          </div>
+        </div>`;
+    }).join("")}</div>` : "";
+
+    const standbyHtml = standby.length > 0 ? `
+      ${assignedTasks.length > 0 ? `<div class="sub-divider">작업 미배정 · ${standby.length}</div>` : ""}
+      <div class="${standby.length >= 3 ? "agent-grid-3" : "agent-grid-auto"}">
+        ${standby.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+      </div>` : "";
+
+    bodyHtml = framesHtml + standbyHtml;
+  }
+  else if(v === "opt2") {
+    const unassignedTasks = proj.tasks.filter((t) => t.on.length === 0);
+    if(unassignedTasks.length > 0) {
+      headerTasksHtml = `<div class="header-task-chips">${unassignedTasks.map(renderTaskChip).join("")}</div>`;
+    }
+    const gridCls = proj.agents.length >= 3 ? "agent-grid-3 grid-pad-top" : "agent-grid-auto grid-pad-top";
+    bodyHtml = `
+      <div class="${gridCls}">
+        ${proj.agents.map((a) => renderAgentCard(a, proj, { showTab: true, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+      </div>`;
+  }
+  else if(v === "opt3") {
+    if(proj.tasks.length > 0) {
+      headerTasksHtml = `<div class="header-task-chips">${proj.tasks.map(renderTaskChip).join("")}</div>`;
+    }
+    const gridCls = proj.agents.length >= 3 ? "agent-grid-3 grid-pad-top" : "agent-grid-auto grid-pad-top";
+    bodyHtml = `
+      <div class="${gridCls}">
+        ${proj.agents.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: true, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+      </div>`;
+  }
+  else if(v === "opt13") {
+    const multiTasks = proj.tasks.filter((t) => t.on.length >= 2);
+    const lightTasks = proj.tasks.filter((t) => t.on.length < 2);
+    if(lightTasks.length > 0) {
+      headerTasksHtml = `<div class="header-task-chips">${lightTasks.map(renderTaskChip).join("")}</div>`;
+    }
+    const multiAgentIds = new Set(multiTasks.flatMap((t) => t.on));
+    const remainingAgents = proj.agents.filter((a) => !multiAgentIds.has(a.id));
+
+    const framesHtml = multiTasks.map((task) => {
+      const members = proj.agents.filter((a) => task.on.includes(a.id));
+      const frameDim = (state.problemsOnly && !problems.taskIds.has(task.id) && members.every((m) => !problems.agentIds.has(m.id)))
+        || (state.focusedTaskId != null && state.focusedTaskId !== task.id);
+      const isSel = state.selected.type === "task" && state.selected.id === task.id;
+      return `
+        <div class="squad-enclosure ${isSel ? "selected" : ""} ${frameDim ? "dimmed" : ""}" style="--tc: var(${task.colorVar}); --tc-soft: var(${task.softVar});">
+          <button type="button" class="squad-enclosure-head" data-task-focus="${task.id}">
+            <span class="enc-left">
+              <span class="enc-id mono">#${task.id}</span>
+              <span class="enc-title">${escapeHtml(task.title)}</span>
+            </span>
+            <span class="enc-right">
+              <span class="pill pill-accent">공동 작업</span>
+              <span class="pill tabular">${members.length}명</span>
+            </span>
+          </button>
+          <div class="agent-grid-3">
+            ${members.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+          </div>
+        </div>`;
+    }).join("");
+
+    const restHtml = remainingAgents.length > 0 ? `
+      ${multiTasks.length > 0 ? `<div class="sub-divider">개별 · 미배정 에이전트 · ${remainingAgents.length}</div>` : ""}
+      <div class="${remainingAgents.length >= 3 ? "agent-grid-3" : "agent-grid-auto"}">
+        ${remainingAgents.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: true, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+      </div>` : "";
+
+    bodyHtml = framesHtml + restHtml;
+  }
+  else {
+    // Baseline v2: standalone Task nodes above agents
+    const assignedTasks = proj.tasks.filter((t) => t.on.length > 0);
+    const unassignedTasks = proj.tasks.filter((t) => t.on.length === 0);
+    const assignedIds = new Set(assignedTasks.flatMap((t) => t.on));
+    const standby = proj.agents.filter((a) => !assignedIds.has(a.id));
+
+    const squadsHtml = assignedTasks.map((task) => {
+      const members = proj.agents.filter((a) => task.on.includes(a.id));
+      const isSel = state.selected.type === "task" && state.selected.id === task.id;
+      const taskDim = (state.problemsOnly && !problems.taskIds.has(task.id) && members.every((m) => !problems.agentIds.has(m.id)))
+        || (state.focusedTaskId != null && state.focusedTaskId !== task.id);
+      return `
+        <div class="v2-squad-wrap">
+          <button type="button" class="v2-task-node ${isSel ? "selected" : ""} ${taskDim ? "dimmed" : ""}" data-task-node="${task.id}" data-task-focus="${task.id}" style="--tc: var(${task.colorVar});">
+            <div class="ag-top" style="margin-bottom:4px">
+              <span class="mono" style="font-size:11px;font-weight:700;color:var(--muted)">#${task.id}</span>
+              <span class="pill tabular">${members.length}명</span>
+            </div>
+            <div style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(task.title)}</div>
+          </button>
+          <div class="${members.length >= 3 ? "agent-grid-3" : "agent-grid-auto"}" style="width:100%">
+            ${members.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+          </div>
+        </div>`;
+    }).join("");
+
+    const unassignedHtml = unassignedTasks.length > 0 ? `<div class="header-task-chips">${unassignedTasks.map(renderTaskChip).join("")}</div>` : "";
+    const standbyHtml = standby.length > 0 ? `
+      ${assignedTasks.length > 0 ? `<div class="sub-divider">작업 미배정 · ${standby.length}</div>` : ""}
+      <div class="${standby.length >= 3 ? "agent-grid-3" : "agent-grid-auto"}">
+        ${standby.map((a) => renderAgentCard(a, proj, { showTab: false, showTaskTag: false, dimmed: isAgentDimmed(a), hotRecipient: hotRecipients.has(a.id) })).join("")}
+      </div>` : "";
+
+    headerTasksHtml = unassignedHtml;
+    bodyHtml = squadsHtml + standbyHtml;
+  }
+
+  const filesHtml = proj.files.length > 0 ? `
+    <div class="file-row">
+      ${proj.files.map((f) => {
+        const fDim = (state.problemsOnly && !problems.fileIds.has(f.id))
+          || (state.focusedTaskId != null && !f.editors.some((eid) => {
+            const t = proj.tasks.find((x) => x.id === state.focusedTaskId);
+            return t && t.on.includes(eid);
+          }));
+        const isSel = state.selected.type === "file" && state.selected.id === f.id;
+        return `
+          <button type="button" class="file-pill ${f.overlap ? "overlap" : ""} ${isSel ? "selected" : ""} ${fDim ? "dimmed" : ""}" data-file-id="${f.id}">
+            <div>
+              <strong class="mono">${escapeHtml(f.basename)}</strong>
+              <small class="mono">${escapeHtml(f.dir)}</small>
+            </div>
+            ${f.overlap ? `<span class="pill pill-danger tabular">겹침 ${f.editors.length}</span>` : ""}
+          </button>`;
+      }).join("")}
+    </div>` : "";
+
+  return `
+    <section class="proj-zone" data-project-zone="${proj.id}">
+      <div class="proj-head">
+        <div class="proj-head-left">
+          <strong class="proj-title">${escapeHtml(proj.name)}</strong>
+          <span class="pill tabular">에이전트 ${proj.agents.length}</span>
+          ${workingCount > 0 ? `<span class="pill pill-accent tabular">작업 중 ${workingCount}</span>` : ""}
+          ${blockedCount > 0 ? `<span class="pill pill-danger tabular">막힘 ${blockedCount}</span>` : ""}
+          ${overlapCount > 0 ? `<span class="pill pill-danger tabular">겹침 ${overlapCount}</span>` : ""}
+        </div>
+        ${headerTasksHtml}
+      </div>
+      ${bodyHtml}
+      ${filesHtml}
+    </section>`;
+}
+
+function drawConnections(projects, messages, problems) {
+  const stage = document.getElementById("stage-canvas");
+  const svg = document.getElementById("stage-svg");
+  const badgeLayer = document.getElementById("msg-badge-layer");
+  if(!stage || !svg || !badgeLayer) return;
+
+  const base = stage.getBoundingClientRect();
+  const rectOf = (sel) => {
+    const el = stage.querySelector(sel);
+    if(!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+  };
+
+  let paths = `
+    <defs>
+      <marker id="ah-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)" />
+      </marker>
+      <marker id="ah-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)" />
+      </marker>
+    </defs>`;
+  let badges = "";
+
+  // 1. Baseline v2: Task node -> Agent orthogonal lines
+  if(state.variant === "v2") {
+    for(const proj of projects) {
+      for(const task of proj.tasks) {
+        const tr = rectOf(`[data-task-node="${task.id}"]`);
+        if(!tr) continue;
+        for(const aid of task.on) {
+          const ar = rectOf(`[data-agent-id="${aid}"]`);
+          if(!ar) continue;
+          const sx = tr.x + tr.w / 2;
+          const sy = tr.y + tr.h;
+          const tx = ar.x + ar.w / 2;
+          const ty = ar.y;
+          const midY = sy + 12;
+          const dim = state.problemsOnly && !problems.agentIds.has(aid);
+          paths += `<path d="M ${sx} ${sy} L ${sx} ${midY} L ${tx} ${midY} L ${tx} ${ty}" fill="none" stroke="var(--accent)" stroke-width="1.6" opacity="${dim ? 0.12 : 0.65}" />`;
+        }
+      }
+    }
+  }
+
+  // 2. Agent -> File connectors
+  for(const proj of projects) {
+    for(const file of proj.files) {
+      const fr = rectOf(`[data-file-id="${file.id}"]`);
+      if(!fr) continue;
+      for(const eid of file.editors) {
+        const ar = rectOf(`[data-agent-id="${eid}"]`);
+        if(!ar) continue;
+        const sx = ar.x + ar.w / 2;
+        const sy = ar.y + ar.h;
+        const tx = fr.x + fr.w / 2;
+        const ty = fr.y;
+        const my = sy + (ty - sy) * 0.55;
+        const dim = state.problemsOnly && !problems.fileIds.has(file.id);
+        const stroke = file.overlap ? "var(--danger)" : "var(--muted)";
+        paths += `<path d="M ${sx} ${sy} L ${sx} ${my} L ${tx} ${my} L ${tx} ${ty}" fill="none" stroke="${stroke}" stroke-width="${file.overlap ? 1.9 : 1.3}" stroke-dasharray="4 4" opacity="${dim ? 0.12 : file.overlap ? 0.92 : 0.55}" />`;
+      }
+    }
+  }
+
+  // 3. Agent <-> Agent overhead message arcs
+  messages.forEach((m, idx) => {
+    const sr = rectOf(`[data-agent-id="${m.from}"]`);
+    const tr = rectOf(`[data-agent-id="${m.to}"]`);
+    if(!sr || !tr) return;
+    const goingRight = tr.x >= sr.x;
+    const x0 = goingRight ? sr.x + sr.w * 0.8 : sr.x + sr.w * 0.2;
+    const x3 = goingRight ? tr.x + tr.w * 0.2 : tr.x + tr.w * 0.8;
+    const y0 = sr.y;
+    const y3 = tr.y;
+    const cy = Math.min(y0, y3) - 18 - (idx % 2) * 8;
+    const x1 = x0 + (x3 - x0) * 0.25;
+    const x2 = x0 + (x3 - x0) * 0.75;
+    const dim = (state.problemsOnly && !m.hot)
+      || (state.focusedTaskId != null && !projects.some((p) => p.tasks.some((t) => t.id === state.focusedTaskId && t.on.includes(m.from) && t.on.includes(m.to))));
+    const stroke = m.hot ? "var(--accent)" : "var(--muted)";
+    const marker = m.hot ? "url(#ah-accent)" : "url(#ah-muted)";
+    paths += `<path d="M ${x0} ${y0} C ${x1} ${cy}, ${x2} ${cy}, ${x3} ${y3}" fill="none" stroke="${stroke}" stroke-width="${m.hot ? 2.2 : 1.4}" marker-end="${marker}" opacity="${dim ? 0.12 : m.hot ? 0.96 : 0.52}" />`;
+
+    if(m.hot) {
+      const mx = (x0 + x3) / 2;
+      const my = 0.125 * y0 + 0.75 * cy + 0.125 * y3;
+      badges += `<button type="button" class="msg-pill ${dim ? "dimmed" : ""}" data-msg-id="${m.id}" style="left:${mx}px;top:${my}px">질문 · 미확인</button>`;
+    }
+  });
+
+  svg.innerHTML = paths;
+  badgeLayer.innerHTML = badges;
+}
+
+function renderInspector() {
+  const el = document.getElementById("inspector");
+  const sel = state.selected;
+  if(sel.type === "agent") {
+    const found = findAgent(sel.id);
+    if(found) {
+      const { agent, project } = found;
+      const tasks = getAgentTasks(agent.id, project);
+      el.innerHTML = `
+        <div class="ins-head"><strong>${escapeHtml(agent.name)}</strong>${statusTagHtml(agent.status)}</div>
+        <div class="ins-card">
+          <h3>현재 작업 및 역할</h3>
+          <p><strong>${tasks.length > 0 ? `#${tasks[0].id} ${escapeHtml(tasks[0].title)}` : "배정된 작업 없음"}</strong></p>
+          <p style="color:var(--muted)">역할: ${escapeHtml(agent.role)}</p>
+          ${agent.blocker ? `<div class="ag-blocker">막힘: ${escapeHtml(agent.blocker)}</div>` : `<p>${escapeHtml(agent.work)}</p>`}
+        </div>
+        <div class="ins-card">
+          <h3>세션 요약</h3>
+          <div class="ins-chips">
+            <span class="pill">${escapeHtml(agent.client)}</span>
+            <span class="pill">${escapeHtml(project.name)}</span>
+            ${agent.tokens ? `<span class="pill tabular">ctx ${escapeHtml(agent.tokens)}</span>` : ""}
+          </div>
+        </div>`;
+      return;
+    }
+  }
+  if(sel.type === "task") {
+    const found = findTask(sel.id);
+    if(found) {
+      const { task, project } = found;
+      const members = project.agents.filter((a) => task.on.includes(a.id));
+      el.innerHTML = `
+        <div class="ins-head"><strong>#${task.id} 작업 상세</strong><span class="pill pill-accent">${task.status === "waiting" ? "대기 중" : "진행 중"}</span></div>
+        <div class="ins-card">
+          <h3>작업 제목</h3>
+          <p><strong>${escapeHtml(task.title)}</strong></p>
+          ${task.waitingOn ? `<p style="color:var(--warning-soft-fg)">대기 사유: ${escapeHtml(task.waitingOn)}</p>` : ""}
+        </div>
+        <div class="ins-card">
+          <h3>담당 에이전트 (${members.length}명)</h3>
+          <div class="ins-chips">
+            ${members.length === 0 ? `<span style="color:var(--muted)">배정된 에이전트 없음</span>` : members.map((m) => `<button type="button" class="tb-btn" data-agent-id="${m.id}">${escapeHtml(m.name)}</button>`).join("")}
+          </div>
+        </div>`;
+      return;
+    }
+  }
+  if(sel.type === "file") {
+    const found = findFile(sel.id);
+    if(found) {
+      const { file, project } = found;
+      const editors = project.agents.filter((a) => file.editors.includes(a.id));
+      el.innerHTML = `
+        <div class="ins-head"><strong class="mono">${escapeHtml(file.basename)}</strong>${file.overlap ? `<span class="pill pill-danger">겹침 ${editors.length}</span>` : ""}</div>
+        <div class="ins-card">
+          <h3>파일 경로</h3>
+          <p class="mono" style="font-size:11.5px">${escapeHtml(file.path)}</p>
+        </div>
+        <div class="ins-card">
+          <h3>편집 중인 에이전트 (${editors.length})</h3>
+          ${file.overlap ? `<div class="ag-blocker">둘 이상의 에이전트가 같은 파일을 편집하고 있습니다.</div>` : ""}
+          <div class="ins-chips">
+            ${editors.map((e) => `<button type="button" class="tb-btn" data-agent-id="${e.id}">${escapeHtml(e.name)}</button>`).join("")}
+          </div>
+        </div>`;
+      return;
+    }
+  }
+  if(sel.type === "message") {
+    const m = getDataset().messages.find((x) => x.id === sel.id);
+    if(m) {
+      el.innerHTML = `
+        <div class="ins-head"><strong>메시지 #${m.id}</strong><span class="pill pill-accent">${m.kind === "question" ? "질문" : "메모"}</span></div>
+        <div class="ins-card">
+          <h3>${escapeHtml(m.fromName)} → ${escapeHtml(m.toName)}</h3>
+          <p>${escapeHtml(m.text)}</p>
+        </div>`;
+      return;
+    }
+  }
+}
+
+function render() {
+  const ds = getDataset();
+  const projects = getScopedProjects();
+  const problems = computeProblems(projects, ds.messages);
+  const hotRecipients = new Set(ds.messages.filter((m) => m.hot).map((m) => m.to));
+
+  // Active variant summary
+  const meta = VARIANT_META[state.variant];
+  document.getElementById("active-note").innerHTML = `<strong>${escapeHtml(meta.title)}</strong><span>${escapeHtml(meta.desc)}</span>`;
+
+  // Sync top buttons & tradeoff highlight
+  document.querySelectorAll("[data-variant]").forEach((b) => b.classList.toggle("active", b.dataset.variant === state.variant));
+  document.querySelectorAll("[data-dataset]").forEach((b) => b.classList.toggle("active", b.dataset.dataset === state.dataset));
+  document.querySelectorAll("#tradeoff-body tr").forEach((tr) => tr.classList.toggle("row-active", tr.dataset.row === state.variant));
+
+  // Left rail counts & projects
+  const totalAgents = ds.projects.reduce((s, p) => s + p.agents.length, 0);
+  const totalTasks = ds.projects.reduce((s, p) => s + p.tasks.length, 0);
+  document.getElementById("rail-total").textContent = String(totalAgents);
+  document.getElementById("rail-tasks").textContent = String(totalTasks);
+  document.getElementById("scope-label").textContent = state.projectFilter === "all" ? "전체 프로젝트" : state.projectFilter;
+
+  const railProjects = document.getElementById("rail-projects");
+  railProjects.innerHTML = `
+    <button type="button" class="rail-item ${state.projectFilter === "all" ? "active" : ""}" data-proj-filter="all">
+      <span>전체 프로젝트</span>
+      <span class="rail-count tabular">${totalAgents}</span>
+    </button>
+    ${ds.projects.map((p) => {
+      const hasBlocked = p.agents.some((a) => a.status === "blocked");
+      return `
+        <button type="button" class="rail-item ${state.projectFilter === p.id ? "active" : ""}" data-proj-filter="${p.id}">
+          <span>${escapeHtml(p.name)}</span>
+          <span class="rail-count tabular">${hasBlocked ? `<i class="dot-danger"></i>` : ""}${p.agents.length}</span>
+        </button>`;
+    }).join("")}`;
+
+  // Legend tailored to active variant
+  const legendEl = document.getElementById("graph-legend");
+  if(state.variant === "opt1" || state.variant === "opt13") {
+    legendEl.innerHTML = `
+      <span><i class="lg-frame"></i>작업 그룹 영역</span>
+      <span><i class="lg-line lg-dash"></i>편집 겹침</span>
+      <span><i class="lg-line"></i>메시지 흐름</span>`;
+  }
+  else {
+    legendEl.innerHTML = `
+      <span><i class="lg-line"></i>${state.variant === "v2" ? "작업 연결 · 메시지" : "메시지 흐름"}</span>
+      <span><i class="lg-line lg-dash"></i>편집 겹침</span>`;
+  }
+
+  document.getElementById("problem-count").textContent = String(problems.count);
+  document.getElementById("btn-problems").classList.toggle("active", state.problemsOnly);
+  document.getElementById("btn-clear-focus").hidden = state.focusedTaskId == null;
+
+  // Render canvas zones (pack smaller projects side-by-side in a shelf)
+  const stage = document.getElementById("stage-canvas");
+  let zonesHtml = "";
+  if(projects.length > 2) {
+    zonesHtml += renderProjectZone(projects[0], problems, hotRecipients);
+    zonesHtml += `<div class="proj-row-shelf">${projects.slice(1).map((p) => renderProjectZone(p, problems, hotRecipients)).join("")}</div>`;
+  }
+  else {
+    zonesHtml = projects.map((p) => renderProjectZone(p, problems, hotRecipients)).join("");
+  }
+
+  stage.innerHTML = `<svg class="svg-overlay" id="stage-svg"></svg><div class="msg-badge-layer" id="msg-badge-layer"></div>${zonesHtml}`;
+
+  // Live footer
+  document.getElementById("live-footer").innerHTML = `
+    <span style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--fg)"><i class="live-dot"></i>최근 흐름</span>
+    ${ds.messages.map((m) => `<button type="button" class="live-chip" data-msg-id="${m.id}">${escapeHtml(m.fromName.split(" ").pop())} → ${escapeHtml(m.toName.split(" ").pop())} · ${m.kind === "question" ? "질문" : "메모"}</button>`).join("")}`;
+
+  renderInspector();
+  requestAnimationFrame(() => drawConnections(projects, ds.messages, problems));
+}
+
+// Event delegation
+document.addEventListener("click", (e) => {
+  const vBtn = e.target.closest("[data-variant]");
+  if(vBtn) {
+    state.variant = vBtn.dataset.variant;
+    state.focusedTaskId = null;
+    render();
+    return;
+  }
+  const dsBtn = e.target.closest("[data-dataset]");
+  if(dsBtn) {
+    state.dataset = dsBtn.dataset.dataset;
+    state.projectFilter = "all";
+    state.focusedTaskId = null;
+    state.problemsOnly = false;
+    state.selected = { type: "agent", id: state.dataset === "large" ? "pf_clean" : "c_d1" };
+    render();
+    return;
+  }
+  const themeBtn = e.target.closest("[data-theme]");
+  if(themeBtn) {
+    const dark = themeBtn.dataset.theme === "dark";
+    document.documentElement.classList.toggle("dark", dark);
+    document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("active", b === themeBtn));
+    return;
+  }
+  const projBtn = e.target.closest("[data-proj-filter]");
+  if(projBtn) {
+    state.projectFilter = projBtn.dataset.projFilter;
+    state.focusedTaskId = null;
+    render();
+    return;
+  }
+  if(e.target.closest("#btn-problems")) {
+    state.problemsOnly = !state.problemsOnly;
+    render();
+    return;
+  }
+  if(e.target.closest("#btn-clear-focus")) {
+    state.focusedTaskId = null;
+    render();
+    return;
+  }
+  const taskTrigger = e.target.closest("[data-task-focus]");
+  if(taskTrigger) {
+    e.stopPropagation();
+    const tid = Number(taskTrigger.dataset.taskFocus);
+    state.focusedTaskId = state.focusedTaskId === tid ? null : tid;
+    state.selected = { type: "task", id: tid };
+    render();
+    return;
+  }
+  const agentEl = e.target.closest("[data-agent-id]");
+  if(agentEl) {
+    state.selected = { type: "agent", id: agentEl.dataset.agentId };
+    render();
+    return;
+  }
+  const fileEl = e.target.closest("[data-file-id]");
+  if(fileEl) {
+    state.selected = { type: "file", id: fileEl.dataset.fileId };
+    render();
+    return;
+  }
+  const msgEl = e.target.closest("[data-msg-id]");
+  if(msgEl) {
+    state.selected = { type: "message", id: Number(msgEl.dataset.msgId) };
+    render();
+  }
+});
+
+// URL query support (?variant=opt1|opt2|opt3|opt13|v2&dataset=large|small&theme=dark)
+const params = new URLSearchParams(window.location.search);
+if(params.get("variant") && VARIANT_META[params.get("variant")]) {
+  state.variant = params.get("variant");
+}
+if(params.get("dataset") && DATASETS[params.get("dataset")]) {
+  state.dataset = params.get("dataset");
+  state.selected = { type: "agent", id: state.dataset === "large" ? "pf_clean" : "c_d1" };
+}
+if(params.get("theme") === "dark") {
+  document.documentElement.classList.add("dark");
+  document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("active", b.dataset.theme === "dark"));
+}
+
+window.addEventListener("resize", () => {
+  const ds = getDataset();
+  const projects = getScopedProjects();
+  drawConnections(projects, ds.messages, computeProblems(projects, ds.messages));
+});
+
+render();
+</script>
+</body>
+</html>

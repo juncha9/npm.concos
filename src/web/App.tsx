@@ -443,10 +443,17 @@ export function App() {
 
         const rawMessages = searchResults ?? (overview?.messages ?? []);
         const scopedAgentIds = new Set(scopedAgentsAll.map((a) => a.agent_id));
+        const scopedAgentNames = new Set(scopedAgentsAll.map((a) => a.name));
         const visibleMessages = rawMessages.filter((msg) => {
             if(selectedProject !== "all" && scopedAgentIds.size > 0) {
-                const matchesSender = msg.from_id ? scopedAgentIds.has(msg.from_id) : false;
-                const matchesRecipient = !msg.to_name || msg.to_name === "전체" || (msg.to_ids ?? []).some((id) => scopedAgentIds.has(id));
+                const matchesSender = (msg.from_id ? scopedAgentIds.has(msg.from_id) : false)
+                    || scopedAgentNames.has(msg.from_name);
+                const matchesRecipient = !msg.to_name
+                    || msg.to_name === "전체"
+                    || (msg.to_agent_id ? scopedAgentIds.has(msg.to_agent_id) : false)
+                    || scopedAgentNames.has(msg.to_name)
+                    || (msg.to_ids ?? []).some((id) => scopedAgentIds.has(id))
+                    || (msg.recipients ?? []).some((rec) => scopedAgentNames.has(rec.name));
                 if(!matchesSender && !matchesRecipient) return false;
             }
             if(!messageKindFilter) return true;

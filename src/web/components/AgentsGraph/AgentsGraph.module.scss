@@ -1,13 +1,179 @@
 @use "@/_styles/imports" as *;
 
+/* Token-derived task accents (no hardcoded hex; reacts to light/dark automatically) */
+.tone_0 {
+    --tc: var(--accent);
+    --tc-soft: var(--accent-soft);
+    --tc-soft-fg: var(--accent-soft-foreground);
+}
+
+.tone_1 {
+    --tc: color-mix(in oklab, var(--accent) 56%, var(--danger));
+    --tc-soft: color-mix(in oklab, var(--accent) 11%, var(--danger-soft));
+    --tc-soft-fg: color-mix(in oklab, var(--accent-soft-foreground) 56%, var(--danger-soft-foreground));
+}
+
+.tone_2 {
+    --tc: var(--success);
+    --tc-soft: var(--success-soft);
+    --tc-soft-fg: var(--success-soft-foreground);
+}
+
+.tone_3 {
+    --tc: var(--warning);
+    --tc-soft: var(--warning-soft);
+    --tc-soft-fg: var(--warning-soft-foreground);
+}
+
 .graph_shell {
     position: relative;
     flex: 1;
     width: 100%;
     height: 100%;
     min-height: rem(520);
+    display: flex;
+    flex-direction: column;
     background: $color-background;
     overflow: hidden;
+}
+
+/* Single-row docked toolbar OUTSIDE the React Flow canvas so chrome never covers nodes */
+.toolbar {
+    flex: none;
+    min-height: rem(42);
+    padding: rem(5) $space-4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2 $space-3;
+    background: $color-surface;
+    border-bottom: 1px solid $color-divider;
+    z-index: 4;
+}
+
+.legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.lg_item {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
+    white-space: nowrap;
+}
+
+.lg_frame {
+    width: rem(14);
+    height: rem(10);
+    border-radius: rem(3);
+    border: 1.5px solid $color-primary;
+    background: $color-primary-soft;
+}
+
+.lg_line {
+    width: rem(16);
+    height: 0;
+    border-top: 2px solid $color-muted;
+}
+
+.lg_line_danger {
+    border-top-style: dashed;
+    border-color: $color-danger;
+}
+
+.lg_arc {
+    width: rem(16);
+    height: rem(8);
+    border-top: 2px solid $color-primary;
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+}
+
+.toolbar_controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: rem(4);
+    margin-left: auto;
+}
+
+.tb_btn {
+    height: rem(28);
+    min-height: rem(28);
+    padding: 0 rem(9);
+    font-size: $text-xs;
+    gap: rem(5);
+}
+
+.tb_icon_btn {
+    width: rem(28);
+    height: rem(28);
+    min-width: rem(28);
+    min-height: rem(28);
+}
+
+.tb_count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: rem(16);
+    height: rem(16);
+    padding: 0 rem(4);
+    border-radius: $radius-pill;
+    font-size: rem(10.5);
+    font-weight: 700;
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+}
+
+.tb_count_on {
+    background: color-mix(in oklab, #{$color-primary-fg} 22%, transparent);
+    color: $color-primary-fg;
+}
+
+.tb_dot {
+    width: rem(6);
+    height: rem(6);
+    border-radius: 50%;
+    background: $color-primary;
+}
+
+.tb_sep {
+    width: 1px;
+    height: rem(16);
+    background: $color-divider;
+    margin: 0 rem(3);
+}
+
+.zoom_group {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(1);
+    padding: 0 rem(2);
+    border-radius: $radius-md;
+    background: $color-surface-secondary;
+    border: 1px solid $color-border;
+}
+
+.zoom_pct {
+    min-width: rem(38);
+    text-align: center;
+    font-size: $text-xs;
+    font-weight: 600;
+    color: $color-font-sub;
+}
+
+/* Canvas viewport */
+.canvas_wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
 
     :global(.react-flow) {
         background: $color-background;
@@ -26,44 +192,26 @@
 
     :global(.react-flow__edge.concos-edge-overlap .react-flow__edge-path) {
         stroke: $color-danger;
-        stroke-width: 1.8;
-        opacity: 0.95;
-    }
-
-    :global(.react-flow__edge.concos-edge-task .react-flow__edge-path) {
-        opacity: 0.55;
-    }
-
-    :global(.react-flow__edge.concos-edge-working .react-flow__edge-path) {
-        stroke: $color-primary;
-        stroke-width: 1.7;
-        opacity: 0.88;
+        stroke-width: 2;
+        opacity: 0.94;
     }
 
     :global(.react-flow__edge.concos-edge-dim) {
-        opacity: 0.12;
+        opacity: 0.1;
     }
 
-    :global(.react-flow__edge-text) {
-        font-size: rem(10.5);
-        fill: $color-font-sub;
-        font-weight: 600;
-    }
-
-    :global(.react-flow__edge-textbg) {
-        fill: $color-surface;
-        stroke: $color-border;
-        stroke-width: 1;
+    :global(.react-flow__edgelabel-renderer) {
+        z-index: 12;
     }
 
     :global(.react-flow__minimap) {
-        bottom: rem(62);
+        bottom: $space-3;
         right: $space-3;
         border-radius: $radius-lg;
         overflow: hidden;
         border: 1px solid $color-border;
-        background: $color-surface;
-        box-shadow: 0 4px 16px color-mix(in oklab, #{$color-fg} 8%, transparent);
+        background: color-mix(in oklab, #{$color-surface} 94%, transparent);
+        box-shadow: 0 6px 20px color-mix(in oklab, #{$color-fg} 10%, transparent);
 
         @include mobile {
             display: none;
@@ -75,88 +223,7 @@
     }
 }
 
-.hud_top {
-    position: absolute;
-    top: $space-3;
-    left: $space-3;
-    right: $space-3;
-    z-index: 6;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: $space-2;
-    pointer-events: none;
-
-    > * {
-        pointer-events: auto;
-        max-width: 100%;
-    }
-}
-
-.legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: rem(4) $space-3;
-    padding: rem(6) $space-3;
-    border-radius: $radius-lg;
-    font-size: $text-xs;
-    color: $color-font-sub;
-    background: color-mix(in oklab, #{$color-surface} 92%, transparent);
-    border: 1px solid $color-border;
-
-    span {
-        display: inline-flex;
-        align-items: center;
-        gap: rem(5);
-        white-space: nowrap;
-    }
-}
-
-.lg_box {
-    width: rem(12);
-    height: rem(9);
-    border-radius: rem(3);
-    border: 1.5px solid $color-font-sub;
-}
-
-.lg_line {
-    width: rem(18);
-    height: 0;
-    border-top: 2px solid $color-font-sub;
-}
-
-.lg_line_danger {
-    border-top-style: dashed;
-    border-color: $color-danger;
-}
-
-.lg_line_accent {
-    border-color: $color-primary;
-}
-
-.viewbar {
-    margin-left: auto;
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: rem(4);
-    padding: rem(4);
-    border-radius: $radius-lg;
-    background: $color-surface;
-    border: 1px solid $color-border;
-    box-shadow: 0 4px 14px color-mix(in oklab, #{$color-fg} 7%, transparent);
-}
-
-.vb_sep {
-    width: 1px;
-    height: rem(18);
-    background: $color-border;
-    margin: 0 rem(2);
-}
-
-/* Custom Nodes */
+/* Handles */
 .handle_hidden {
     width: 1px;
     height: 1px;
@@ -167,45 +234,175 @@
     pointer-events: none;
 }
 
+/* Project Zone Island */
 .lane {
-    border-radius: $radius-xl;
-    border: 1px dashed $color-border;
-    background: color-mix(in oklab, #{$color-surface-secondary} 72%, transparent);
+    position: relative;
+    border-radius: rem(16);
+    border: 1px solid color-mix(in oklab, #{$color-border} 92%, transparent);
+    background: color-mix(in oklab, #{$color-surface-secondary} 58%, #{$color-background});
     pointer-events: none;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.16s ease;
 }
 
 .lane_header {
     display: flex;
+    flex-direction: column;
+    gap: rem(8);
+    padding: rem(11) rem(18) rem(10);
+    border-bottom: 1px solid color-mix(in oklab, #{$color-divider} 75%, transparent);
+}
+
+.lane_head_top {
+    display: flex;
     align-items: center;
-    gap: $space-2;
-    padding: $space-3 $space-4;
-    font-size: $text-sm;
+    gap: rem(8);
+}
+
+.lane_icon {
+    color: $color-font-sub;
+    flex-shrink: 0;
 }
 
 .lane_title {
+    font-size: $text-sm;
     font-weight: 700;
     color: $color-font;
+    letter-spacing: -0.01em;
 }
 
-.lane_count {
-    font-size: $text-xs;
+.lane_pill {
+    display: inline-flex;
+    align-items: center;
+    padding: rem(2) rem(7);
+    border-radius: $radius-pill;
+    font-size: rem(11);
+    font-weight: 600;
+    color: $color-font-sub;
+    background: color-mix(in oklab, #{$color-surface} 85%, transparent);
+    border: 1px solid color-mix(in oklab, #{$color-border} 80%, transparent);
+}
+
+.lane_pill_accent {
+    color: $color-primary-soft-fg;
+    background: $color-primary-soft;
+    border-color: color-mix(in oklab, #{$color-primary} 22%, transparent);
+}
+
+.lane_pill_danger {
+    color: $color-danger-soft-fg;
+    background: $color-danger-soft;
+    border-color: color-mix(in oklab, #{$color-danger} 28%, transparent);
+}
+
+/* Solo & unassigned task chips inside the project header */
+.lane_tasks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: rem(6);
+    pointer-events: auto;
+}
+
+.lane_task_chip {
+    pointer-events: auto;
+    border: 1px solid color-mix(in oklab, var(--tc) 34%, #{$color-border});
+    background: $color-surface;
+    color: $color-font;
+    border-radius: $radius-pill;
+    padding: rem(3) rem(9);
+    font-size: rem(11);
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: rem(5);
+    cursor: pointer;
+    max-width: rem(270);
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+
+    &:hover {
+        border-color: var(--tc);
+        background: var(--tc-soft);
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 2px;
+    }
+}
+
+.lane_task_unassigned {
+    border-style: dashed;
     color: $color-font-sub;
 }
 
-.lane_blocked {
-    font-size: $text-xs;
-    font-weight: 700;
-    color: $color-danger;
+.lane_task_active {
+    border-color: var(--tc);
+    background: var(--tc-soft);
+    color: var(--tc-soft-fg);
 }
 
-.node_file {
-    width: rem(204);
+.tc_dot {
+    width: rem(7);
+    height: rem(7);
+    border-radius: 50%;
+    background: var(--tc);
+    flex-shrink: 0;
+}
+
+.lane_task_title {
+    @include truncate(1);
+}
+
+.lane_task_meta {
+    font-size: rem(10.5);
+    color: $color-font-sub;
+    flex-shrink: 0;
+}
+
+.standby_divider {
+    position: absolute;
+    left: rem(20);
+    right: rem(20);
+    border-top: 1px dashed color-mix(in oklab, #{$color-border} 90%, transparent);
+    display: flex;
+    align-items: center;
+    pointer-events: none;
+}
+
+.standby_label {
+    position: relative;
+    top: rem(-10);
+    padding: 0 rem(8) 0 0;
+    font-size: rem(11);
+    font-weight: 600;
+    color: $color-font-sub;
+    background: color-mix(in oklab, #{$color-surface-secondary} 66%, #{$color-background});
+}
+
+/* Multi-agent Task Group Frame (Option 1 enclosure) */
+.task_frame {
+    position: relative;
+    border-radius: rem(13);
+    border: 1.5px solid color-mix(in oklab, var(--tc) 38%, #{$color-border});
+    background: color-mix(in oklab, var(--tc-soft) 42%, #{$color-surface});
+    pointer-events: none;
+    transition: opacity 0.16s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.task_frame_active {
+    border-color: var(--tc);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--tc) 26%, transparent);
+}
+
+.task_frame_head {
+    pointer-events: auto;
+    width: 100%;
     height: rem(38);
-    padding: 0 $space-3;
-    border-radius: $radius-md;
-    border: 1px solid $color-border;
-    background: $color-surface;
+    padding: 0 rem(14);
+    border: 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--tc) 18%, #{$color-divider});
+    border-radius: rem(11) rem(11) 0 0;
+    background: color-mix(in oklab, var(--tc-soft) 55%, transparent);
     color: $color-font;
     display: flex;
     align-items: center;
@@ -213,54 +410,99 @@
     gap: $space-2;
     cursor: pointer;
     text-align: left;
-    transition: border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 
-    &:hover {
-        border-color: color-mix(in oklab, #{$color-primary} 55%, #{$color-border});
+    &:hover .tf_title {
+        text-decoration: underline;
     }
 
     &:focus-visible {
         outline: 2px solid $color-primary;
-        outline-offset: 2px;
+        outline-offset: -2px;
     }
 }
 
-.node_file_overlap {
-    border-color: $color-danger;
-    background: color-mix(in oklab, #{$color-danger} 7%, #{$color-surface});
+.tf_left {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(7);
+    min-width: 0;
 }
 
-.file_name {
-    font-size: $text-sm;
+.tf_id {
+    flex-shrink: 0;
+    padding: rem(2) rem(7);
+    border-radius: rem(6);
+    font-size: rem(11);
+    font-weight: 700;
+    background: var(--tc);
+    color: $color-primary-fg;
+}
+
+.tf_title {
+    font-size: rem(12.5);
+    font-weight: 700;
+    color: $color-font;
     @include truncate(1);
 }
 
-.file_badge {
-    font-size: $text-xs;
-    font-weight: 700;
-    color: $color-danger;
+.tf_right {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
     flex-shrink: 0;
 }
 
+.tf_wait {
+    font-size: rem(11);
+    font-weight: 600;
+    color: $color-warning-soft-fg;
+    max-width: rem(160);
+    @include truncate(1);
+}
+
+.tf_count {
+    font-size: rem(11);
+    font-weight: 600;
+    padding: rem(2) rem(7);
+    border-radius: $radius-pill;
+    background: color-mix(in oklab, #{$color-surface} 85%, transparent);
+    border: 1px solid color-mix(in oklab, #{$color-border} 80%, transparent);
+    color: $color-font-sub;
+}
+
+/* Agent Telemetry Card (left status rail + rich role/activity + context bar) */
 .node_agent {
     position: relative;
-    width: rem(232);
-    min-height: rem(68);
-    padding: $space-2 $space-3;
-    border-radius: $radius-lg;
+    width: rem(248);
+    height: rem(112);
+    padding: rem(10) rem(12) rem(9) rem(14);
+    border-radius: rem(12);
     border: 1px solid $color-border;
     background: $color-surface;
     color: $color-font;
     display: flex;
     flex-direction: column;
-    justify-content: center;
+    justify-content: space-between;
     gap: rem(6);
     cursor: pointer;
     text-align: left;
+    overflow: hidden;
+    box-shadow: 0 2px 10px color-mix(in oklab, #{$color-fg} 6%, transparent);
     transition: border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
+
+    &::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: rem(3.5);
+        background: $color-border;
+    }
 
     &:hover {
         border-color: color-mix(in oklab, #{$color-primary} 55%, #{$color-border});
+        box-shadow: 0 5px 16px color-mix(in oklab, #{$color-fg} 10%, transparent);
     }
 
     &:focus-visible {
@@ -269,8 +511,28 @@
     }
 }
 
+.rail_accent::before {
+    background: $color-primary;
+}
+
+.rail_warning::before {
+    background: $color-warning;
+}
+
+.rail_danger::before {
+    background: $color-danger;
+}
+
+.rail_success::before {
+    background: $color-success;
+}
+
+.rail_muted::before {
+    background: color-mix(in oklab, #{$color-muted} 55%, transparent);
+}
+
 .node_agent_blocked {
-    border-left: 4px solid $color-danger;
+    border-color: $color-danger-a35;
 }
 
 .node_agent_question {
@@ -288,7 +550,7 @@
         box-shadow: 0 0 0 2px color-mix(in oklab, #{$color-primary} 38%, transparent);
     }
     50% {
-        box-shadow: 0 0 0 6px color-mix(in oklab, #{$color-primary} 22%, transparent);
+        box-shadow: 0 0 0 5px color-mix(in oklab, #{$color-primary} 20%, transparent);
     }
 }
 
@@ -303,38 +565,176 @@
 .agent_name {
     font-size: $text-base;
     font-weight: 700;
+    color: $color-font;
+    letter-spacing: -0.01em;
     @include truncate(1);
 }
 
-.agent_meta {
+.agent_body {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    align-items: center;
-    gap: $space-2;
+    flex-direction: column;
+    justify-content: center;
+    gap: rem(2);
+}
+
+.agent_role {
+    font-size: rem(11);
+    font-weight: 600;
+    color: $color-font-sub;
+    @include truncate(1);
+}
+
+.agent_activity {
+    font-size: $text-xs;
+    color: $color-font;
+    line-height: 1.35;
+    @include truncate(1);
+}
+
+.agent_idle_note {
     font-size: $text-xs;
     color: $color-font-sub;
     @include truncate(1);
 }
 
-.agent_pending {
-    color: $color-primary;
-    font-weight: 700;
+.agent_blocker {
+    display: flex;
+    align-items: center;
+    gap: rem(5);
+    padding: rem(4) rem(7);
+    border-radius: $radius-md;
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+    font-size: rem(11.5);
+    font-weight: 600;
+    min-width: 0;
+
+    span {
+        @include truncate(1);
+    }
 }
 
-.node_task {
-    width: rem(232);
-    min-height: rem(54);
-    padding: $space-2 $space-3;
+.agent_blocker_icon {
+    flex-shrink: 0;
+}
+
+.agent_footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: rem(6);
+    padding-top: rem(5);
+    border-top: 1px solid color-mix(in oklab, #{$color-divider} 75%, transparent);
+    font-size: rem(11);
+    color: $color-font-sub;
+}
+
+.agent_foot_left {
+    display: flex;
+    align-items: center;
+    gap: rem(4);
+    min-width: 0;
+}
+
+.agent_client {
+    @include truncate(1);
+}
+
+.agent_task_tag {
+    flex-shrink: 0;
+    border: 1px solid color-mix(in oklab, var(--tc) 34%, transparent);
+    background: var(--tc-soft);
+    color: var(--tc-soft-fg);
+    border-radius: $radius-pill;
+    padding: rem(1) rem(6);
+    font-size: rem(10.5);
+    font-weight: 700;
+    cursor: pointer;
+    line-height: 1.35;
+
+    &:hover {
+        border-color: var(--tc);
+    }
+}
+
+.agent_chip {
+    flex-shrink: 0;
+    padding: rem(1) rem(5);
+    border-radius: $radius-pill;
+    font-size: rem(10.5);
+    font-weight: 600;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+}
+
+.agent_chip_accent {
+    background: $color-primary-soft;
+    color: $color-primary-soft-fg;
+}
+
+.agent_chip_danger {
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+}
+
+.agent_foot_right {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: rem(5);
+}
+
+.ctx_mini {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(5);
+    font-size: rem(11);
+    color: $color-font-sub;
+}
+
+.ctx_bar {
+    width: rem(32);
+    height: rem(4);
+    border-radius: $radius-pill;
+    background: color-mix(in oklab, #{$color-fg} 12%, transparent);
+    overflow: hidden;
+    display: inline-block;
+}
+
+.ctx_fill {
+    display: block;
+    height: 100%;
+    border-radius: $radius-pill;
+    background: $color-primary;
+}
+
+.ctx_fill_warn {
+    background: $color-warning;
+}
+
+.agent_ago {
+    font-size: rem(11);
+    color: $color-font-sub;
+}
+
+/* File Artifact Pill */
+.node_file {
+    width: rem(212);
+    height: rem(48);
+    padding: 0 rem(11);
     border-radius: rem(10);
     border: 1px solid $color-border;
     background: $color-surface;
     color: $color-font;
     display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: rem(3);
+    align-items: center;
+    gap: rem(8);
     cursor: pointer;
     text-align: left;
-    transition: border-color 0.15s ease, opacity 0.15s ease;
+    box-shadow: 0 2px 6px color-mix(in oklab, #{$color-fg} 4%, transparent);
+    transition: border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
 
     &:hover {
         border-color: color-mix(in oklab, #{$color-primary} 55%, #{$color-border});
@@ -346,56 +746,77 @@
     }
 }
 
-.node_task_waiting {
-    border-color: color-mix(in oklab, #{$color-warning} 60%, #{$color-border});
-    background: color-mix(in oklab, #{$color-warning} 10%, #{$color-surface});
+.node_file_overlap {
+    border-color: $color-danger;
+    background: color-mix(in oklab, #{$color-danger} 8%, #{$color-surface});
 }
 
-.node_task_unassigned {
-    border-style: dashed;
-}
-
-.task_sub {
-    display: flex;
-    align-items: center;
-    gap: rem(6);
-    font-size: $text-xs;
+.file_icon {
+    flex-shrink: 0;
     color: $color-font-sub;
 }
 
-.task_wait_tag {
-    color: $color-warning-soft-fg;
-    font-weight: 700;
+.file_icon_danger {
+    flex-shrink: 0;
+    color: $color-danger;
 }
 
-.task_title {
-    font-size: $text-sm;
-    font-weight: 600;
+.file_text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: rem(1);
+}
+
+.file_name {
+    font-size: $text-xs;
+    font-weight: 700;
+    color: $color-font;
     @include truncate(1);
 }
 
+.file_dir {
+    font-size: rem(10.5);
+    color: $color-font-sub;
+    @include truncate(1);
+}
+
+.file_badge {
+    font-size: rem(11);
+    font-weight: 700;
+    padding: rem(2) rem(6);
+    border-radius: $radius-pill;
+    background: $color-danger-soft;
+    color: $color-danger-soft-fg;
+    flex-shrink: 0;
+}
+
+/* Shared Selection & Spotlight Dimming */
 .node_selected {
     border-color: $color-primary !important;
-    box-shadow: 0 0 0 2px color-mix(in oklab, #{$color-primary} 30%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, #{$color-primary} 34%, transparent), 0 6px 18px color-mix(in oklab, #{$color-primary} 14%, transparent) !important;
 }
 
 .dimmed {
-    opacity: 0.14 !important;
+    opacity: 0.2 !important;
 }
 
+/* Message Unread Pill (crisp halo so it never muddies against edges) */
 .msg_badge {
     position: absolute;
+    z-index: 20;
     pointer-events: all;
-    border: 0;
+    border: 2px solid $color-background;
     border-radius: $radius-pill;
     padding: rem(2) rem(9);
-    font-size: $text-xs;
+    font-size: rem(11);
     font-weight: 700;
     background: $color-primary;
     color: $color-primary-fg;
     cursor: pointer;
     white-space: nowrap;
-    box-shadow: 0 2px 8px color-mix(in oklab, #{$color-primary} 35%, transparent);
+    box-shadow: 0 3px 10px color-mix(in oklab, #{$color-primary} 35%, transparent);
 
     &:focus-visible {
         outline: 2px solid $color-primary;
@@ -413,63 +834,54 @@
     z-index: 4;
 }
 
-/* Bottom docked 30-min sparkline + live event chips */
-.live_dock {
-    position: absolute;
-    left: $space-3;
-    right: $space-3;
-    bottom: $space-3;
-    z-index: 6;
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    padding: rem(6) $space-3;
-    border-radius: $radius-lg;
-    background: color-mix(in oklab, #{$color-surface} 94%, transparent);
-    border: 1px solid $color-border;
-    box-shadow: 0 4px 16px color-mix(in oklab, #{$color-fg} 7%, transparent);
-    overflow: hidden;
+/* Docked sleek bottom live-flow strip OUTSIDE React Flow so zero chrome ever covers a node */
+.footer_slot {
+    flex: none;
+    z-index: 4;
+
+    &:empty {
+        display: none;
+    }
 
     @include mobile {
         display: none;
     }
 }
 
-.spark_wrap {
+.live_footer {
+    min-height: rem(34);
+    padding: rem(4) $space-4;
     display: flex;
     align-items: center;
-    gap: rem(6);
-    padding-right: $space-2;
-    border-right: 1px solid $color-border;
-    flex-shrink: 0;
+    gap: $space-2;
+    background: $color-surface;
+    border-top: 1px solid $color-divider;
+    overflow: hidden;
 }
 
-.spark_label {
-    font-size: $text-xs;
-    color: $color-font-sub;
-    white-space: nowrap;
-}
-
-.spark_svg {
-    width: rem(92);
-    height: rem(22);
-    display: block;
-    flex-shrink: 0;
-}
-
-.live_head {
+.live_indicator {
     display: inline-flex;
     align-items: center;
     gap: rem(6);
-    font-size: $text-xs;
+    font-size: rem(11);
+    font-weight: 700;
     color: $color-font-sub;
     white-space: nowrap;
     flex-shrink: 0;
+    padding-right: rem(6);
+    border-right: 1px solid $color-divider;
+}
 
-    strong {
-        color: $color-font;
-        font-weight: 700;
-    }
+.live_dot {
+    width: rem(7);
+    height: rem(7);
+    border-radius: 50%;
+    background: $color-muted;
+}
+
+.live_dot_on {
+    background: $color-success;
+    box-shadow: 0 0 0 3px color-mix(in oklab, #{$color-success} 24%, transparent);
 }
 
 .live_list {
@@ -478,14 +890,9 @@
     padding: 0;
     display: flex;
     align-items: center;
-    gap: rem(6);
+    gap: rem(5);
     min-width: 0;
     overflow: hidden;
-}
-
-.live_empty {
-    font-size: $text-xs;
-    color: $color-font-sub;
 }
 
 .live_chip {
@@ -493,12 +900,12 @@
     background: $color-surface-secondary;
     color: $color-font;
     border-radius: $radius-pill;
-    padding: rem(3) rem(10);
-    font-size: $text-xs;
+    padding: rem(2) rem(9);
+    font-size: rem(11);
     cursor: pointer;
     display: inline-flex;
     align-items: center;
-    gap: rem(6);
+    gap: rem(5);
     white-space: nowrap;
 
     &:hover {
@@ -508,7 +915,7 @@
 
 .live_fresh .live_chip {
     background: $color-primary-soft;
-    color: $color-primary;
+    color: $color-primary-soft-fg;
     font-weight: 700;
 }
 
