@@ -41,6 +41,8 @@ export interface WebUiServerOptions {
     ticketTtlMs?: number;
     maxTickets?: number;
     now?: () => number;
+    /** Browsers signed in to the server before a restart (`WebUiServer.sessionHashes`). */
+    sessionHashes?: string[];
 }
 
 export interface WebUiServer {
@@ -49,5 +51,6 @@ export interface WebUiServer {
     readonly url: string;
     readonly connectedClientCount: () => number;
     issueTicket(): IssuedTicket;
+    sessionHashes(): string[];
     close(): Promise<void>;
 }

@@ -106,6 +106,17 @@ be found, concos shows the manual command instead.
 After success, concos closes the menu; open it again for the new board. A failed
 installation returns to the Runtime screen to retry.
 
+The background server switches to a newer installation by itself, however it was
+installed. It looks once a minute, and the web page's settings show the newer
+version while it waits. It restarts once the new version is seen a second time,
+starts correctly, and no request, secret prompt or wake is in progress. Web
+sign-ins carry over, and an open web page offers a refresh for its new files.
+Idle wake carries over as well: a waiting Claude Code session waits again on the
+new server. This starts with 1.8.0. To leave an older server, run
+`concos server restart` once; Claude Code sessions waiting at that moment can be
+woken again after their next turn. The server also holds the switch while a
+watch started by `concos-mcp-shim` 1.0.0 is open, until that session's next turn.
+
 Agent sessions need no restart. A running MCP server notices the newer
 installation at its next tool call, or within a minute while idle, and the agent
 keeps its card and handle. From 0.1.19 on the server loads the installed version

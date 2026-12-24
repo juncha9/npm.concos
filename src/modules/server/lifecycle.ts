@@ -342,6 +342,7 @@ export async function getServerStatus(dataDirectory: string = resolveDataDirecto
 export async function stopServer(
     dataDirectory: string = resolveDataDirectory(),
     timeoutMs: number = STOP_TIMEOUT_MS,
+    options: { restarting?: boolean } = {},
 ): Promise<{ stopped: boolean; pid: number | null }> {
     const info = await pingServer(dataDirectory, 1000);
     const pidRecord = readServerPid(dataDirectory);
@@ -355,7 +356,7 @@ export async function stopServer(
     }
 
     try {
-        await requestOnce("server.shutdown", undefined, { dataDirectory, timeoutMs: 2000 });
+        await requestOnce("server.shutdown", { restarting: options.restarting == true }, { dataDirectory, timeoutMs: 2000 });
     }
     catch {
         // server may close the socket as it shuts down
@@ -364,7 +365,8 @@ export async function stopServer(
     const deadline = Date.now() + timeoutMs;
     while(Date.now() < deadline) {
         const stillAlive = await pingServer(dataDirectory, 300);
-        if(stillAlive == null) {
+        // a client that came back first may have started the next server already
+        if(stillAlive == null || stillAlive.pid != targetPid) {
             if(targetPid == null || targetPid == process.pid || isRunning(targetPid) == false) {
                 return { stopped: true, pid: targetPid };
             }
@@ -377,6 +379,6 @@ export async function stopServer(
 
 export async function restartServer(options: EnsureServerOptions = {}): Promise<ServerInfo> {
     const dataDirectory = options.dataDirectory ?? resolveDataDirectory();
-    await stopServer(dataDirectory);
+    await stopServer(dataDirectory, STOP_TIMEOUT_MS, { restarting: true });
     return ensureServerRunning(options);
 }

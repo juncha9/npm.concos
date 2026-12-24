@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { pingServer, restartServer, stopServer } from "../src/modules/server/lifecycle";
@@ -209,6 +209,32 @@ describe("Rust concos-shim release binary E2E", () => {
         expect(stderr).not.toContain("ExperimentalWarning");
         expect(stderr.trim()).toMatch(/^concos:/);
         expect(stderr).toContain("Wake up via Rust shim");
+    }, E2E_TIMEOUT_MS);
+
+    it("(d2) keeps a Claude hook watch waiting across a server restart, then wakes it", async () => {
+        const timing = { dataDirectory, wakeIdleMs: 50, wakeWatchMs: 20_000 };
+        const first = await startServerDaemon(timing);
+        daemons.push(first);
+        const session = { session_id: "shim-claude-restart", cwd: workDirectory };
+        const prompted = await runShimAsync(["hook", "prompt", "--host", "claude"], JSON.stringify(session));
+        const agentId = /agent_id=([\w-]+)/.exec(prompted.stdout)![1];
+        await runShimAsync(["hook", "turn-end", "--host", "claude"], JSON.stringify({ ...session, stop_hook_active: false }));
+
+        const watch = runShimAsync(["hook", "watch", "--host", "claude"], JSON.stringify(session));
+        await vi.waitFor(() => expect(first.wakeHub.activeWaiterCount).toBe(1), { timeout: 5000 });
+        // the watch says it comes back, so a newer install may replace the server under it
+        expect(first.wakeHub.blocksRestart).toBe(false);
+
+        await stopServer(dataDirectory, 5000, { restarting: true });
+        const second = await startServerDaemon(timing);
+        daemons.push(second);
+        await vi.waitFor(() => expect(second.wakeHub.activeWaiterCount).toBe(1), { timeout: 10_000 });
+        second.boardService.sendMessage({ to: [agentId], kind: "question", text: "Wake up after the restart", senderName: "Master" });
+
+        const ended = await watch;
+        expect(ended.code).toBe(2);
+        expect(ended.stdout).toBe("");
+        expect(ended.stderr).toContain("Wake up after the restart");
     }, E2E_TIMEOUT_MS);
 
     it("(e)(f) measures live PrivateMemorySize < 10 MB and exits 0 immediately on stdin EOF", async () => {

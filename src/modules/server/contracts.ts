@@ -83,6 +83,8 @@ export interface ServerInfo {
     dataDirectory: string;
     ipcEndpoint: string;
     webUi: { enabled: boolean; url: string | null };
+    /** A newer concos installed under the running server, which it is about to give way to. Absent from servers before 1.8.0. */
+    newerVersion?: string | null;
 }
 
 export interface ServerPidRecord {
@@ -367,6 +369,8 @@ export interface WakeWaitPayload {
     clientPid?: number;
     idleMs?: number;
     watchMs?: number;
+    /** Time this wait already spent on servers before. Sent only by callers that wait again after a restart. */
+    waitedMs?: number;
 }
 
 export type WakeWaitResponse =
@@ -379,6 +383,8 @@ export interface WakeWaitAgentPayload {
     sessionId?: string;
     idleMs?: number;
     watchMs?: number;
+    /** As in `WakeWaitPayload`. */
+    waitedMs?: number;
 }
 
 export type WakeWaitAgentResponse =
@@ -389,10 +395,12 @@ export interface WebUiHandle {
     url: string;
     connectedClientCount?(): number;
     issueTicket(): { ticket: string; url: string; expiresAt: string };
+    /** Hashes of the signed-in browsers' session ids, for the server that comes after a restart. */
+    sessionHashes?(): string[];
     stop(): Promise<void>;
 }
 
 /** Optional plug-in slot for 1C to attach the opt-in web UI HTTP/WS server inside daemon.ts. */
 export interface WebUiRuntime {
-    start(backend: WebBoardBackend, settings: ConcosSettings): Promise<WebUiHandle>;
+    start(backend: WebBoardBackend, settings: ConcosSettings, sessionHashes?: string[]): Promise<WebUiHandle>;
 }

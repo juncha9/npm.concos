@@ -27,6 +27,8 @@ interface PendingWaiter {
     readonly watch: WakeWatch;
     readonly wakeCarries?: HostAdapter["wakeCarries"];
     readonly clearOnStop: boolean;
+    /** The caller waits again when the server restarts under it. */
+    readonly resumes: boolean;
     quietEnough: boolean;
     settled: boolean;
     idleTimer: NodeJS.Timeout | null;
@@ -34,6 +36,8 @@ interface PendingWaiter {
     keepAliveTimer: NodeJS.Timeout | null;
     finish: (response: WakeWaitAgentResponse) => void;
     cleanup: () => void;
+    /** Ends the wait here without answering it. */
+    abandon: () => void;
 }
 
 interface DirectWatcher {
@@ -118,6 +122,10 @@ export class WakeHub {
         if(event == null) {
             return { action: "stop" };
         }
+        // the client closed while the server restarted
+        if((payload.waitedMs ?? 0) > 0 && payload.clientPid != null && isRunning(payload.clientPid) == false) {
+            return { action: "stop" };
+        }
 
         const idleMs = payload.idleMs ?? this.defaultIdleMs;
         const watchMs = payload.watchMs ?? this.defaultWatchMs;
@@ -144,6 +152,7 @@ export class WakeHub {
             wakeCarries: adapter.wakeCarries,
             idleMs: idleMs,
             watchMs: watchMs,
+            waitedMs: payload.waitedMs,
             clientPid: payload.clientPid,
             clearOnStop: false,
             abortSignal: abortSignal,
@@ -188,6 +197,7 @@ export class WakeHub {
             wakeCarries: adapter?.wakeCarries,
             idleMs: idleMs,
             watchMs: watchMs,
+            waitedMs: payload.waitedMs,
             clearOnStop: true,
             abortSignal: abortSignal,
         });
@@ -198,11 +208,12 @@ export class WakeHub {
         wakeCarries?: HostAdapter["wakeCarries"];
         idleMs: number;
         watchMs: number;
+        waitedMs?: number;
         clientPid?: number;
         clearOnStop: boolean;
         abortSignal?: AbortSignal;
     }): Promise<WakeWaitAgentResponse> {
-        const { watch, wakeCarries, idleMs, watchMs, clientPid, clearOnStop, abortSignal } = params;
+        const { watch, wakeCarries, idleMs, watchMs, waitedMs, clientPid, clearOnStop, abortSignal } = params;
 
         // Replace any earlier waiter for this agent immediately
         this.cancelForAgent(watch.agentId);
@@ -215,6 +226,7 @@ export class WakeHub {
                 watch: watch,
                 wakeCarries: wakeCarries,
                 clearOnStop: clearOnStop,
+                resumes: waitedMs != null,
                 quietEnough: idleMs <= 0,
                 settled: false,
                 idleTimer: null,
@@ -222,12 +234,10 @@ export class WakeHub {
                 keepAliveTimer: null,
                 finish: () => undefined,
                 cleanup: () => undefined,
+                abandon: () => undefined,
             };
 
-            const finish = (response: WakeWaitAgentResponse): void => {
-                if(entry.settled == true) {
-                    return;
-                }
+            const settle = (): void => {
                 entry.settled = true;
                 if(entry.idleTimer != null) {
                     clearTimeout(entry.idleTimer);
@@ -245,6 +255,12 @@ export class WakeHub {
                 if(this.waiters.get(watch.agentId) == entry) {
                     this.waiters.delete(watch.agentId);
                 }
+            };
+            const finish = (response: WakeWaitAgentResponse): void => {
+                if(entry.settled == true) {
+                    return;
+                }
+                settle();
                 if(entry.clearOnStop == true && response.action == "stop") {
                     try {
                         this.store.clearWatch(watch);
@@ -257,6 +273,7 @@ export class WakeHub {
             };
             entry.finish = finish;
             entry.cleanup = () => finish({ action: "stop", reason: "replaced_or_ended" });
+            entry.abandon = settle;
 
             const onAbort = (): void => finish({ action: "stop", reason: "timeout" });
             abortSignal?.addEventListener("abort", onAbort, { once: true });
@@ -274,7 +291,7 @@ export class WakeHub {
 
             entry.expiryTimer = setTimeout(() => {
                 finish({ action: "stop", reason: "timeout" });
-            }, watchMs);
+            }, Math.max(0, watchMs - (waitedMs ?? 0)));
             entry.expiryTimer.unref();
 
             entry.keepAliveTimer = setInterval(() => {
@@ -455,13 +472,33 @@ export class WakeHub {
         return this.directWatchers.size;
     }
 
-    close(): void {
+    /** Whether a restart now would leave a session without its wake: a caller that will not wait again, or a wake on its way. */
+    get blocksRestart(): boolean {
+        for(const waiter of this.waiters.values()) {
+            if(waiter.resumes == false) {
+                return true;
+            }
+        }
+        for(const watcher of this.directWatchers.values()) {
+            if(watcher.delivering == true) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** `restarting`: waits whose callers come back go unanswered, since an answer would end them. */
+    close(restarting = false): void {
         if(this.closed == true) {
             return;
         }
         this.closed = true;
         this.unsubscribeBus();
         for(const waiter of [...this.waiters.values()]) {
+            if(restarting == true && waiter.resumes == true) {
+                waiter.abandon();
+                continue;
+            }
             waiter.cleanup();
         }
         this.waiters.clear();

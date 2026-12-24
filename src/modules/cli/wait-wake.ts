@@ -3,9 +3,9 @@ import { WAKE_WATCH_MS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import type { WakeWaitAgentPayload, WakeWaitAgentResponse } from "../server/contracts";
-import { IpcClient, IpcDisconnectedError } from "../server/ipc-client";
-import { resolveIpcEndpoint } from "../server/ipc-protocol";
+import { IpcDisconnectedError } from "../server/ipc-client";
 import { ensureServerRunning } from "../server/lifecycle";
+import { waitAcrossRestarts } from "../server/resumable-wait";
 import { RoomError } from "../store/room-error";
 
 const DEFAULT_WAIT_IDLE_SECONDS = 5;
@@ -96,16 +96,8 @@ export async function runWaitWake(args: string[], options: WaitWakeOptions = {})
     const dataDirectory = options.dataDirectory ?? resolveDataDirectory();
     await ensureServerRunning({ dataDirectory: dataDirectory });
 
-    const client = new IpcClient(resolveIpcEndpoint(dataDirectory));
-    let interrupted = false;
-    const isInterrupted = (): boolean => interrupted == true || options.signal?.aborted == true;
-
-    const cancel = (): void => {
-        interrupted = true;
-        client.close();
-    };
-
-    const onSignal = (): void => cancel();
+    const interruption = new AbortController();
+    const onSignal = (): void => interruption.abort();
     process.once("SIGINT", onSignal);
     process.once("SIGTERM", onSignal);
     options.signal?.addEventListener("abort", onSignal, { once: true });
@@ -114,17 +106,15 @@ export async function runWaitWake(args: string[], options: WaitWakeOptions = {})
         if(options.signal?.aborted == true) {
             return;
         }
-        await client.connect(3000);
-        if(isInterrupted() == true) {
-            return;
-        }
-
         const payload: WakeWaitAgentPayload = {
             ...target,
             idleMs: Math.round(idleSeconds * 1000),
             watchMs: Math.round(timeoutSeconds * 1000),
         };
-        const response = await client.call<WakeWaitAgentResponse>("wake.wait_agent", payload);
+        const response = await waitAcrossRestarts<WakeWaitAgentResponse>("wake.wait_agent", payload, {
+            dataDirectory: dataDirectory,
+            signal: interruption.signal,
+        });
         if(response.action == "wake") {
             stdout.write(`${response.text}\n`);
             return;
@@ -142,7 +132,7 @@ export async function runWaitWake(args: string[], options: WaitWakeOptions = {})
         }
     }
     catch(ex) {
-        if(isInterrupted() == true || ex instanceof IpcDisconnectedError) {
+        if(interruption.signal.aborted == true || ex instanceof IpcDisconnectedError) {
             return;
         }
         throw ex;
@@ -151,6 +141,5 @@ export async function runWaitWake(args: string[], options: WaitWakeOptions = {})
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
         options.signal?.removeEventListener("abort", onSignal);
-        client.close();
     }
 }

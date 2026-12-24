@@ -276,6 +276,12 @@ export function SettingsPanel({
                             <dt>버전 · PID</dt>
                             <dd className="tabular">v{server?.version || "-"} · PID {server?.pid ?? "-"}</dd>
                         </div>
+                        {server?.newerVersion != null && (
+                            <div>
+                                <dt>새로 설치된 버전</dt>
+                                <dd className="tabular">v{server.newerVersion} · 진행 중인 요청이 끝나면 자동으로 바뀝니다</dd>
+                            </div>
+                        )}
                         <div>
                             <dt>서버 연결 주소</dt>
                             <dd><code>{server?.ipcEndpoint || "-"}</code></dd>

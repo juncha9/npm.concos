@@ -112,6 +112,8 @@ export function App() {
     const taskFilterKey = `${selectedProject}\0${searchQuery.trim()}`;
 
     const [serverInfo, setServerInfo] = useState<ServerInfo | null>(null);
+    // the version this page's own files came with
+    const [pageVersion, setPageVersion] = useState<string | null>(null);
     const [overview, setOverview] = useState<OverviewData | null>(null);
     const [pendingSecrets, setPendingSecrets] = useState<PendingSecretItem[]>([]);
     const [clients, setClients] = useState<ClientStatusItem[] | null>(null);
@@ -273,6 +275,7 @@ export function App() {
             ]);
             setFetchError(null);
             setServerInfo(srv);
+            setPageVersion((known) => known ?? srv.version);
             setOverview(ov);
             const items = sec.items ?? [];
             setPendingSecrets(items);
@@ -944,6 +947,7 @@ export function App() {
                                 }
                             }}
                             connectionLost={connectionLost && webUiClosed === false}
+                            updatedVersion={serverInfo != null && pageVersion != null && serverInfo.version !== pageVersion ? serverInfo.version : null}
                             errorMessage={activeErrorMessage}
                             onDismissError={() => {
                                 setActionError(null);

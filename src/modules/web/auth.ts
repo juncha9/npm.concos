@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IssuedTicket } from "./types";
 
 export const SESSION_COOKIE_NAME = "concos_sid";
@@ -19,17 +19,23 @@ function safeEqualString(left: string, right: string): boolean {
     return timingSafeEqual(leftBuffer, rightBuffer);
 }
 
+function hashSessionId(sessionId: string): string {
+    return createHash("sha256").update(sessionId, "utf8").digest("hex");
+}
+
 export class WebAuthStore {
     private readonly tickets = new Map<string, TicketRecord>();
-    private readonly sessions = new Set<string>();
+    /** SHA-256 of each session id, so handing them to the next server gives no id away. */
+    private readonly sessions: Set<string>;
     private readonly ticketTtlMs: number;
     private readonly maxTickets: number;
     private readonly now: () => number;
 
-    constructor(options: { ticketTtlMs?: number; maxTickets?: number; now?: () => number } = {}) {
+    constructor(options: { ticketTtlMs?: number; maxTickets?: number; now?: () => number; sessionHashes?: string[] } = {}) {
         this.ticketTtlMs = options.ticketTtlMs ?? DEFAULT_TICKET_TTL_MS;
         this.maxTickets = options.maxTickets ?? DEFAULT_MAX_TICKETS;
         this.now = options.now ?? (() => Date.now());
+        this.sessions = new Set(options.sessionHashes ?? []);
     }
 
     issueTicket(baseUrl: string): IssuedTicket {
@@ -73,7 +79,7 @@ export class WebAuthStore {
             return null;
         }
         const sessionId = randomBytes(32).toString("hex");
-        this.sessions.add(sessionId);
+        this.sessions.add(hashSessionId(sessionId));
         return sessionId;
     }
 
@@ -81,13 +87,18 @@ export class WebAuthStore {
         if(sessionId == null || sessionId.length === 0) {
             return false;
         }
+        const candidate = hashSessionId(sessionId);
         let matched = false;
         for(const active of this.sessions) {
-            if(safeEqualString(active, sessionId) == true) {
+            if(safeEqualString(active, candidate) == true) {
                 matched = true;
             }
         }
         return matched;
+    }
+
+    sessionHashes(): string[] {
+        return [...this.sessions];
     }
 
     clear(): void {

@@ -147,6 +147,7 @@ export interface ServerInfo {
     version: string;
     pid?: number;
     ipcEndpoint?: string;
+    newerVersion?: string | null;
 }
 
 export interface PendingSecretItem {

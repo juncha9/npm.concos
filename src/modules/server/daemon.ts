@@ -9,6 +9,7 @@ import { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { getHostAdapter, HOST_ADAPTERS } from "../hooks/adapters";
 import { processHook } from "../hooks/handler";
 import type { HookEvent, HostAdapter } from "../hooks/types";
+import { InstalledVersion } from "../mcp/handoff";
 import type { ToolDefinition } from "../mcp/stdio-server";
 import { SecretPromptHub } from "../secrets/prompt-hub";
 import { createSecretsTools, SECRETS_INSTRUCTIONS } from "../secrets/secrets-tools";
@@ -35,21 +36,25 @@ import { ensureServerRunning, removeServerPid, writeServerPid } from "./lifecycl
 import { McpRouter } from "./mcp-router";
 import type { McpExtraModuleProvider, McpOpenInput, McpRequestInput, McpToolRunner } from "./mcp-router";
 import { resolveIpcEndpoint } from "./ipc-protocol";
+import { runsVersion, SelfReplacer } from "./self-replace";
+import type { SelfReplacerOptions } from "./self-replace";
 import { loadSettings } from "./settings";
 import { WakeHub } from "./wake-hub";
+import { leaveWebSessions, takeWebSessions } from "./web-session-handover";
 
 const DIRECT_WAKE_HOSTS = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null);
 
 export const DEFAULT_WEB_UI_PORT = 41270;
 
 const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
-    async start(backend, settings) {
+    async start(backend, settings, sessionHashes) {
         let server;
         if(settings.webUi.port === 0) {
             try {
                 server = await createWebUiServer({
                     backend: backend,
                     port: DEFAULT_WEB_UI_PORT,
+                    sessionHashes: sessionHashes,
                 });
             }
             catch(ex) {
@@ -59,6 +64,7 @@ const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
                 server = await createWebUiServer({
                     backend: backend,
                     port: 0,
+                    sessionHashes: sessionHashes,
                 });
             }
         }
@@ -66,12 +72,14 @@ const DEFAULT_WEB_UI_RUNTIME: WebUiRuntime = {
             server = await createWebUiServer({
                 backend: backend,
                 port: settings.webUi.port,
+                sessionHashes: sessionHashes,
             });
         }
         return {
             url: server.url,
             connectedClientCount: () => server.connectedClientCount(),
             issueTicket: () => server.issueTicket(),
+            sessionHashes: () => server.sessionHashes(),
             stop: () => server.close(),
         };
     },
@@ -104,6 +112,8 @@ export interface ServerDaemonOptions {
     heartbeatMs?: number;
     onShutdown?: () => void;
     onRestart?: () => Promise<void>;
+    /** Set for a server that gives way to a newer install by itself (`concos server run`). */
+    selfReplace?: Pick<SelfReplacerOptions, "installed" | "verify"> & { checkMs?: number };
 }
 
 export interface ServerDaemon {
@@ -139,6 +149,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     let settings: ConcosSettings = loadSettings(dataDirectory);
     let webUiHandle: WebUiHandle | null = null;
     let closed = false;
+    let replacer: SelfReplacer | null = null;
+    let handedSessions = takeWebSessions(dataDirectory);
 
     const getServerInfo = (): ServerInfo => ({
         version: CONCOS_VERSION,
@@ -150,6 +162,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             enabled: settings.webUi.enabled && webUiHandle != null,
             url: webUiHandle?.url ?? null,
         },
+        newerVersion: replacer?.newerVersion() ?? null,
     });
 
     const eventBus = new EventBus();
@@ -233,8 +246,17 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     };
 
     const mcpRouter = new McpRouter(store, eventBus, extraModules);
-    let closeDaemon: () => Promise<void> = async () => undefined;
+    let closeDaemon: (restarting?: boolean) => Promise<void> = async () => undefined;
     let reloadSettingsFn: () => Promise<ServerInfo> = async () => getServerInfo();
+
+    const restart = async (): Promise<void> => {
+        if(options.onRestart != null) {
+            await options.onRestart();
+            return;
+        }
+        await closeDaemon(true);
+        await ensureServerRunning({ dataDirectory: dataDirectory });
+    };
 
     const boardService = new BoardService(store, eventBus, getServerInfo, {
         homeDirectory: options.homeDirectory,
@@ -242,14 +264,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         secretPromptHub: secretPromptHub,
         reloadSettings: () => reloadSettingsFn(),
         stopServer: () => closeDaemon(),
-        restartServer: async () => {
-            if(options.onRestart != null) {
-                await options.onRestart();
-                return;
-            }
-            await closeDaemon();
-            await ensureServerRunning({ dataDirectory: dataDirectory });
-        },
+        restartServer: () => restart(),
     });
     boardServiceRef = boardService;
 
@@ -273,7 +288,8 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             webUiHandle = null;
             await old.stop();
         }
-        webUiHandle = await runtime.start(boardService, next);
+        webUiHandle = await runtime.start(boardService, next, handedSessions);
+        handedSessions = [];
     };
 
     const handleHookEvent = async (payload: HookEventPayload): Promise<HookEventResponse> => {
@@ -351,8 +367,9 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             case "server.ping":
                 return getServerInfo();
             case "server.shutdown": {
+                const restarting = (request.payload as { restarting?: unknown } | undefined)?.restarting == true;
                 setImmediate(() => {
-                    void closeDaemon();
+                    void closeDaemon(restarting);
                 });
                 return { stopping: true };
             }
@@ -447,14 +464,38 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     }, options.heartbeatMs ?? HEARTBEAT_INTERVAL_MS);
     heartbeatTimer.unref();
 
-    closeDaemon = async (): Promise<void> => {
+    let replaceTimer: NodeJS.Timeout | null = null;
+    if(options.selfReplace != null) {
+        const active = new SelfReplacer({
+            installed: options.selfReplace.installed,
+            verify: options.selfReplace.verify,
+            // every open wait is one of the unanswered requests
+            isQuiet: () => closed == false
+                && wakeHub.blocksRestart == false
+                && ipcServer.unansweredCount <= wakeHub.activeWaiterCount
+                && ipcServer.isSending == false
+                && secretPromptHub.listPending().length == 0,
+            replace: restart,
+            onFound: () => eventBus.emit("settings"),
+        });
+        replacer = active;
+        replaceTimer = setInterval(() => {
+            void active.check();
+        }, options.selfReplace.checkMs ?? HEARTBEAT_INTERVAL_MS);
+        replaceTimer.unref();
+    }
+
+    closeDaemon = async (restarting = false): Promise<void> => {
         if(closed == true) {
             return;
         }
         closed = true;
         clearInterval(heartbeatTimer);
+        if(replaceTimer != null) {
+            clearInterval(replaceTimer);
+        }
         unsubscribeBroadcast();
-        wakeHub.close();
+        wakeHub.close(restarting);
         docsManager.close();
         await secretPromptHub.close().catch((ex) => {
             logger.error(ex, "closing secret prompt hub failed");
@@ -462,6 +503,14 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         if(webUiHandle != null) {
             const handle = webUiHandle;
             webUiHandle = null;
+            if(restarting == true) {
+                try {
+                    leaveWebSessions(dataDirectory, handle.sessionHashes?.() ?? []);
+                }
+                catch(ex) {
+                    logger.warn(`signed-in browsers were not handed over: ${String(ex)}`);
+                }
+            }
             await handle.stop().catch((ex) => {
                 logger.error(ex, "stopping web UI failed");
             });
@@ -492,7 +541,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         secretPromptHub: secretPromptHub,
         getServerInfo: getServerInfo,
         reloadSettings: reloadSettings,
-        close: closeDaemon,
+        close: () => closeDaemon(),
     };
 }
 
@@ -505,7 +554,12 @@ export async function runServerForeground(options: ServerDaemonOptions = {}): Pr
         resolveExit = resolve;
     });
 
+    const cliPath = process.argv[1];
     const daemon = await startServerDaemon({
+        selfReplace: {
+            installed: new InstalledVersion(cliPath),
+            verify: (version) => runsVersion(cliPath, version),
+        },
         ...options,
         onShutdown: () => {
             options.onShutdown?.();

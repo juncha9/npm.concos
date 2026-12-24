@@ -126,6 +126,9 @@ async function main(): Promise<void> {
                     ? ` · web UI ${status.info.webUi.url}`
                     : " · web UI disabled";
                 writeOutput(`concos server ${status.info.version} running (pid ${status.info.pid}) on ${status.info.ipcEndpoint}${web}`);
+                if(status.info.newerVersion != null) {
+                    writeOutput(`concos ${status.info.newerVersion} is installed; the server switches to it when idle, or now with: concos server restart`);
+                }
                 return;
             }
             writeOutput("concos server is not running.");

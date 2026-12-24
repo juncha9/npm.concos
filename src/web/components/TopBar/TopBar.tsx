@@ -63,6 +63,8 @@ interface TopBarProps {
     onClearEnded: (agentIds: string[]) => Promise<void>;
     onDeleteRead: () => Promise<void>;
     connectionLost: boolean;
+    /** The server's version when it changed after this page was loaded. */
+    updatedVersion: string | null;
     errorMessage: string | null;
     onDismissError: () => void;
     roomWarnings: string[];
@@ -105,6 +107,7 @@ export function TopBar({
     onClearEnded,
     onDeleteRead,
     connectionLost,
+    updatedVersion,
     errorMessage,
     onDismissError,
     roomWarnings,
@@ -350,6 +353,16 @@ export function TopBar({
                     <span className={styles.banner_text}>
                         서버와 연결이 끊겨 마지막으로 받은 내용을 보여 줍니다. 다시 연결되지 않으면 터미널에서 concos web을 실행해 주세요.
                     </span>
+                </div>
+            )}
+
+            {updatedVersion != null && connectionLost === false && (
+                <div className={`${styles.banner} ${styles.banner_warning}`} role="status">
+                    <Icon icon={ICONS.alert} width={14} height={14} className={styles.banner_icon} />
+                    <span className={styles.banner_text}>
+                        concos가 v{updatedVersion}(으)로 바뀌었습니다. 새로고침하면 새 화면이 나옵니다.
+                    </span>
+                    <Button variant="ghost" size="sm" className={styles.banner_btn} onPress={() => window.location.reload()}>새로고침</Button>
                 </div>
             )}
 

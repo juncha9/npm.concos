@@ -104,7 +104,7 @@ export interface IpcPush {
 | `mcp.request` | `{ sessionId: string; line: string }` | `{ responses: string[] }` | JSON-RPC 2.0 1줄 처리 (알림은 `[]`) |
 | `mcp.close` | `{ sessionId: string }` | `{ closed: true }` | 클라이언트 stdin 종료 시 세션 정리 |
 | `hook.event` | `{ host: string; kind: HookEventKind; raw: unknown; clientPid?: number }` | `{ output: Record<string, unknown>; continueReason?: string }` | 동기 훅 처리 |
-| `wake.wait` | `{ host: string; raw: unknown; clientPid?: number; idleMs?: number; watchMs?: number }` | `{ action: "wake"; text: string } \| { action: "stop" }` | 장기 대기; 서버가 메시지 도착 즉시 응답 반환 |
+| `wake.wait` | `{ host: string; raw: unknown; clientPid?: number; idleMs?: number; watchMs?: number; waitedMs?: number }` | `{ action: "wake"; text: string } \| { action: "stop" }` | 장기 대기; 서버가 메시지 도착 즉시 응답 반환 |
 | `board.subscribe` | 없음 | `{ subscribed: true }` | 변경 시 `IpcPush(channel: "board")` 수신 |
 | `board.unsubscribe` | 없음 | `{ subscribed: false }` | 구독 해제 |
 | `board.call` | `{ action: BoardActionName; params?: unknown }` | 액션별 반환값 | `WebBoardBackend`와 동일 도메인 액션 |
@@ -125,6 +125,16 @@ export interface IpcPush {
 
 - 브리지/심은 클라이언트와의 `stdin`/`stdout` 파이프를 유지한 채, `concos-server` 파이프가 끊기면 서버를 재연결(필요 시 자동 기동)하고 마지막 `initializeParams`와 `sessionId`로 `mcp.open`을 다시 호출한 뒤 미응답 요청을 재전송한다.
 - 서버의 `mcp-router.ts`는 `sessionId`별 `ToolSession`(`lastHandle`, `joinedAgentIds`, `agentsToldToRecord`, `instructionsUpdate`)을 유지하며, 재연결 시 기존 `sessionId`가 없으면 새 세션을 열고 클라이언트의 다음 도구 호출에 기존 핸들을 그대로 받아들인다.
+
+#### 새 버전 설치 후 서버 자동 교체
+
+- 서버는 60초마다 자기 CLI가 있는 패키지의 `package.json` 버전을 읽는다(`self-replace.ts`). 자신보다 높은 버전이면 `ServerInfo.newerVersion`에 넣고 웹 화면에 알린다.
+- 두 번째 확인부터 아래 조건이 모두 맞으면 새 서버를 띄우고 자신은 종료한다. 설치 도중의 파일로 재시작하지 않으려고 한 번 더 기다린다.
+  - 응답하지 않은 요청, 응답을 기다리는 비밀값 입력, 진행 중인 깨우기가 없다.
+  - 열린 `wake.wait`가 모두 다시 연결하는 대기다. 요청에 `waitedMs`가 있으면 그런 대기다.
+  - `node cli.js --version`이 그 버전을 출력한다.
+- 재시작(`server.shutdown { restarting: true }`)에서는 `wake.wait`에 답하지 않고 연결만 끊는다. 클라이언트는 새 서버에 연결해 지금까지 기다린 시간을 `waitedMs`로 보내고 이어서 기다린다. `server stop`에서는 `{ action: "stop" }`으로 답해 대기를 끝낸다.
+- 웹 로그인 세션은 SHA-256 해시로 `<dataDir>/web-sessions.json`에 남기고, 새 서버가 60초 안에 한 번만 읽은 뒤 지운다.
 
 ### 4.3 Wake Hub (깨우기 신뢰성)
 

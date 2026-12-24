@@ -6,7 +6,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The background server switches to a newer installation by itself.** It kept running the version it was started with, so after `npm install -g concos-mcp` new web page files ran on an old server until someone ran `concos server restart`. It now checks once a minute and restarts when no request, secret prompt or wake is in progress.
+  - The settings page shows the version it is about to switch to, and an open page offers `새로고침` once the server has changed.
+  - A server older than 1.8.0 cannot do this: run `concos server restart` once after this update.
+
 ### Changed
+
+- `concos-mcp-shim` 1.0.1: an idle wake watch waits again on the new server after a restart.
 
 - **Web Console detail panel**, ordered by what a person looks for first:
   - Agent: role and project, current work, unread messages, progress records, and only the messages it sent or received. The name and role fields open from `이름 · 역할 수정` at the bottom, beside the folder, context size and `내리기`.
@@ -20,6 +28,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- Restarting the server ended the idle wake of every waiting Claude Code session until its next turn, and signed web browsers out. Both now carry over.
+- A stopping server could close a connection before its last answer was sent.
 - An item that was deleted or had expired showed as `선택한 항목 없음` in the detail panel. It now says it could not be loaded.
 - After deleting a task or message, the panel could show an agent selected earlier.
 

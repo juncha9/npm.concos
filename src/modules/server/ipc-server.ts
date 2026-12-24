@@ -47,6 +47,9 @@ function probeExistingSocket(socketPath: string): Promise<boolean> {
     });
 }
 
+/** How long a closing server waits for the answers it has written to go out. */
+const CLOSE_FLUSH_MS = 500;
+
 /**
  * Local IPC server over Named Pipe (Windows) or Unix Domain Socket (POSIX).
  * Never opens a TCP port.
@@ -56,6 +59,7 @@ export class IpcServer {
     private readonly clients = new Set<ActiveClient>();
     private nextClientId = 0;
     private closed = false;
+    private unanswered = 0;
 
     constructor(
         readonly endpoint: string,
@@ -134,19 +138,35 @@ export class IpcServer {
             return;
         }
         this.closed = true;
-        for(const client of [...this.clients]) {
-            client.abortController.abort();
-            client.socket.destroy();
-        }
-        this.clients.clear();
-
         const server = this.server;
         this.server = null;
-        if(server != null) {
-            await new Promise<void>((resolve) => {
-                server.close(() => resolve());
-            });
+        const serverClosed = new Promise<void>((resolve) => {
+            if(server == null) {
+                resolve();
+                return;
+            }
+            server.close(() => resolve());
+        });
+
+        // Takes no more requests, then closes each connection once its last answers are out: a wait
+        // whose answer was lost would look dropped by a restart, and its caller would wait again.
+        const closing = [...this.clients];
+        for(const client of closing) {
+            client.socket.pause();
+            client.abortController.abort();
         }
+        await new Promise((resolve) => setImmediate(resolve));
+        for(const client of closing) {
+            client.socket.destroySoon();
+        }
+        const cutOff = setTimeout(() => {
+            for(const client of closing) {
+                client.socket.destroy();
+            }
+        }, CLOSE_FLUSH_MS);
+        await serverClosed;
+        clearTimeout(cutOff);
+        this.clients.clear();
 
         if(process.platform != "win32") {
             fs.rmSync(this.endpoint, { force: true });
@@ -155,6 +175,16 @@ export class IpcServer {
 
     get connectionCount(): number {
         return this.clients.size;
+    }
+
+    /** Requests received and not answered yet, open waits included. */
+    get unansweredCount(): number {
+        return this.unanswered;
+    }
+
+    /** Whether an answer is still on its way out. */
+    get isSending(): boolean {
+        return [...this.clients].some((client) => client.socket.writableLength > 0);
     }
 
     private handleSocket(socket: net.Socket): void {
@@ -246,6 +276,7 @@ export class IpcServer {
             type: record.type as IpcRequest["type"],
             payload: record.payload,
         };
+        this.unanswered += 1;
         Promise.resolve()
             .then(() => this.handler(request, context))
             .then((result) => {
@@ -263,6 +294,9 @@ export class IpcServer {
                 }
                 const message = ex instanceof Error ? ex.message : String(ex);
                 safeWrite({ id: request.id, ok: false, error: { code: errorCode, message: message } });
+            })
+            .finally(() => {
+                this.unanswered -= 1;
             });
     }
 }

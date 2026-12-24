@@ -1,15 +1,21 @@
-use crate::ipc::IpcConnection;
+use crate::ipc::{IpcConnection, IpcError};
 use crate::lifecycle::{ensure_server_running, parent_pid};
 use crate::paths::{resolve_data_directory, resolve_ipc_endpoint};
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_HOOK_INPUT_BYTES: usize = 1024 * 1024;
 const STDIN_TIMEOUT: Duration = Duration::from_secs(2);
 const HOOK_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// Leaves the closing server time to start its successor before every watch tries to.
+const RESUME_DELAY: Duration = Duration::from_millis(300);
+const RESUME_ATTEMPTS: u32 = 5;
+/// A wait that held this long was not part of the same outage as the one before it.
+const STEADY_WAIT: Duration = Duration::from_secs(10);
 const VALID_HOOK_KINDS: [&str; 6] = [
     "session-start",
     "prompt",
@@ -95,6 +101,39 @@ fn emit_neutral() -> i32 {
     0
 }
 
+#[derive(Debug, PartialEq)]
+enum WaitEnd {
+    Wake(String),
+    Stop,
+    /// The server went away before it answered.
+    Lost,
+}
+
+fn read_wait_response(response: Result<Value, IpcError>) -> WaitEnd {
+    match response {
+        Ok(resp) => {
+            if resp.get("action").and_then(Value::as_str) == Some("wake") {
+                if let Some(text) = resp.get("text").and_then(Value::as_str) {
+                    return WaitEnd::Wake(text.to_string());
+                }
+            }
+            WaitEnd::Stop
+        }
+        Err(IpcError::Io(_)) => WaitEnd::Lost,
+        Err(_) => WaitEnd::Stop,
+    }
+}
+
+fn wait_for_wake(data_dir: &Path, endpoint: &str, payload: Value) -> WaitEnd {
+    if ensure_server_running(data_dir, Duration::from_secs(5)).is_err() {
+        return WaitEnd::Lost;
+    }
+    let Ok(mut conn) = IpcConnection::connect(endpoint, Duration::from_secs(3)) else {
+        return WaitEnd::Lost;
+    };
+    read_wait_response(conn.call("wake.wait", Some(payload)))
+}
+
 fn run_watch(host: &str, raw: Value) -> i32 {
     // Codex uses direct server-side wake; watch hook exits immediately with {}
     if host != "claude" {
@@ -116,12 +155,6 @@ fn run_watch(host: &str, raw: Value) -> i32 {
     let Ok(endpoint) = resolve_ipc_endpoint(&data_dir) else {
         return emit_neutral();
     };
-    if ensure_server_running(&data_dir, Duration::from_secs(5)).is_err() {
-        return emit_neutral();
-    }
-    let Ok(mut conn) = IpcConnection::connect(&endpoint, Duration::from_secs(3)) else {
-        return emit_neutral();
-    };
 
     let mut payload = serde_json::Map::new();
     payload.insert("host".to_string(), json!(host));
@@ -130,18 +163,32 @@ fn run_watch(host: &str, raw: Value) -> i32 {
         payload.insert("clientPid".to_string(), json!(pid));
     }
 
-    match conn.call("wake.wait", Some(Value::Object(payload))) {
-        Ok(resp) => {
-            if resp.get("action").and_then(Value::as_str) == Some("wake") {
-                if let Some(text) = resp.get("text").and_then(Value::as_str) {
-                    let _ = writeln!(io::stderr(), "{text}");
-                    let _ = io::stderr().flush();
-                    return 2;
-                }
+    // A restarting server drops the wait instead of answering it: wait again on the next one.
+    // `waitedMs` tells the server how much of the watch is spent, and that this caller comes back.
+    let started = Instant::now();
+    let mut losses: u32 = 0;
+    loop {
+        let sent = Instant::now();
+        let waited_ms = sent.duration_since(started).as_millis() as u64;
+        payload.insert("waitedMs".to_string(), json!(waited_ms));
+        match wait_for_wake(&data_dir, &endpoint, Value::Object(payload.clone())) {
+            WaitEnd::Wake(text) => {
+                let _ = writeln!(io::stderr(), "{text}");
+                let _ = io::stderr().flush();
+                return 2;
             }
-            emit_neutral()
+            WaitEnd::Stop => return emit_neutral(),
+            WaitEnd::Lost => {
+                if sent.elapsed() >= STEADY_WAIT {
+                    losses = 0;
+                }
+                losses += 1;
+                if losses > RESUME_ATTEMPTS {
+                    return emit_neutral();
+                }
+                thread::sleep(RESUME_DELAY * losses);
+            }
         }
-        Err(_) => emit_neutral(),
     }
 }
 
@@ -217,6 +264,22 @@ mod tests {
         assert_eq!(
             parse_hook_args(&args),
             Some(("turn-end".to_string(), "claude".to_string()))
+        );
+    }
+
+    #[test]
+    fn only_a_dropped_wait_is_sent_again() {
+        let dropped = IpcError::Io(io::Error::new(io::ErrorKind::UnexpectedEof, "closed"));
+        assert_eq!(read_wait_response(Err(dropped)), WaitEnd::Lost);
+        let refused = IpcError::Remote {
+            code: "ROOM_ERROR".to_string(),
+            message: "no".to_string(),
+        };
+        assert_eq!(read_wait_response(Err(refused)), WaitEnd::Stop);
+        assert_eq!(read_wait_response(Ok(json!({ "action": "stop" }))), WaitEnd::Stop);
+        assert_eq!(
+            read_wait_response(Ok(json!({ "action": "wake", "text": "hi" }))),
+            WaitEnd::Wake("hi".to_string())
         );
     }
 

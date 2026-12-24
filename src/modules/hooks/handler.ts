@@ -3,9 +3,8 @@ import { NODE_FLAGS, SHARED_ROOM } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import type { HookEventResponse, WakeWaitResponse } from "../server/contracts";
-import { IpcClient } from "../server/ipc-client";
-import { resolveIpcEndpoint } from "../server/ipc-protocol";
 import { ensureServerRunning, requestOnce } from "../server/lifecycle";
+import { waitAcrossRestarts } from "../server/resumable-wait";
 import { RoomError } from "../store/room-error";
 import type { RoomStore } from "../store/room-store";
 import { clientPidFromEnvironment, getHostAdapter, HOST_ADAPTERS } from "./adapters";
@@ -126,18 +125,16 @@ async function runWatch(adapter: HostAdapter, rawPayload: unknown): Promise<void
 
     const dataDirectory = resolveDataDirectory();
     await ensureServerRunning({ dataDirectory: dataDirectory });
-    const client = new IpcClient(resolveIpcEndpoint(dataDirectory));
     try {
-        await client.connect(3000);
         let clientPid: number | undefined = undefined;
         if(adapter.deliverWake == null && process.execArgv.includes(NODE_FLAGS[0]) == true) {
             clientPid = process.ppid;
         }
-        const response = await client.call<WakeWaitResponse>("wake.wait", {
+        const response = await waitAcrossRestarts<WakeWaitResponse>("wake.wait", {
             host: adapter.id,
             raw: rawPayload,
             clientPid: event.clientPid ?? clientPid,
-        });
+        }, { dataDirectory: dataDirectory });
         if(response.action == "wake" && adapter.deliverWake == null) {
             process.exitCode = 2;
             process.stderr.write(`${response.text}\n`);
@@ -145,10 +142,7 @@ async function runWatch(adapter: HostAdapter, rawPayload: unknown): Promise<void
         }
     }
     catch {
-        // server unavailable or closed during wait: exit quietly
-    }
-    finally {
-        client.close();
+        // no server to wait on any more: exit quietly
     }
     process.stdout.write("{}\n");
 }

@@ -48,6 +48,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         ticketTtlMs: options.ticketTtlMs,
         maxTickets: options.maxTickets,
         now: options.now,
+        sessionHashes: options.sessionHashes,
     });
     const wsHub = new WebSocketHub();
     const activeSockets = new Set<Duplex>();
@@ -231,6 +232,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         issueTicket() {
             return auth.issueTicket(baseUrl);
         },
+        sessionHashes: () => auth.sessionHashes(),
         async close(): Promise<void> {
             if(closed == true) {
                 return;
