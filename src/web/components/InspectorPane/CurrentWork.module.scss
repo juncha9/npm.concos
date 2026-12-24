@@ -44,14 +44,6 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     overflow-wrap: anywhere;
 }
 
-.clamped {
-    @include truncate(6);
-}
-
-.more {
-    align-self: flex-start;
-}
-
 .file {
     display: inline-flex;
     max-width: 100%;

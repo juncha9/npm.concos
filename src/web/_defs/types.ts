@@ -97,6 +97,9 @@ export interface TaskEntry {
 export interface TaskDetail extends TaskSummary {
     instructions?: TaskEntry[];
     progress?: TaskEntry[];
+    /** How many are older than the ones in `progress`. */
+    earlier_progress?: number;
+    references?: string[];
     /** Undefined from a server older than the work record. */
     work_done?: TaskEntry[];
     earlier_work_done?: number;
@@ -115,8 +118,10 @@ export interface MessageSummary {
     to_agent_id?: string | null;
     to_name?: string | null;
     recipients?: Array<{ name: string; client?: string }>;
+    /** Names of those who have not read it yet; one who has been away for long is left out. */
     waiting_on?: string[];
     resolved?: boolean;
+    reply_to?: number | null;
     kind: string;
     posted?: boolean;
     text: string;

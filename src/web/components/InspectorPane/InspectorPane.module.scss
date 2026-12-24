@@ -53,10 +53,6 @@
     gap: $space-2;
 }
 
-.card_header {
-    padding: 0;
-}
-
 .card_top {
     padding: 0;
     display: flex;
@@ -64,6 +60,13 @@
     align-items: center;
     justify-content: space-between;
     gap: $space-2;
+}
+
+.title_group {
+    display: flex;
+    align-items: center;
+    gap: rem(2);
+    min-width: 0;
 }
 
 .card_title {
@@ -88,15 +91,164 @@
     gap: rem(6);
 }
 
-.mono_small {
-    font-size: $text-xs;
-    color: $color-font-sub;
+// the icon set has a right chevron only
+.back {
+    margin-left: calc(-1 * #{$space-2});
+
+    svg {
+        transform: rotate(180deg);
+    }
+}
+
+// who the agent is, on the page itself above the cards
+.identity {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    padding: 0 $space-1;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+
+    p {
+        margin: 0;
+        font-size: $text-base;
+        color: $color-font;
+    }
+
+    span {
+        font-size: $text-sm;
+        color: $color-font-sub;
+    }
+}
+
+.lead {
+    margin: 0;
+    font-size: $text-md;
+    font-weight: 600;
+    word-break: keep-all;
     overflow-wrap: anywhere;
 }
 
-.folder {
-    font-size: $text-xs;
-    color: $color-font;
+.info_list {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+}
+
+.info_row {
+    display: grid;
+    grid-template-columns: rem(84) minmax(0, 1fr);
+    align-items: center;
+    gap: $space-2;
+    font-size: $text-sm;
+
+    dt {
+        display: flex;
+        align-items: center;
+        align-self: start;
+        min-height: rem(24);
+        color: $color-font-sub;
+    }
+
+    dd {
+        margin: 0;
+        color: $color-font;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+    }
+
+    code {
+        font-size: $text-xs;
+    }
+}
+
+.agent_link {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: $radius-pill;
+    background: none;
+    cursor: pointer;
+
+    &:hover {
+        text-decoration: underline;
+        text-underline-offset: rem(3);
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 1px;
+    }
+}
+
+.status_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-2;
+    padding-top: $space-3;
+    border-top: 1px solid $color-divider;
+}
+
+.danger_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+
+    .info_list + & {
+        padding-top: $space-3;
+        border-top: 1px solid $color-divider;
+    }
+
+    > :last-child {
+        flex-shrink: 0;
+    }
+}
+
+.danger_text {
+    display: flex;
+    flex-direction: column;
+    gap: rem(2);
+    min-width: 0;
+    font-size: $text-sm;
+    word-break: keep-all;
+
+    strong {
+        font-weight: 600;
+    }
+
+    span {
+        color: $color-font-sub;
+    }
+}
+
+.clamped {
+    @include truncate(6);
+}
+
+.more {
+    align-self: flex-start;
+    height: rem(28);
+    margin-left: calc(-1 * #{$space-2});
+    padding-inline: $space-2;
+    font-size: $text-sm;
+}
+
+.earlier {
+    align-self: flex-start;
+}
+
+.reference_list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+    font-size: $text-sm;
+    overflow-wrap: anywhere;
 }
 
 // a ghost button at the right edge: its label ends where the text above and below ends
@@ -119,15 +271,12 @@
     color: $color-font-sub;
 }
 
-.inline_form {
+.profile_form {
     display: flex;
-    align-items: center;
-    gap: $space-2;
-}
-
-.flex_input {
-    flex: 1;
-    min-width: 0;
+    flex-direction: column;
+    gap: $space-3;
+    padding-bottom: $space-3;
+    border-bottom: 1px solid $color-divider;
 }
 
 .between_row {
@@ -157,6 +306,44 @@
     border-radius: $radius-md;
     background: $color-surface-secondary;
     font-size: $text-sm;
+}
+
+// the same box, pressed to open what it shows
+.item_button {
+    display: block;
+    width: 100%;
+    border: 0;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: color-mix(in oklab, #{$color-surface-secondary} 94%, #{$color-font});
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 1px;
+    }
+}
+
+.preview {
+    @include truncate(3);
+}
+
+.editor_head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    margin-bottom: $space-1;
+
+    strong {
+        min-width: 0;
+        font-size: $text-base;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
 }
 
 // rows reach the card's edges, past its padding
@@ -227,6 +414,11 @@
     overflow-wrap: anywhere;
     font-size: $text-sm;
     color: $color-font;
+}
+
+.message_text {
+    font-size: $text-base;
+    line-height: 1.6;
 }
 
 .muted {

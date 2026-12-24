@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- **Web Console detail panel**, ordered by what a person looks for first:
+  - Agent: role and project, current work, unread messages, progress records, and only the messages it sent or received. The name and role fields open from `이름 · 역할 수정` at the bottom, beside the folder, context size and `내리기`.
+  - Task: the full title, who is on it, the waiting reason and the last change come first, then instructions, progress and work done, newest first. References are listed. `삭제` moved to the bottom.
+  - Message: the text first, then sender, recipients, who has not read it, the time, and the message it answers.
+  - File: each agent editing it with its status and task.
+  - Agents, tasks and messages named in the panel open when pressed, and a back button returns to the item before.
+  - Long texts are cut to six lines with `더보기`, and `?` explains `진행 기록`, `한 일` and `컨텍스트`.
+  - The room's recent messages show only while nothing is selected.
+- Clicking an empty part of the graph clears the selection. Before, it only ended the fading.
+
+### Fixed
+
+- An item that was deleted or had expired showed as `선택한 항목 없음` in the detail panel. It now says it could not be loaded.
+- After deleting a task or message, the panel could show an agent selected earlier.
+
 ## [1.7.0] - 2026-12-24
 
 ### Changed

@@ -8,9 +8,8 @@ import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { ChangingText, TypedText } from "@/components/LiveText/LiveText";
 import styles from "./CurrentWork.module.scss";
 import paneStyles from "./InspectorPane.module.scss";
+import { LongText } from "./InspectorParts";
 
-/** A longer summary starts cut to a few lines. */
-const LONG_SUMMARY_LENGTH = 220;
 const FILE_LIMIT = 5;
 
 interface CurrentWorkProps {
@@ -26,9 +25,7 @@ export function CurrentWork({ detail, onSelectTask }: CurrentWorkProps) {
     const { agent, current_task: task } = detail;
     const summary = detail.summary ?? "";
     const editing = agent.editing ?? [];
-    const [expanded, setExpanded] = useState(false);
     const [initialFiles] = useState(() => new Set(editing));
-    const summaryLong = summary.length > LONG_SUMMARY_LENGTH;
 
     return (
         <Card className={paneStyles.card}>
@@ -53,14 +50,7 @@ export function CurrentWork({ detail, onSelectTask }: CurrentWorkProps) {
                 {summary !== "" && (
                     <div className={styles.section}>
                         <span className={styles.label}>지금까지</span>
-                        <p className={`${styles.text} ${summaryLong && expanded === false ? styles.clamped : ""}`}>
-                            <ChangingText text={summary} />
-                        </p>
-                        {summaryLong && (
-                            <Button variant="ghost" size="sm" className={styles.more} aria-expanded={expanded} onPress={() => setExpanded((value) => !value)}>
-                                {expanded ? "접기" : "더보기"}
-                            </Button>
-                        )}
+                        <LongText text={summary} className={styles.text}><ChangingText text={summary} /></LongText>
                     </div>
                 )}
 

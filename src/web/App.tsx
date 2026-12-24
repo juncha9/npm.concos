@@ -35,6 +35,7 @@ import { describeMessageText, showMessage } from "@/_libs/messages";
 import { applyThemePreference, loadThemePreference, saveThemePreference } from "@/_libs/theme";
 import { AgentsTable } from "@/components/AgentsTable/AgentsTable";
 import { InspectorPane } from "@/components/InspectorPane/InspectorPane";
+import type { TaskRecordKind } from "@/components/InspectorPane/TaskDetails";
 import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
 import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
 import { AppModals } from "@/components/Modals/AppModals";
@@ -55,8 +56,16 @@ const INSPECTOR_TABS: TabKey[] = ["agents", "tasks", "messages"];
 
 const COMPACT_WORKSPACE_QUERY = "(max-width: 1180px)";
 
-/** Work entries the task detail shows at first, and how many more each press adds. */
-const TASK_WORK_PAGE_SIZE = 20;
+/** Entries of each record the task detail shows at first, and how many more each press adds. */
+const TASK_RECORD_FIRST = { progress: 3, work: 8 };
+const TASK_RECORD_STEP = 10;
+
+/** An item the inspector can show. */
+type InspectorTarget =
+    | { mode: "agent"; id: string }
+    | { mode: "task"; id: number }
+    | { mode: "message"; id: number }
+    | { mode: "file"; file: FileSelection };
 
 interface OlderDoneTasks {
     key: string;
@@ -76,6 +85,10 @@ async function fetchAgentDetail(agentId: string): Promise<AgentDetail | null> {
     catch {
         return null;
     }
+}
+
+function fetchTaskDetail(taskId: number, limits: typeof TASK_RECORD_FIRST): Promise<TaskDetail> {
+    return apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=${limits.progress}&workLimit=${limits.work}`);
 }
 
 /** The width of the scrollbar's column, 0 where scrollbars overlay: page-padding takes it off the right side. */
@@ -132,6 +145,10 @@ export function App() {
     const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
     const [messageDetail, setMessageDetail] = useState<MessageSummary | null>(null);
     const [selectedFile, setSelectedFile] = useState<FileSelection | null>(null);
+    /** The selected item could not be loaded, e.g. a message past its time. */
+    const [detailMissing, setDetailMissing] = useState(false);
+    // items left by following a link inside the inspector, the last one last
+    const [inspectorTrail, setInspectorTrail] = useState<InspectorTarget[]>([]);
 
     const [secretModalOpen, setSecretModalOpen] = useState(false);
     const [waitingModal, setWaitingModal] = useState<WaitingModalState | null>(null);
@@ -149,7 +166,7 @@ export function App() {
     const refreshTimerRef = useRef<number | null>(null);
     const wakingAllRef = useRef(false);
     const webUiClosedRef = useRef(false);
-    const taskWorkLimitRef = useRef(TASK_WORK_PAGE_SIZE);
+    const taskLimitsRef = useRef(TASK_RECORD_FIRST);
     const activeTabRef = useRef<TabKey>("agents");
     // the page opens with an agent picked; after that only the user selects
     const autoPickRef = useRef(true);
@@ -281,14 +298,17 @@ export function App() {
             if(cur.mode === "agent" && nextAgentId) {
                 const detail = await fetchAgentDetail(nextAgentId);
                 setAgentDetail(detail);
+                setDetailMissing(detail == null);
             }
             else if(cur.mode === "task" && cur.taskId != null) {
-                const detail = await apiRequest<TaskDetail>(`/api/tasks/${cur.taskId}?progressLimit=10&workLimit=${taskWorkLimitRef.current}`).catch(() => null);
+                const detail = await fetchTaskDetail(cur.taskId, taskLimitsRef.current).catch(() => null);
                 setTaskDetail(detail);
+                setDetailMissing(detail == null);
             }
             else if(cur.mode === "message" && cur.messageId != null) {
                 const detail = await apiRequest<MessageSummary>(`/api/messages/${cur.messageId}`).then(showMessage).catch(() => null);
                 setMessageDetail(detail);
+                setDetailMissing(detail == null);
             }
 
             if(SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
@@ -586,19 +606,24 @@ export function App() {
     );
 
     // Handlers
+    const clearSelection = () => {
+        autoPickRef.current = false;
+        setSelectedAgentId(null);
+        setAgentDetail(null);
+        setSelectedTaskId(null);
+        setTaskDetail(null);
+        setSelectedMessageId(null);
+        setMessageDetail(null);
+        setSelectedFile(null);
+        setInspectorTrail([]);
+    };
+
     const handleSelectTab = (tab: TabKey) => {
         if(tab !== activeTab) {
             // the selected row and search query belong to the previous page
-            autoPickRef.current = false;
+            clearSelection();
             setSearchQuery("");
             setSearchResults(null);
-            setSelectedAgentId(null);
-            setAgentDetail(null);
-            setSelectedTaskId(null);
-            setTaskDetail(null);
-            setSelectedMessageId(null);
-            setMessageDetail(null);
-            setSelectedFile(null);
             setActionError(null);
             // a narrow window scrolls the page itself, which keeps its place across tabs
             window.scrollTo(0, 0);
@@ -628,25 +653,29 @@ export function App() {
     const handleSelectAgent = async (agentId: string) => {
         changeInspectorOpen(true);
         setInspectorMode("agent");
+        setInspectorTrail([]);
         setSelectedAgentId(agentId);
         const detail = await fetchAgentDetail(agentId);
         setAgentDetail(detail);
+        setDetailMissing(detail == null);
     };
 
     const handleSelectTask = async (taskId: number) => {
         changeInspectorOpen(true);
         setInspectorMode("task");
+        setInspectorTrail([]);
         setSelectedTaskId(taskId);
-        taskWorkLimitRef.current = TASK_WORK_PAGE_SIZE;
-        const detail = await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10&workLimit=${TASK_WORK_PAGE_SIZE}`).catch(() => null);
+        taskLimitsRef.current = TASK_RECORD_FIRST;
+        const detail = await fetchTaskDetail(taskId, TASK_RECORD_FIRST).catch(() => null);
         setTaskDetail(detail);
+        setDetailMissing(detail == null);
     };
 
-    const handleShowEarlierWork = async (taskId: number) => {
+    const handleShowEarlier = async (taskId: number, kind: TaskRecordKind) => {
         // the next refresh asks for as many, so an opened record does not fold back
-        taskWorkLimitRef.current += TASK_WORK_PAGE_SIZE;
+        taskLimitsRef.current = { ...taskLimitsRef.current, [kind]: taskLimitsRef.current[kind] + TASK_RECORD_STEP };
         try {
-            setTaskDetail(await apiRequest<TaskDetail>(`/api/tasks/${taskId}?progressLimit=10&workLimit=${taskWorkLimitRef.current}`));
+            setTaskDetail(await fetchTaskDetail(taskId, taskLimitsRef.current));
         }
         catch(err) {
             setActionError(`이전 기록을 불러오지 못했습니다. ${describeFailure(err)}`);
@@ -678,15 +707,62 @@ export function App() {
     const handleSelectMessage = async (messageId: number) => {
         changeInspectorOpen(true);
         setInspectorMode("message");
+        setInspectorTrail([]);
         setSelectedMessageId(messageId);
         const detail = await apiRequest<MessageSummary>(`/api/messages/${messageId}`).then(showMessage).catch(() => null);
         setMessageDetail(detail);
+        setDetailMissing(detail == null);
     };
 
     const handleSelectFile = (file: FileSelection) => {
         changeInspectorOpen(true);
         setInspectorMode("file");
+        setInspectorTrail([]);
         setSelectedFile(file);
+    };
+
+    const openInspectorTarget = (target: InspectorTarget) => {
+        if(target.mode === "agent") {
+            void handleSelectAgent(target.id);
+        }
+        else if(target.mode === "task") {
+            void handleSelectTask(target.id);
+        }
+        else if(target.mode === "message") {
+            void handleSelectMessage(target.id);
+        }
+        else {
+            handleSelectFile(target.file);
+        }
+    };
+
+    /** Opens an item from inside the inspector. The trail is set last: every selection starts it over. */
+    const followInspectorLink = (target: InspectorTarget) => {
+        let left: InspectorTarget | null = null;
+        if(inspectorMode === "agent" && selectedAgentId != null) {
+            left = { mode: "agent", id: selectedAgentId };
+        }
+        else if(inspectorMode === "task" && selectedTaskId != null) {
+            left = { mode: "task", id: selectedTaskId };
+        }
+        else if(inspectorMode === "message" && selectedMessageId != null) {
+            left = { mode: "message", id: selectedMessageId };
+        }
+        else if(inspectorMode === "file" && selectedFile != null) {
+            left = { mode: "file", file: selectedFile };
+        }
+        openInspectorTarget(target);
+        setInspectorTrail(left == null ? [] : [...inspectorTrail, left]);
+    };
+
+    const goBackInInspector = () => {
+        const previous = inspectorTrail[inspectorTrail.length - 1];
+        if(previous == null) {
+            clearSelection();
+            return;
+        }
+        openInspectorTarget(previous);
+        setInspectorTrail(inspectorTrail.slice(0, -1));
     };
 
     const handleChangeAgentsViewMode = (mode: AgentsViewMode) => {
@@ -732,6 +808,11 @@ export function App() {
                 : inspectorMode === "file" && selectedFile != null
                     ? `f:${selectedFile.path}`
                     : null;
+
+    let inspectorEmptyState: "none" | "loading" | "missing" = "none";
+    if(selectedGraphKey != null) {
+        inspectorEmptyState = detailMissing ? "missing" : "loading";
+    }
 
     return (
         <UIMenuPanel.Provider
@@ -906,6 +987,7 @@ export function App() {
                                         onSelectTask={(id) => { void handleSelectTask(id); }}
                                         onSelectMessage={(id) => { void handleSelectMessage(id); }}
                                         onSelectFile={handleSelectFile}
+                                        onClearSelection={clearSelection}
                                     />
                                 </Suspense>
                             )}
@@ -1115,23 +1197,27 @@ export function App() {
                         >
                             <InspectorPane
                                 onClose={() => toggleInspector(false)}
+                                onBack={inspectorTrail.length > 0 ? goBackInInspector : undefined}
                                 mode={inspectorMode}
-                                showRecentStream={activeTab !== "messages"}
+                                agents={overview?.agents ?? []}
+                                emptyState={inspectorEmptyState}
                                 // a detail that was still loading when its selection was cleared is not shown
                                 agentDetail={selectedAgentId != null ? agentDetail : null}
                                 taskDetail={selectedTaskId != null ? taskDetail : null}
                                 messageDetail={selectedMessageId != null ? messageDetail : null}
                                 fileDetail={selectedFile}
                                 recentMessages={overview?.messages ?? []}
-                                onSelectAgent={(id) => { void handleSelectAgent(id); }}
+                                onSelectAgent={(id) => followInspectorLink({ mode: "agent", id })}
                                 onSaveAgentName={async (agentId, displayName) => {
                                     try {
                                         await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/name`, { method: "PATCH", body: { displayName } });
                                         showToast("이름을 변경했습니다.");
                                         await refreshData();
+                                        return true;
                                     }
                                     catch(err) {
                                         setActionError(`이름을 변경하지 못했습니다. ${describeFailure(err)}`);
+                                        return false;
                                     }
                                 }}
                                 onSaveAgentRole={async (agentId, role) => {
@@ -1139,9 +1225,11 @@ export function App() {
                                         await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/role`, { method: "PATCH", body: { role } });
                                         showToast("역할을 변경했습니다.");
                                         await refreshData();
+                                        return true;
                                     }
                                     catch(err) {
                                         setActionError(`역할을 변경하지 못했습니다. ${describeFailure(err)}`);
+                                        return false;
                                     }
                                 }}
                                 onRetireAgent={async (agentId) => {
@@ -1158,8 +1246,7 @@ export function App() {
                                     try {
                                         await apiRequest(`/api/agents/${encodeURIComponent(agentId)}/ended`, { method: "DELETE" });
                                         if(selectedAgentId === agentId) {
-                                            setSelectedAgentId(null);
-                                            setAgentDetail(null);
+                                            goBackInInspector();
                                         }
                                         showToast("종료 카드를 삭제했습니다.");
                                         await refreshData();
@@ -1169,15 +1256,13 @@ export function App() {
                                     }
                                 }}
                                 onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
-                                onShowEarlierWork={(taskId) => { void handleShowEarlierWork(taskId); }}
+                                onShowEarlier={(taskId, kind) => { void handleShowEarlier(taskId, kind); }}
                                 onDeleteTask={async (taskId) => {
                                     try {
                                         await apiRequest(`/api/tasks/${taskId}`, { method: "DELETE" });
                                         setOlderDone((prev) => prev && { ...prev, tasks: prev.tasks.filter((t) => t.id !== taskId) });
                                         if(selectedTaskId === taskId) {
-                                            setSelectedTaskId(null);
-                                            setTaskDetail(null);
-                                            setInspectorMode("agent");
+                                            goBackInInspector();
                                         }
                                         showToast(`작업을 삭제했습니다 (#${taskId}).`);
                                         await refreshData();
@@ -1186,15 +1271,13 @@ export function App() {
                                         setActionError(`작업을 삭제하지 못했습니다. ${describeFailure(err)}`);
                                     }
                                 }}
-                                onSelectTask={(id) => { void handleSelectTask(id); }}
-                                onSelectMessage={(id) => { void handleSelectMessage(id); }}
+                                onSelectTask={(id) => followInspectorLink({ mode: "task", id })}
+                                onSelectMessage={(id) => followInspectorLink({ mode: "message", id })}
                                 onDeleteMessage={async (id) => {
                                     try {
                                         await apiRequest(`/api/messages/${id}`, { method: "DELETE" });
                                         if(selectedMessageId === id) {
-                                            setSelectedMessageId(null);
-                                            setMessageDetail(null);
-                                            setInspectorMode("agent");
+                                            goBackInInspector();
                                         }
                                         showToast(`메시지를 삭제했습니다 (#${id}).`);
                                         await refreshData();
@@ -1203,7 +1286,7 @@ export function App() {
                                         setActionError(`메시지를 삭제하지 못했습니다. ${describeFailure(err)}`);
                                     }
                                 }}
-                                onGotoMessages={() => handleSelectTab("messages")}
+                                onGotoMessages={activeTab === "messages" ? undefined : () => handleSelectTab("messages")}
                             />
                         </ResizableInspector>
                     )}

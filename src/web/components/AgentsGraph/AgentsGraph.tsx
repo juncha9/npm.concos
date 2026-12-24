@@ -43,6 +43,7 @@ export interface AgentsGraphProps {
     onSelectTask: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
     onSelectFile: (file: FileSelection) => void;
+    onClearSelection: () => void;
 }
 
 const FIT_PADDING_PX = 24;
@@ -120,6 +121,7 @@ function AgentsGraphInner({
     onSelectTask,
     onSelectMessage,
     onSelectFile,
+    onClearSelection,
 }: AgentsGraphProps) {
     const { setViewport, zoomIn, zoomOut } = useReactFlow();
     const canvasRef = useRef<HTMLDivElement>(null);
@@ -469,7 +471,7 @@ function AgentsGraphInner({
                     zIndexMode="manual"
                     deleteKeyCode={null}
                     onNodesChange={handleNodesChange}
-                    onPaneClick={() => setSpotlight(false)}
+                    onPaneClick={onClearSelection}
                     onNodeDragStart={handleNodeDragStart}
                     onNodeDragStop={handleNodeDragStop}
                     onEdgeClick={handleEdgeClick}
