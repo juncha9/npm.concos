@@ -8,6 +8,7 @@ import { CONCOS_VERSION } from "../src/_libs/version";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomError } from "../src/modules/store/room-error";
 import { RoomStore } from "../src/modules/store/room-store";
+import { removeDirectory } from "./remove-directory";
 
 let dataDirectory: string;
 let workDirectory: string;
@@ -22,9 +23,9 @@ beforeEach(async () => {
     store = new RoomStore(database);
 });
 
-afterEach(() => {
+afterEach(async () => {
     database.close();
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    await removeDirectory(dataDirectory);
 });
 
 function joinAgent(name: string, room = "dev", directory = workDirectory) {

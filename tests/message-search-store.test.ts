@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomError } from "../src/modules/store/room-error";
 import { RoomStore } from "../src/modules/store/room-store";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -27,9 +28,9 @@ beforeEach(async () => {
     viewer = store.ensureHumanParticipant("main", "Reviewer");
 });
 
-afterEach(() => {
+afterEach(async () => {
     database.close();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 function send(from: string, to: string | string[], text: string, topics: string[] = []): number {

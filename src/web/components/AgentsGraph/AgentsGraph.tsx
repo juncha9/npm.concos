@@ -38,16 +38,19 @@ export interface AgentsGraphProps {
     messages: MessageSummary[];
     activitySeries: number[];
     selectedProject: string;
-    hasFilter: boolean;
     selectedKey: string | null;
     onSelectAgent: (agentId: string) => void;
     onSelectTask: (taskId: number) => void;
     onSelectMessage: (messageId: number) => void;
     onSelectFile: (file: FileSelection) => void;
-    onResetFilters: () => void;
 }
 
-const FIT_VIEW_OPTS = { padding: 0.1, maxZoom: 1.05 } as const;
+const FIT_PADDING_PX = 24;
+const FIT_MAX_ZOOM = 1.05;
+/** Below this the cards cannot be read, so a crowded room opens at its top instead of whole. */
+const READABLE_ZOOM = 0.6;
+const MIN_ZOOM = 0.2;
+const NARROW_CANVAS_PX = 640;
 
 function useDocumentColorMode(): ColorMode {
     const [mode, setMode] = useState<ColorMode>(() =>
@@ -112,42 +115,68 @@ function AgentsGraphInner({
     tasks,
     messages,
     selectedProject,
-    hasFilter,
     selectedKey,
     onSelectAgent,
     onSelectTask,
     onSelectMessage,
     onSelectFile,
-    onResetFilters,
 }: AgentsGraphProps) {
-    const { fitView, zoomIn, zoomOut } = useReactFlow();
+    const { setViewport, zoomIn, zoomOut } = useReactFlow();
+    const canvasRef = useRef<HTMLDivElement>(null);
     const colorMode = useDocumentColorMode();
     const reducedMotion = usePrefersReducedMotion();
 
     const [problemsOnly, setProblemsOnly] = useState(false);
     const [playing, setPlaying] = useState<boolean>(() => reducedMotion == false);
     const [showMinimap, setShowMinimap] = useState(false);
-    const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
-    const [focusedTaskId, setFocusedTaskId] = useState<number | null>(null);
-    const [hoveredTaskId, setHoveredTaskId] = useState<number | null>(null);
+    // on once something is picked here, so the agent the page selects by itself does not fade the rest
+    const [spotlight, setSpotlight] = useState(false);
     const draggingRef = useRef(false);
+    const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
+    const colsRef = useRef<number | null>(null);
+    /** The view follows the room's size until the user moves it. */
+    const followRef = useRef(true);
     const [savedPositions, setSavedPositions] = useState<SavedPositions>(() => loadSavedPositions(selectedProject));
     const savedPositionsRef = useRef(savedPositions);
     savedPositionsRef.current = savedPositions;
 
     useEffect(() => {
         setSavedPositions(loadSavedPositions(selectedProject));
-        setFocusedTaskId(null);
-        setHoveredTaskId(null);
+        setSpotlight(false);
     }, [selectedProject]);
 
-    const handleSelectTask = useCallback(
-        (taskId: number) => {
-            setFocusedTaskId((prev) => (prev === taskId ? null : taskId));
-            onSelectTask(taskId);
-        },
-        [onSelectTask],
-    );
+    useEffect(() => {
+        if(selectedKey == null) {
+            setSpotlight(false);
+        }
+    }, [selectedKey]);
+
+    const selectedKeyRef = useRef(selectedKey);
+    selectedKeyRef.current = selectedKey;
+    /** Singles an item out, or ends it when that item is picked again. */
+    const pick = useCallback((key: string) => {
+        setSpotlight((on) => on == false || selectedKeyRef.current !== key);
+    }, []);
+
+    const handleSelectAgent = useCallback((agentId: string) => {
+        pick(`a:${agentId}`);
+        onSelectAgent(agentId);
+    }, [pick, onSelectAgent]);
+
+    const handleSelectTask = useCallback((taskId: number) => {
+        pick(`t:${taskId}`);
+        onSelectTask(taskId);
+    }, [pick, onSelectTask]);
+
+    const handleSelectMessage = useCallback((messageId: number) => {
+        pick(`m:${messageId}`);
+        onSelectMessage(messageId);
+    }, [pick, onSelectMessage]);
+
+    const handleSelectFile = useCallback((file: FileSelection) => {
+        pick(`f:${file.path}`);
+        onSelectFile(file);
+    }, [pick, onSelectFile]);
 
     const built = useMemo(
         () =>
@@ -156,36 +185,37 @@ function AgentsGraphInner({
                 tasks,
                 messages,
                 savedPositions,
+                canvas: canvasSize == null ? undefined : { ...canvasSize, cols: colsRef.current },
                 problemsOnly,
-                hoveredNodeId,
-                focusedTaskId,
-                hoveredTaskId,
+                spotlight,
                 animatePulse: playing && reducedMotion == false,
                 selectedKey,
-                onSelectAgent,
+                onSelectAgent: handleSelectAgent,
                 onSelectTask: handleSelectTask,
-                onHoverTask: setHoveredTaskId,
-                onSelectMessage,
-                onSelectFile,
+                onSelectMessage: handleSelectMessage,
+                onSelectFile: handleSelectFile,
             }),
         [
             agents,
             tasks,
             messages,
             savedPositions,
+            canvasSize,
             problemsOnly,
-            hoveredNodeId,
-            focusedTaskId,
-            hoveredTaskId,
+            spotlight,
             playing,
             reducedMotion,
             selectedKey,
-            onSelectAgent,
+            handleSelectAgent,
             handleSelectTask,
-            onSelectMessage,
-            onSelectFile,
+            handleSelectMessage,
+            handleSelectFile,
         ],
     );
+
+    const originsRef = useRef(built.origins);
+    originsRef.current = built.origins;
+    colsRef.current = canvasSize == null ? null : built.cols;
 
     const [nodes, setNodes] = useState<Node[]>(built.nodes);
     const [nodesScope, setNodesScope] = useState<string>(selectedProject);
@@ -207,24 +237,48 @@ function AgentsGraphInner({
         setNodesScope(selectedProject);
     }, [built.nodes, selectedProject]);
 
-    // Fit cleanly AFTER nodes state actually commits for the new project scope
-    const fittedScopeRef = useRef<string | null>(null);
     useEffect(() => {
-        if(nodes.length === 0) return;
-        if(nodesScope !== selectedProject) return;
-        if(fittedScopeRef.current === selectedProject) return;
-        fittedScopeRef.current = selectedProject;
-        let raf2 = 0;
-        const raf1 = requestAnimationFrame(() => {
-            raf2 = requestAnimationFrame(() => {
-                void fitView({ ...FIT_VIEW_OPTS, duration: 200 });
-            });
+        const canvas = canvasRef.current;
+        if(canvas == null) return;
+        const observer = new ResizeObserver(() => {
+            setCanvasSize({ width: canvas.clientWidth, height: canvas.clientHeight });
         });
-        return () => {
-            cancelAnimationFrame(raf1);
-            if(raf2 !== 0) cancelAnimationFrame(raf2);
-        };
-    }, [nodes.length, nodesScope, selectedProject, fitView]);
+        observer.observe(canvas);
+        return () => observer.disconnect();
+    }, []);
+
+    const { width: boundsW, height: boundsH } = built.bounds;
+    const fitRoom = useCallback((duration: number, minZoom: number) => {
+        if(canvasSize == null || boundsW === 0) return;
+        if(canvasSize.width < NARROW_CANVAS_PX && minZoom > MIN_ZOOM) {
+            // the whole room would be too small to read here, so it opens at the first project
+            void setViewport({ x: -12, y: -12, zoom: 0.85 });
+            return;
+        }
+        // the layout starts 28 from the corner
+        const roomW = boundsW - 28;
+        const roomH = boundsH - 28;
+        const fitting = Math.min((canvasSize.width - FIT_PADDING_PX * 2) / roomW, (canvasSize.height - FIT_PADDING_PX * 2) / roomH);
+        const zoom = Math.min(FIT_MAX_ZOOM, Math.max(minZoom, fitting));
+        const spaceX = canvasSize.width - roomW * zoom;
+        const spaceY = canvasSize.height - roomH * zoom;
+        void setViewport({
+            x: Math.max(FIT_PADDING_PX, spaceX / 2) - 28 * zoom,
+            y: Math.max(FIT_PADDING_PX, spaceY / 2) - 28 * zoom,
+            zoom,
+        }, { duration });
+    }, [canvasSize, boundsW, boundsH, setViewport]);
+
+    useEffect(() => {
+        followRef.current = true;
+        colsRef.current = null;
+    }, [selectedProject]);
+
+    useEffect(() => {
+        if(followRef.current && nodesScope === selectedProject && draggingRef.current == false) {
+            fitRoom(0, READABLE_ZOOM);
+        }
+    }, [fitRoom, nodesScope, selectedProject]);
 
     const handleNodesChange: OnNodesChange<Node> = useCallback((changes) => {
         setNodes((prev) => changes.applyTo(prev));
@@ -232,19 +286,21 @@ function AgentsGraphInner({
 
     const handleNodeDragStart: OnNodeDrag<Node> = useCallback(() => {
         draggingRef.current = true;
-        setHoveredNodeId(null);
     }, []);
 
     const handleNodeDragStop: OnNodeDrag<Node> = useCallback(
         (_event, node, draggedNodes) => {
             draggingRef.current = false;
+            // the view stays where the card was dropped
+            followRef.current = false;
             const movedList = draggedNodes.length > 0 ? draggedNodes : [node];
             const next: SavedPositions = { ...savedPositionsRef.current };
             for(const dragged of movedList) {
                 if(dragged.type === "projectLane" || dragged.type === "taskFrame") continue;
+                const origin = originsRef.current[dragged.id] ?? { x: 0, y: 0 };
                 next[dragged.id] = {
-                    x: Math.round(dragged.position.x),
-                    y: Math.round(dragged.position.y),
+                    x: Math.round(dragged.position.x - origin.x),
+                    y: Math.round(dragged.position.y - origin.y),
                 };
             }
             setSavedPositions(next);
@@ -256,21 +312,10 @@ function AgentsGraphInner({
     const handleAutoArrange = useCallback(() => {
         clearSavedPositions(selectedProject);
         setSavedPositions({});
-        window.setTimeout(() => {
-            void fitView({ ...FIT_VIEW_OPTS, duration: 220 });
-        }, 30);
-    }, [selectedProject, fitView]);
-
-    const handleNodeClick = useCallback((_event: React.MouseEvent, node: Node) => {
-        if(node.type === "agentNode") {
-            const d = node.data as unknown as AgentNodeData;
-            d.onSelectAgent(d.agent.agent_id);
-        }
-        else if(node.type === "fileNode") {
-            const d = node.data as unknown as FileNodeData;
-            d.onSelectFile({ path: d.path, project: d.project, editors: d.editors });
-        }
-    }, []);
+        colsRef.current = null;
+        followRef.current = true;
+        fitRoom(220, READABLE_ZOOM);
+    }, [selectedProject, fitRoom]);
 
     const handleEdgeClick = useCallback((_event: React.MouseEvent, edge: Edge) => {
         if(edge.type !== "messageArc" || edge.data == null) return;
@@ -279,20 +324,6 @@ function AgentsGraphInner({
     }, []);
 
     const hasCustomLayout = Object.keys(savedPositions).length > 0;
-
-    if(agents.length === 0 && tasks.filter((t) => t.status !== "done").length === 0) {
-        return (
-            <div className={styles.empty_wrap}>
-                <h2>{hasFilter ? "조건에 맞는 에이전트가 없습니다" : "연결된 에이전트가 없습니다"}</h2>
-                <p>{hasFilter ? "검색어나 상태·프로젝트 필터를 초기화하면 전체 관계도를 볼 수 있습니다." : "에이전트가 대기실에 참여하면 공동 작업·메시지·파일 관계가 자동으로 그려집니다."}</p>
-                {hasFilter && (
-                    <Button variant="secondary" size="sm" onPress={onResetFilters}>
-                        필터 초기화
-                    </Button>
-                )}
-            </div>
-        );
-    }
 
     return (
         <div className={styles.graph_shell} data-testid="agents-graph">
@@ -313,14 +344,14 @@ function AgentsGraphInner({
                 </div>
 
                 <div className={styles.toolbar_controls}>
-                    {focusedTaskId != null && (
+                    {spotlight && (
                         <Button
                             size="sm"
                             variant="secondary"
                             className={styles.tb_btn}
-                            onPress={() => setFocusedTaskId(null)}
+                            onPress={() => setSpotlight(false)}
                         >
-                            #{focusedTaskId} 강조 해제
+                            강조 해제
                         </Button>
                     )}
 
@@ -342,7 +373,7 @@ function AgentsGraphInner({
                     <Button size="sm" variant="ghost" className={styles.tb_btn} onPress={handleAutoArrange}>
                         <Icon icon={ICONS.layoutGrid} width={13} height={13} />
                         자동 정렬
-                        {hasCustomLayout && <span className={styles.tb_dot} aria-hidden="true" />}
+                        {hasCustomLayout && <span className={styles.tb_dot} role="img" aria-label="직접 옮긴 카드 있음" title="직접 옮긴 카드가 있습니다" />}
                     </Button>
 
                     <span className={styles.tb_sep} aria-hidden="true" />
@@ -378,7 +409,8 @@ function AgentsGraphInner({
                         variant="ghost"
                         className={styles.tb_btn}
                         onPress={() => {
-                            void fitView({ ...FIT_VIEW_OPTS, duration: 180 });
+                            followRef.current = false;
+                            fitRoom(180, MIN_ZOOM);
                         }}
                     >
                         <Icon icon={ICONS.fitView} width={13} height={13} />
@@ -393,6 +425,7 @@ function AgentsGraphInner({
                             aria-label="축소"
                             className={styles.tb_icon_btn}
                             onPress={() => {
+                                followRef.current = false;
                                 void zoomOut({ duration: 150 });
                             }}
                         >
@@ -406,6 +439,7 @@ function AgentsGraphInner({
                             aria-label="확대"
                             className={styles.tb_icon_btn}
                             onPress={() => {
+                                followRef.current = false;
                                 void zoomIn({ duration: 150 });
                             }}
                         >
@@ -415,36 +449,30 @@ function AgentsGraphInner({
                 </div>
             </div>
 
-            <div className={styles.canvas_wrap}>
+            <div ref={canvasRef} className={styles.canvas_wrap}>
                 <ReactFlow
                     nodes={nodes}
                     edges={built.edges}
                     nodeTypes={GRAPH_NODE_TYPES}
                     edgeTypes={GRAPH_EDGE_TYPES}
                     forceColorMode={colorMode}
-                    fitView
-                    fitViewOptions={FIT_VIEW_OPTS}
-                    minZoom={0.35}
+                    minZoom={MIN_ZOOM}
+                    onMoveStart={(event) => {
+                        // null when the view was moved from code
+                        if(event != null) {
+                            followRef.current = false;
+                        }
+                    }}
                     maxZoom={2.0}
                     nodesConnectable={false}
                     elementsSelectable
+                    zIndexMode="manual"
                     deleteKeyCode={null}
                     onNodesChange={handleNodesChange}
-                    onNodeClick={handleNodeClick}
-                    onPaneClick={() => setFocusedTaskId(null)}
+                    onPaneClick={() => setSpotlight(false)}
                     onNodeDragStart={handleNodeDragStart}
                     onNodeDragStop={handleNodeDragStop}
                     onEdgeClick={handleEdgeClick}
-                    onNodeMouseEnter={(_e, node) => {
-                        if(draggingRef.current == false && node.type !== "projectLane" && node.type !== "taskFrame") {
-                            setHoveredNodeId(node.id);
-                        }
-                    }}
-                    onNodeMouseLeave={() => {
-                        if(draggingRef.current == false) {
-                            setHoveredNodeId(null);
-                        }
-                    }}
                     proOptions={{ hideAttribution: true }}
                 >
                     <svg width={0} height={0} aria-hidden="true">
@@ -478,8 +506,8 @@ function AgentsGraphInner({
                         reducedMotion={reducedMotion}
                         problemsOnly={problemsOnly}
                         problemIds={built.problemIds}
-                        onSelectAgent={onSelectAgent}
-                        onSelectMessage={onSelectMessage}
+                        onSelectAgent={handleSelectAgent}
+                        onSelectMessage={handleSelectMessage}
                         dockSlotId="concos-graph-live-footer"
                     />
                 </ReactFlow>

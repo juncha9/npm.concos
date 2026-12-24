@@ -1,0 +1,47 @@
+@use "@/_styles/imports" as *;
+
+.inline_notice {
+    padding: $space-2 $space-3;
+    border-radius: $radius-md;
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+    font-size: $text-sm;
+    line-height: 1.5;
+    color: $color-font;
+
+    .icon {
+        flex-shrink: 0;
+        // centres on the first line of text
+        margin-top: rem(2);
+    }
+
+    .content {
+        min-width: 0;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+    }
+
+    .title {
+        display: block;
+        font-weight: 600;
+    }
+}
+
+.danger {
+    background: $color-danger-soft;
+
+    .icon,
+    .title {
+        color: $color-danger-soft-fg;
+    }
+}
+
+.warning {
+    background: $color-warning-soft;
+
+    .icon,
+    .title {
+        color: $color-warning-soft-fg;
+    }
+}

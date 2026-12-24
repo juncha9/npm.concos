@@ -7,6 +7,7 @@ import { WorkspaceDocsManager } from "../src/modules/docs/workspace-docs";
 import { checkArguments } from "../src/modules/mcp/tool-schema";
 import { DEFAULT_SETTINGS } from "../src/modules/server/contracts";
 import type { ConcosSettings } from "../src/modules/server/contracts";
+import { removeDirectory } from "./remove-directory";
 
 let rootTemp: string;
 let dataDir: string;
@@ -22,9 +23,9 @@ beforeEach(() => {
     manager = new WorkspaceDocsManager(dataDir);
 });
 
-afterEach(() => {
+afterEach(async () => {
     manager.close();
-    fs.rmSync(rootTemp, { recursive: true, force: true });
+    await removeDirectory(rootTemp);
 });
 
 function writeDoc(baseDir: string, relPath: string, content: string): void {

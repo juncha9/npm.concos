@@ -13,13 +13,7 @@ $handle-width: rem(8);
     position: fixed;
     inset: 0;
     z-index: 39;
-    background: color-mix(in oklab, var(--foreground) 32%, transparent);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
-
-    @supports not (backdrop-filter: blur(2px)) {
-        background: color-mix(in oklab, var(--foreground) 44%, transparent);
-    }
+    background: var(--backdrop);
 }
 
 .overlay_drawer {

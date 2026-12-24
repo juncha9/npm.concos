@@ -9,6 +9,7 @@ import type { ServerDaemon } from "../src/modules/server/daemon";
 import { loadSettings, saveSettings } from "../src/modules/server/settings";
 import { createWebUiServer } from "../src/modules/web/http-server";
 import type { WebUiServer } from "../src/modules/web/types";
+import { removeDirectory } from "./remove-directory";
 
 interface HttpResult {
     status: number;
@@ -93,7 +94,7 @@ afterEach(async () => {
         await daemon.close().catch(() => undefined);
         daemon = null;
     }
-    fs.rmSync(tempRoot, { recursive: true, force: true });
+    await removeDirectory(tempRoot);
 });
 
 describe("web control APIs (Task #123 2A)", () => {

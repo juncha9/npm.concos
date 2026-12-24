@@ -1,3 +1,4 @@
+import type { PassThrough } from "node:stream";
 import { displayWidth } from "../src/modules/cli/prompter";
 
 interface ScreenBuffer {
@@ -122,4 +123,47 @@ export class TerminalScreen {
         else if(command == "l" && parameters == "?25") this.cursorVisible = false;
         // colours change nothing a test reads
     }
+}
+
+const CLEAR_BELOW = "\u001b[J";
+
+/**
+ * Waits for what a key drew: resolves once output has come and then stopped for 25 ms, or when
+ * none comes for 250 ms (a key that draws nothing). A prompt that ends clears its lines and draws
+ * none, and the next one may first ask the server; so after such a clear it waits for the next
+ * drawing, for the program's end when `ended` is given, or for 2 s.
+ */
+export function drawn(output: PassThrough, ended?: Promise<unknown>): Promise<void> {
+    return new Promise((resolve) => {
+        let chunks = 0;
+        // after a stall the timer runs before output that is already waiting, so that output gets its turn first
+        const finish = () => {
+            const before = chunks;
+            setImmediate(() => setImmediate(() => {
+                if(chunks != before) {
+                    return;
+                }
+                output.off("data", onData);
+                resolve();
+            }));
+        };
+        let timer = setTimeout(finish, 250);
+        let closed = false;
+        const onData = (chunk: Buffer | string) => {
+            chunks += 1;
+            const text = chunk.toString();
+            const clear = text.lastIndexOf(CLEAR_BELOW);
+            if(clear >= 0) {
+                closed = clear + CLEAR_BELOW.length == text.length;
+            }
+            clearTimeout(timer);
+            timer = setTimeout(finish, closed == true ? 2000 : 25);
+        };
+        output.on("data", onData);
+        const onEnded = () => {
+            clearTimeout(timer);
+            finish();
+        };
+        void ended?.then(onEnded, onEnded);
+    });
 }

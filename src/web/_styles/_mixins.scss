@@ -26,6 +26,16 @@
     }
 }
 
+// Page content under the top bar: its edges line up with the bar's. The scrollbar's own column
+// (--page-gutter, set by App) counts as part of the right side.
+@mixin page-padding($top, $bottom) {
+    padding: $top max(0px, calc(#{$space-5} - var(--page-gutter, 0px))) $bottom $space-5;
+
+    @include mobile {
+        padding: min(#{$top}, #{$space-3}) $space-3 min(#{$bottom}, #{$space-3});
+    }
+}
+
 @mixin truncate($lines: 1) {
     overflow: hidden;
     @if $lines == 1 {

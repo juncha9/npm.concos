@@ -13,6 +13,7 @@ import { displayWidth } from "../src/modules/cli/prompter";
 import { runMenu } from "../src/modules/cli/menu";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -52,7 +53,7 @@ afterEach(async () => {
     await daemon.close();
     vi.useRealTimers();
     vi.unstubAllEnvs();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 describe("pending message diagnostics", () => {

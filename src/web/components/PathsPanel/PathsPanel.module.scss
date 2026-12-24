@@ -1,18 +1,16 @@
 @use "@/_styles/imports" as *;
 
 .paths_panel {
-    padding: $space-4 $space-5 $space-8;
     display: flex;
     flex-direction: column;
     gap: $space-4;
 
-    @include mobile {
-        padding: $space-3;
-    }
+    @include page-padding($space-4, $space-8);
 }
 
 .card {
     border: 1px solid $color-border;
+    border-radius: $radius-lg;
     padding: 0;
     gap: 0;
     overflow: hidden;
@@ -94,11 +92,6 @@
     color: $color-font-sub;
 }
 
-.inline_alert {
-    padding: $space-2 $space-3;
-    word-break: keep-all;
-}
-
 .docs_row {
     display: flex;
     align-items: center;
@@ -169,6 +162,11 @@
     align-self: flex-start;
 }
 
+// no fill of its own, so its label starts where the rows start
+.more_ghost {
+    margin-left: calc(-1 * #{$space-3});
+}
+
 .add_form {
     padding: $space-3;
     display: flex;
@@ -219,7 +217,7 @@
 .form_error {
     margin: 0;
     font-size: $text-sm;
-    color: $color-danger;
+    color: $color-danger-soft-fg;
     word-break: keep-all;
 }
 

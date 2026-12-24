@@ -1,16 +1,13 @@
 @use "@/_styles/imports" as *;
 
 .tasks_kanban {
-    padding: $space-4 $space-5 $space-8;
-
-    @include mobile {
-        padding: $space-3;
-    }
+    @include page-padding($space-4, $space-8);
 }
 
 .new_task_card {
     margin-bottom: $space-4;
     border: 1px solid $color-border;
+    border-radius: $radius-lg;
     background: $color-background;
 }
 
@@ -18,7 +15,7 @@
     margin-bottom: $space-3;
     padding: $space-3 $space-4;
     border: 1px solid $color-border;
-    border-radius: $radius-md;
+    border-radius: $radius-lg;
     background: $color-background;
     display: flex;
     flex-wrap: wrap;
@@ -60,7 +57,7 @@
     gap: $space-3;
     align-items: start;
 
-    @include content-medium {
+    @include content-narrow {
         grid-template-columns: minmax(0, 1fr);
     }
 }
@@ -80,7 +77,7 @@
         background: $color-primary-a10;
     }
 
-    @include content-medium {
+    @include content-narrow {
         min-height: auto;
     }
 }
@@ -166,7 +163,7 @@
 
 .card {
     @include surface(2);
-    border-radius: rem(10);
+    border-radius: $radius-md;
     padding: $space-3;
     display: flex;
     flex-direction: column;
@@ -220,6 +217,8 @@
     justify-content: center;
     width: rem(18);
     height: rem(18);
+    // the dots sit 5px inside the icon; this lines them up with the title below
+    margin-left: rem(-5);
     color: $color-font-sub;
     flex-shrink: 0;
     touch-action: none;
@@ -230,11 +229,18 @@
 }
 
 .project_chip {
+    flex-shrink: 1;
+    min-width: 0;
     font-size: $text-xs;
-    white-space: nowrap;
+}
+
+.project_label {
+    min-width: 0;
+    @include truncate(1);
 }
 
 .updated {
+    flex-shrink: 0;
     white-space: nowrap;
 }
 

@@ -161,6 +161,8 @@ function listHooks(clientHome: string, cwd: string): Promise<ClientHook[] | null
             settled = true;
             clearTimeout(timer);
             child.stdin?.end();
+            // a process Codex started can hold this pipe after Codex ends, and concos would wait for it
+            child.stdout?.destroy();
             resolve(hooks);
         };
         const timer = setTimeout(() => {

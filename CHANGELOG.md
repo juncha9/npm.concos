@@ -4,6 +4,50 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.7.0] - 2026-12-24
+
+### Changed
+
+- **Web Console design pass (all five pages, light and dark, 320px and up)**:
+  - `모두 깨우기` now asks for confirmation and names how many agents, across every project, it will wake.
+  - Room warnings are one tinted line under the toolbar, shown only on the agents, tasks and messages pages; further warnings open from `외 N건`.
+  - Notices inside cards and dialogs are tinted instead of white on white (new `InlineNotice`).
+  - The top bar stays put and the page scrolls below it, page edges line up with the toolbar, and the search box is centred at the same place on every page, or on its own full-width row in a narrow window.
+  - Agent groups use a plain heading, and the agents page counts the agents' own unread messages, as on their cards.
+  - The graph fades unrelated cards when an item is selected instead of when the pointer passes over it, until the empty canvas or the same item is clicked. Lines run behind the cards; those of the selected item come above them.
+  - The theme choice moved from a wide switch at the bottom of the left menu to a menu behind a small icon button.
+  - The latest message moved from the left menu to a two-line band under the top bar, on every page and at every width.
+  - Agents that need attention say why on their card (`활동 없음`, `이름 중복`, `이전 버전`, `메시지 전달 안 됨`), and the detail panel explains what to do.
+  - The settings page offers `Hooks 켜기` and `깨우기 켜기` only for registered clients. Labels, help texts and toasts use plainer Korean.
+  - Unified corner radii, neutral tag colours and empty states. Removed the version, PID and module chips repeated in toolbars.
+- **Relationship graph**: task chips sit on a grid, agents and frames keep their place when a status changes, `문제만 강조` no longer counts tasks that only wait, and narrow windows open at a readable zoom. Cards, frames and task chips spread sideways to fill a wide canvas, and the view follows the window until it is moved.
+
+### Fixed
+
+- `concos setup`, `config` and `ui` could stay open for many seconds after quitting on Windows with Codex installed: a process Codex had started kept its output pipe, and concos waited for it.
+- `문제 카드 정리` and `종료 정리` acted on every project even while one was selected, and the first listed cards it would not take down, with internal codes as the reason. Both now act on exactly the cards they list; the endpoints take an optional `agentIds`.
+- Task chips were covered by the task frame below them once they filled more than one row, or once a dragged card pulled the frame up. A dragged card now keeps its place inside its project area, and returns to its own place when it would cover something there. Places saved by earlier versions are reset once.
+- Dragged cards could cover other cards after the layout changed; such a card now returns to its own place.
+- Message arcs and their labels no longer run over frame titles or, where the arc allows it, cards.
+- The graph was fitted before its canvas had its final size, so the lower projects were cut off, and lines ran over the titles of task frames.
+- In the dark theme, menus and confirmation popovers had the same colour as the cards under them and no edge, and opening the detail drawer in a narrow window lightened the page behind it instead of dimming it.
+- A card taken down with `내리기` stayed in the Web Console's list as `완료`, still offering `내리기`. It now counts as ended, as on the terminal board.
+- The preview of a client's settings squeezed the first file so its changes could not be seen, cut long paths off, and showed its notes in English.
+- The kanban stacked its three columns in a 1280px window with the detail panel open.
+- The graph showed HeroUI's default colours instead of the console's in the light theme.
+- Text contrast is at least 4.5:1 in both themes, including primary buttons in the dark theme and red confirm buttons.
+- The multi-line secret field had no visible label, showed under three lines, and called a key file's value `content`. It is six lines tall and names the file.
+- A secret value was cleared from its field when saving failed, so it had to be entered again.
+- Failures inside a dialog (saving a secret, setting a waiting reason) were shown on the page behind it. They now appear in the dialog.
+- Failure reasons were shown in the server's English, or as `Failed to fetch` when the server was off. They are in Korean, and settings errors name the file.
+- When the server stopped, the page kept showing its last state with only a small label in the left menu, which narrow windows hide. A band under the toolbar now says so, and the page reloads its data when the connection returns.
+- Adding a large docs folder kept the previous error on screen while the folder was being read, and could report `0개 이상` files.
+- Messages concos sends itself (a saved secret, a request to check in or to review old posts) were shown in English. The page shows them in Korean; agents still receive the original.
+- Primary and red buttons dropped below 4.5:1 while the pointer was over them.
+- Long project names covered the time on kanban cards, the closed mobile menu cast a shadow on the page, and the agents page overflowed at 320px.
+
+---
+
 ## [1.6.0] - 2026-12-24
 
 ### Changed

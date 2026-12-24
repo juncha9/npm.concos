@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Alert, Button, Card, Chip, Input, Label } from "@heroui/react";
+import { Button, Card, Chip, Input, Label } from "@heroui/react";
 import type { AgentDetail, FileSelection, InspectorMode, MessageSummary, TaskDetail, TaskStatus } from "@/_defs/types";
 import { formatAgo, formatDateTime, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
+import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
 import { CurrentWork } from "./CurrentWork";
 import styles from "./InspectorPane.module.scss";
@@ -87,7 +88,7 @@ export function InspectorPane({
         const folder = agent.current_directory || agent.working_directory || "";
 
         return (
-            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
                 <div className={styles.head}>
                     <strong>{agent.name}</strong>
                     <AgentStatusTag agent={agent} />
@@ -105,17 +106,17 @@ export function InspectorPane({
                             <div className={styles.chip_row}>
                                 <Chip variant="soft" size="sm">{agent.client}</Chip>
                                 <Chip variant="soft" size="sm">{projectName(agent.workspace_path)}</Chip>
-                                <Chip variant="soft" size="sm" className="tabular">ctx {formatTokens(agent.context)}</Chip>
+                                {agent.context != null && (
+                                    <Chip variant="soft" size="sm" className="tabular">컨텍스트 {formatTokens(agent.context)}</Chip>
+                                )}
                             </div>
                             <small className={`${styles.mono_small} mono`}>{agent.agent_id}</small>
 
                             {folder && (
-                                <dl className={styles.kv_dl}>
-                                    <div>
-                                        <dt>폴더</dt>
-                                        <dd><code>{folder}</code></dd>
-                                    </div>
-                                </dl>
+                                <div className={styles.labeled_form}>
+                                    <span className={styles.form_label}>폴더</span>
+                                    <code className={styles.folder}>{folder}</code>
+                                </div>
                             )}
 
                             <form
@@ -190,11 +191,11 @@ export function InspectorPane({
 
                     <Card className={styles.card}>
                         <Card.Header className={styles.card_header}>
-                            <Card.Title className={styles.card_title}>대기 메시지 ({pending.length}) · 체크포인트 ({checkpoints.length})</Card.Title>
+                            <Card.Title className={styles.card_title}>안 읽은 메시지 ({pending.length}) · 체크포인트 ({checkpoints.length})</Card.Title>
                         </Card.Header>
                         <Card.Content className={styles.card_content}>
                             {pending.length === 0 ? (
-                                <small className={styles.muted}>대기 중인 메시지가 없습니다.</small>
+                                <small className={styles.muted}>안 읽은 메시지가 없습니다.</small>
                             ) : (
                                 pending.slice(0, 4).map((item) => (
                                     <div key={item.id} className={styles.static_item}>
@@ -226,7 +227,7 @@ export function InspectorPane({
 
     if(mode === "task" && taskDetail != null) {
         return (
-            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
                 <div className={styles.head}>
                     <strong>#{taskDetail.id} {taskDetail.title}</strong>
                     <TaskStatusTag status={taskDetail.status} />
@@ -255,20 +256,14 @@ export function InspectorPane({
                                     triggerLabel="삭제"
                                     triggerVariant="danger-soft"
                                     title={`작업 #${taskDetail.id} 삭제`}
-                                    description="작업과 기록을 모두 삭제합니다."
+                                    description="작업과 기록을 모두 삭제합니다. 되돌릴 수 없습니다."
                                     confirmLabel="삭제"
                                     danger
                                     onConfirm={() => onDeleteTask(taskDetail.id)}
                                 />
                             </div>
                             {taskDetail.waiting_on && (
-                                <Alert status="warning" className={styles.inline_alert}>
-                                    <Alert.Indicator />
-                                    <Alert.Content>
-                                        <Alert.Title>대기 사유</Alert.Title>
-                                        <Alert.Description>{taskDetail.waiting_on}</Alert.Description>
-                                    </Alert.Content>
-                                </Alert>
+                                <InlineNotice tone="warning" title="대기 사유">{taskDetail.waiting_on}</InlineNotice>
                             )}
                         </Card.Content>
                     </Card>
@@ -351,7 +346,7 @@ export function InspectorPane({
 
     if(mode === "message" && messageDetail != null) {
         return (
-            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
                 <div className={styles.head}>
                     <strong>메시지 #{messageDetail.id}</strong>
                     <MessageKindTag kind={messageDetail.kind} posted={messageDetail.posted} />
@@ -403,7 +398,7 @@ export function InspectorPane({
         const baseName = normalized.split("/").pop() || fileDetail.path;
 
         return (
-            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+            <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
                 <div className={styles.head}>
                     <strong className="mono">{baseName}</strong>
                     {isOverlap && <Chip variant="soft" size="sm" color="danger">겹침 {fileDetail.editors.length}</Chip>}
@@ -429,14 +424,9 @@ export function InspectorPane({
                         </Card.Header>
                         <Card.Content className={styles.card_content}>
                             {isOverlap && (
-                                <Alert status="danger" className={styles.inline_alert}>
-                                    <Alert.Indicator />
-                                    <Alert.Content>
-                                        <Alert.Description>
-                                            둘 이상의 에이전트가 같은 파일을 편집하고 있습니다. 충돌을 피하려면 한쪽 작업을 먼저 마무리하도록 조율하세요.
-                                        </Alert.Description>
-                                    </Alert.Content>
-                                </Alert>
+                                <InlineNotice tone="danger">
+                                    둘 이상의 에이전트가 같은 파일을 편집하고 있습니다. 충돌하지 않게 한쪽이 먼저 끝내도록 조율하세요.
+                                </InlineNotice>
                             )}
                             <div className={styles.chip_row}>
                                 {fileDetail.editors.map((editor) => (
@@ -460,20 +450,19 @@ export function InspectorPane({
     }
 
     return (
-        <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세 인스펙터 및 실시간 피드">
+        <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
             <div className={styles.head}>
-                <strong>상세 인스펙터</strong>
-                <Chip variant="soft" size="sm">대기</Chip>
+                <strong>상세</strong>
                 {closeButton}
             </div>
             <div className={styles.body}>
                 <Card className={styles.card}>
                     <Card.Header className={styles.card_header}>
-                        <Card.Title className={styles.card_title}>선택된 항목 없음</Card.Title>
+                        <Card.Title className={styles.card_title}>선택한 항목 없음</Card.Title>
                     </Card.Header>
                     <Card.Content className={styles.card_content}>
                         <small className={styles.muted}>
-                            가운데 목록에서 에이전트, 작업 카드 또는 메시지를 클릭하면 상세 정보와 빠른 조작 도구가 여기에 표시됩니다.
+                            목록에서 에이전트, 작업, 메시지를 누르면 자세한 내용이 여기에 표시됩니다.
                         </small>
                     </Card.Content>
                 </Card>

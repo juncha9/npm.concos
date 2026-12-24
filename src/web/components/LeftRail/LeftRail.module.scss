@@ -5,6 +5,11 @@
     border-right: 1px solid $color-border;
     background: $color-background;
 
+    // the closed drawer waits just past the edge, where its shadow would still show on the page
+    &[inert] {
+        box-shadow: none;
+    }
+
     @media (min-width: 768px) {
         height: 100vh;
         position: sticky;
@@ -171,12 +176,14 @@
     align-items: center;
     justify-content: space-between;
     gap: $space-2;
+    padding-left: $space-1;
     font-size: $text-xs;
     color: $color-font-sub;
 }
 
 .activity_chart {
-    width: rem(108);
+    flex: 1;
+    min-width: 0;
     height: rem(18);
     color: $color-primary;
 
@@ -187,16 +194,6 @@
     }
 }
 
-.theme_tabs {
-    width: 100%;
-}
-
-.theme_list {
-    width: 100%;
-}
-
-.theme_tab {
-    flex: 1;
-    font-size: $text-xs;
-    white-space: nowrap;
+.theme_popover {
+    min-width: rem(168);
 }

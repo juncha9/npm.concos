@@ -1,15 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Alert, Button, Card, Chip, Input, Label, Spinner } from "@heroui/react";
+import { Button, Card, Chip, Input, Label, Spinner } from "@heroui/react";
 import { DOCS_SOURCE_LABELS } from "@/_defs/labels";
 import type { DocsLibraryView, SecretFilesResponse, WorkspacesResponse } from "@/_defs/types";
 import { ApiError, apiRequest } from "@/_libs/api";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
+import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { HelpPopover, StatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./PathsPanel.module.scss";
 
 const FOLDERS_SHOWN = 12;
+/** A list only this much longer is shown whole: a button would take the place of the rows it hides. */
+const FOLDERS_SPARE = 4;
 
 type SecretFilesState = SecretFilesResponse | "unsupported" | "failed";
 
@@ -119,7 +122,8 @@ export function PathsPanel({
                 const isHidden = (folder: string) => /^\.(?!\/|creds\/|credentials\/)/.test(folder);
                 const orderedFolders = [...folders].sort(([left], [right]) => Number(isHidden(left)) - Number(isHidden(right)));
                 const isExpanded = expanded[ws.workspacePath] === true;
-                const shownFolders = isExpanded ? orderedFolders : orderedFolders.slice(0, FOLDERS_SHOWN);
+                const isLong = folders.size > FOLDERS_SHOWN + FOLDERS_SPARE;
+                const shownFolders = isExpanded || isLong === false ? orderedFolders : orderedFolders.slice(0, FOLDERS_SHOWN);
 
                 return (
                     <Card key={ws.workspacePath} className={styles.card} data-workspace={ws.projectName}>
@@ -134,13 +138,7 @@ export function PathsPanel({
                                     {ws.hasConcosJson && <Chip variant="soft" size="sm">.concos.json 사용</Chip>}
                                 </h3>
                                 {ws.concosJsonError != null && (
-                                    <Alert status="danger" className={styles.inline_alert}>
-                                        <Alert.Indicator />
-                                        <Alert.Content>
-                                            <Alert.Title>.concos.json을 읽지 못했습니다</Alert.Title>
-                                            <Alert.Description>{ws.concosJsonError}</Alert.Description>
-                                        </Alert.Content>
-                                    </Alert>
+                                    <InlineNotice tone="danger" title=".concos.json을 읽지 못했습니다">{ws.concosJsonError}</InlineNotice>
                                 )}
                                 {docs.length === 0 ? (
                                     <p className={styles.none}>{filtered ? "검색과 일치하는 문서 폴더가 없습니다." : "연결된 문서 폴더가 없습니다."}</p>
@@ -167,13 +165,9 @@ export function PathsPanel({
                                     {files.length > 0 && <span className={`${styles.count} tabular`}>{files.length}개</span>}
                                 </h3>
                                 {unignored.length > 0 && (
-                                    <Alert status="warning" className={styles.inline_alert}>
-                                        <Alert.Indicator />
-                                        <Alert.Content>
-                                            <Alert.Title>git에 커밋될 수 있는 비밀 파일이 있습니다</Alert.Title>
-                                            <Alert.Description>.gitignore에 추가해 주세요: {unignored.join(", ")}</Alert.Description>
-                                        </Alert.Content>
-                                    </Alert>
+                                    <InlineNotice tone="warning" title="git에 커밋될 수 있는 비밀 파일이 있습니다">
+                                        .gitignore에 추가해 주세요: {unignored.join(", ")}
+                                    </InlineNotice>
                                 )}
                                 {secrets == null && (
                                     <div className={styles.loading}>
@@ -205,11 +199,11 @@ export function PathsPanel({
                                                 ))}
                                             </dl>
                                         )}
-                                        {folders.size > FOLDERS_SHOWN && (
+                                        {isLong && (
                                             <Button
                                                 variant="ghost"
                                                 size="sm"
-                                                className={styles.more}
+                                                className={`${styles.more} ${styles.more_ghost}`}
                                                 onPress={() => setExpanded((prev) => ({ ...prev, [ws.workspacePath]: isExpanded === false }))}
                                             >
                                                 {isExpanded ? "접기" : `폴더 ${folders.size - FOLDERS_SHOWN}개 더보기`}
@@ -402,6 +396,7 @@ function AddDocsForm({ workspacePath, takenNames, connected, onAdd }: {
         const exclude = excludeText.split(",").map((item) => item.trim()).filter(Boolean);
         savingRef.current = true;
         setSaving(true);
+        setError(null);
         let failure: string | null = null;
         try {
             failure = await onAdd({
@@ -471,7 +466,7 @@ function AddDocsForm({ workspacePath, takenNames, connected, onAdd }: {
             {error != null && <p className={styles.form_error} role="alert">{error}</p>}
             <div className={styles.form_end}>
                 <Button variant="secondary" size="sm" type="button" onPress={close}>취소</Button>
-                <Button variant="primary" size="sm" type="submit" isDisabled={saving}>추가</Button>
+                <Button variant="primary" size="sm" type="submit" isDisabled={saving}>{saving ? "확인 중" : "추가"}</Button>
             </div>
         </form>
     );

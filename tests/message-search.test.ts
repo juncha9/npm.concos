@@ -10,6 +10,7 @@ import { Prompter, PromptClosedError } from "../src/modules/cli/prompter";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
 import { TerminalScreen } from "./terminal-screen";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -31,10 +32,10 @@ beforeEach(async () => {
     viewer = store.ensureHumanParticipant("main", "Reviewer");
 });
 
-afterEach(() => {
+afterEach(async () => {
     vi.unstubAllEnvs();
     database.close();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 function send(to = viewer, text = "Needle first line\nFull detail on the second line.", topics = ["webapp_login_redirect"]): number {

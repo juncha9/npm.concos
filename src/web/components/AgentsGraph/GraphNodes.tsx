@@ -5,6 +5,7 @@ import { ICONS } from "@/_libs/icons";
 import { AgentStatusTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
 import {
     computeMessageArc,
+    evalCubic,
     type AgentNodeData,
     type FileNodeData,
     type MessageEdgeData,
@@ -45,11 +46,13 @@ function ProjectLaneNode({ data }: NodeProps) {
                 </div>
 
                 {lane.headerTasks.length > 0 && (
-                    <div className={`${styles.lane_tasks} nodrag nopan`}>
+                    <div
+                        className={`${styles.lane_tasks} nodrag nopan`}
+                        style={{ width: lane.headerWidth, gridTemplateColumns: `repeat(${lane.headerCols}, minmax(0, 1fr))` }}
+                    >
                         {lane.headerTasks.map((task) => {
-                            const isActive = lane.focusedTaskId === task.id || lane.selectedTaskId === task.id;
+                            const isActive = lane.selectedTaskId === task.id;
                             const isUnassigned = task.assigneeCount === 0;
-                            const shortTitle = task.title.length > 22 ? `${task.title.slice(0, 22)}…` : task.title;
                             return (
                                 <button
                                     key={task.id}
@@ -67,14 +70,12 @@ function ProjectLaneNode({ data }: NodeProps) {
                                         e.stopPropagation();
                                         lane.onSelectTask(task.id);
                                     }}
-                                    onMouseEnter={() => lane.onHoverTask(task.id)}
-                                    onMouseLeave={() => lane.onHoverTask(null)}
                                 >
                                     <i className={styles.tc_dot} aria-hidden="true" />
                                     <span className="mono tabular">#{task.id}</span>
-                                    <span className={styles.lane_task_title}>{shortTitle}</span>
+                                    <span className={styles.lane_task_title}>{task.title}</span>
                                     <span className={`${styles.lane_task_meta} tabular`}>
-                                        {isUnassigned ? "미배정" : task.status === "waiting" ? "대기" : `${task.assigneeCount}명`}
+                                        {task.status === "waiting" ? "대기 중" : isUnassigned ? "미배정" : `${task.assigneeCount}명`}
                                     </span>
                                 </button>
                             );
@@ -102,7 +103,7 @@ function TaskFrameNode({ data }: NodeProps) {
             className={[
                 styles.task_frame,
                 toneClassOf(frame.tone),
-                frame.selected || frame.focused ? styles.task_frame_active : "",
+                frame.selected ? styles.task_frame_active : "",
                 frame.dimmed ? styles.dimmed : "",
             ].filter(Boolean).join(" ")}
             style={{ width: frame.width, height: frame.height }}
@@ -116,8 +117,6 @@ function TaskFrameNode({ data }: NodeProps) {
                     e.stopPropagation();
                     frame.onSelectTask(task.id);
                 }}
-                onMouseEnter={() => frame.onHoverTask(task.id)}
-                onMouseLeave={() => frame.onHoverTask(null)}
             >
                 <span className={styles.tf_left}>
                     <span className={`${styles.tf_id} mono tabular`}>#{task.id}</span>
@@ -127,7 +126,7 @@ function TaskFrameNode({ data }: NodeProps) {
                     {isWaiting && task.waiting_on && (
                         <span className={styles.tf_wait} title={task.waiting_on}>대기: {task.waiting_on}</span>
                     )}
-                    <TaskStatusTag status={task.status} />
+                    <span className={styles.tf_status}><TaskStatusTag status={task.status} /></span>
                     <span className={`${styles.tf_count} tabular`}>공동 {frame.assigneeCount}명</span>
                 </span>
             </button>
@@ -224,14 +223,12 @@ function AgentNode({ data }: NodeProps) {
                                 e.stopPropagation();
                                 item.onSelectTask(tag.id);
                             }}
-                            onMouseEnter={() => item.onHoverTask(tag.id)}
-                            onMouseLeave={() => item.onHoverTask(null)}
                         >
                             #{tag.id}
                         </button>
                     ))}
                     {pending > 0 && (
-                        <span className={`${styles.agent_chip} ${styles.agent_chip_accent} tabular`}>대기 {pending}</span>
+                        <span className={`${styles.agent_chip} ${styles.agent_chip_accent} tabular`}>메시지 {pending}</span>
                     )}
                     {item.editingCount > 0 && (
                         <span className={`${styles.agent_chip} ${item.hasOverlap ? styles.agent_chip_danger : ""} tabular`}>
@@ -311,6 +308,7 @@ function MessageArcEdge({ id, source, target, data }: EdgeProps) {
         targetNode.internals.positionAbsolute,
         edgeData.arcIndex,
     );
+    const label = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, edgeData.labelT);
     const path = `M ${arc.x0} ${arc.y0} C ${arc.x1} ${arc.y1}, ${arc.x2} ${arc.y2}, ${arc.x3} ${arc.y3}`;
     const stroke = edgeData.hot || edgeData.selected ? "var(--accent)" : "var(--muted)";
     const markerId = edgeData.hot || edgeData.selected ? "url(#concos-ah-hot)" : "url(#concos-ah-msg)";
@@ -335,14 +333,14 @@ function MessageArcEdge({ id, source, target, data }: EdgeProps) {
                         type="button"
                         className={`${styles.msg_badge} nodrag nopan ${edgeData.dimmed ? styles.dimmed : ""}`}
                         style={{
-                            transform: `translate(-50%, -50%) translate(${arc.midX}px, ${arc.midY}px)`,
+                            transform: `translate(-50%, -50%) translate(${label.x}px, ${label.y}px)`,
                         }}
                         onClick={(e) => {
                             e.stopPropagation();
                             edgeData.onSelectMessage(edgeData.message.id);
                         }}
                     >
-                        질문 · 미확인
+                        답변 대기 질문
                     </button>
                 </EdgeLabelRenderer>
             )}

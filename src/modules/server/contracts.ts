@@ -235,9 +235,11 @@ export interface WebBoardBackend {
     deleteReadMessages(): { removed: number };
     askTidyNotices(): { sent: number };
     retireAgent(agentId: string): { moved_to: string | null };
-    retireFlagged(): { retired: number };
+    /** With ids, only the flagged cards among them. */
+    retireFlagged(agentIds?: string[] | null): { retired: number };
     deleteEndedAgent(agentId: string): { removed: number; kept: number };
-    clearEndedAgents(): { removed: number; kept: number };
+    /** With ids, only the ended cards among them. */
+    clearEndedAgents(agentIds?: string[] | null): { removed: number; kept: number };
     updateTaskStatus(taskId: number, status: TaskStatus, waitingOn?: string | null): TaskSummary;
     deleteTask(taskId: number): { deleted: number; title: string };
     createTask(input: { title: string; instruction: string; waitingOn?: string | null }): TaskSummary;

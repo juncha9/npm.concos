@@ -18,7 +18,9 @@ export interface AgentContextInfo {
 
 export interface AgentIssue {
     kind: string;
-    detail?: string;
+    version?: string;
+    count?: number;
+    since?: string;
 }
 
 export interface AgentSummary {
@@ -35,7 +37,9 @@ export interface AgentSummary {
     working_directory?: string;
     current_directory?: string;
     updated_at?: string;
+    /** Its session is gone, or its card was taken down (`left`): `markEnded` makes the two one. */
     ended?: boolean;
+    left?: boolean;
     human?: boolean;
     pending_count?: number;
     editing?: string[];

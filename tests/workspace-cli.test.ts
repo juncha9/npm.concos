@@ -10,6 +10,7 @@ import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { loadSettings, saveSettings } from "../src/modules/server/settings";
 import { DEFAULT_SETTINGS } from "../src/modules/server/contracts";
+import { removeDirectory } from "./remove-directory";
 
 let rootTemp: string;
 let dataDir: string;
@@ -32,7 +33,7 @@ afterEach(async () => {
         daemon = null;
     }
     vi.unstubAllEnvs();
-    fs.rmSync(rootTemp, { recursive: true, force: true });
+    await removeDirectory(rootTemp);
 });
 
 async function runWorkspaceScreen(answers: string): Promise<string> {
@@ -97,7 +98,7 @@ describe("CLI Workspaces & Modules screen", () => {
     });
 
     it("handles pending secrets via IPC without ever echoing the plaintext secret to terminal output", async () => {
-        daemon = await startServerDaemon({ dataDirectory: dataDir });
+        daemon = await startServerDaemon({ dataDirectory: dataDir, openFallbackBrowser: async () => false });
         let savedSecret: string | null = null;
         await daemon.secretPromptHub.request({
             workspacePath: workspaceDir,

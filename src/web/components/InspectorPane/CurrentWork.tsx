@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Icon } from "@iconify/react";
-import { Alert, Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip } from "@heroui/react";
 import type { AgentDetail, TaskEntry } from "@/_defs/types";
-import { formatAgo } from "@/_libs/format";
+import { describeIssue, formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
+import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { ChangingText, TypedText } from "@/components/LiveText/LiveText";
 import styles from "./CurrentWork.module.scss";
 import paneStyles from "./InspectorPane.module.scss";
@@ -39,13 +40,14 @@ export function CurrentWork({ detail, onSelectTask }: CurrentWorkProps) {
                 <p className={styles.task}><ChangingText text={agent.task || "맡은 작업이 없습니다."} /></p>
 
                 {agent.blocker && (
-                    <Alert status="danger" className={paneStyles.inline_alert}>
-                        <Alert.Indicator />
-                        <Alert.Content>
-                            <Alert.Title>막힘 ({formatAgo(agent.blocker_since)})</Alert.Title>
-                            <Alert.Description>{agent.blocker}</Alert.Description>
-                        </Alert.Content>
-                    </Alert>
+                    <InlineNotice tone="danger" title={`막힘 (${formatAgo(agent.blocker_since)})`}>{agent.blocker}</InlineNotice>
+                )}
+                {(agent.issues ?? []).length > 0 && (
+                    <InlineNotice tone="warning" title="확인 필요">
+                        <div className={styles.issues}>
+                            {(agent.issues ?? []).map((issue) => <span key={issue.kind}>{describeIssue(issue)}</span>)}
+                        </div>
+                    </InlineNotice>
                 )}
 
                 {summary !== "" && (
@@ -87,7 +89,7 @@ export function CurrentWork({ detail, onSelectTask }: CurrentWorkProps) {
                     <div className={styles.section}>
                         <div className={paneStyles.between_row}>
                             <span className={styles.label}>한 일 ({task.work_done.length + (task.earlier_work_done ?? 0)})</span>
-                            <Button variant="ghost" size="sm" onPress={() => onSelectTask(task.id)}>
+                            <Button variant="ghost" size="sm" className={paneStyles.end_link} onPress={() => onSelectTask(task.id)}>
                                 작업 상세
                                 <Icon icon={ICONS.chevronRight} width={13} height={13} />
                             </Button>

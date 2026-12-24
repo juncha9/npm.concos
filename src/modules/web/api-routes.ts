@@ -37,6 +37,16 @@ function sendJson(response: ServerResponse, statusCode: number, payload: unknown
     response.end(body);
 }
 
+function parseOptionalAgentIds(value: unknown): string[] | null {
+    if(value == null) {
+        return null;
+    }
+    if(Array.isArray(value) == false || value.every((id) => typeof id === "string") == false) {
+        throw new BadRequestError("agentIds must be a list of strings.");
+    }
+    return value;
+}
+
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
@@ -183,12 +193,14 @@ export async function handleApiRequest(
         }
 
         if(method === "POST" && pathname === "/api/agents/takedown-flagged") {
-            sendJson(response, 200, backend.retireFlagged());
+            const body = await readJsonBody(request);
+            sendJson(response, 200, backend.retireFlagged(parseOptionalAgentIds(body.agentIds)));
             return true;
         }
 
         if(method === "DELETE" && pathname === "/api/agents/ended") {
-            sendJson(response, 200, backend.clearEndedAgents());
+            const body = await readJsonBody(request);
+            sendJson(response, 200, backend.clearEndedAgents(parseOptionalAgentIds(body.agentIds)));
             return true;
         }
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventBus } from "../src/modules/server/event-bus";
 import { SecretPromptHub } from "../src/modules/secrets";
+import { removeDirectory } from "./remove-directory";
 
 const tempDirs: string[] = [];
 
@@ -13,9 +14,9 @@ function makeWorkspace(): string {
     return dir;
 }
 
-afterEach(() => {
+afterEach(async () => {
     for(const dir of tempDirs.splice(0)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await removeDirectory(dir);
     }
 });
 

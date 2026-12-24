@@ -1,23 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { UIPasswordField } from "@akms/ui-kit";
-import { Alert, Button, Card, Chip, Input, Label, Modal, TextArea } from "@heroui/react";
+import { Button, Card, Chip, Input, Label, Modal, TextArea } from "@heroui/react";
 import { ACTION_LABELS } from "@/_defs/labels";
 import type { ConfirmModalState, PendingSecretItem, PreviewModalState, WaitingModalState } from "@/_defs/types";
-import { formatAgo } from "@/_libs/format";
+import { describeFailureText } from "@/_libs/failures";
+import { describeSetupNote, formatAgo, projectName, secretValueName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { StatusTag } from "@/components/StatusTag/StatusTag";
+import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import styles from "./AppModals.module.scss";
 
 interface AppModalsProps {
     secretModalOpen: boolean;
     pendingSecrets: PendingSecretItem[];
     onCloseSecretModal: () => void;
-    onSubmitSecret: (id: string, value: string) => Promise<void>;
-    onDismissSecret: (id: string) => Promise<void>;
+    // these three resolve to why it failed, or null
+    onSubmitSecret: (id: string, value: string) => Promise<string | null>;
+    onDismissSecret: (id: string) => Promise<string | null>;
     waitingModal: WaitingModalState | null;
     onCloseWaitingModal: () => void;
-    onConfirmWaiting: (taskId: number, waitingOn: string) => Promise<void>;
+    onConfirmWaiting: (taskId: number, waitingOn: string) => Promise<string | null>;
     previewModal: PreviewModalState | null;
     onClosePreviewModal: () => void;
     onConfirmClientApply: () => Promise<void>;
@@ -32,11 +35,12 @@ function SecretItemForm({
     onDismiss,
 }: {
     item: PendingSecretItem;
-    onSubmit: (id: string, value: string) => Promise<void>;
-    onDismiss: (id: string) => Promise<void>;
+    onSubmit: (id: string, value: string) => Promise<string | null>;
+    onDismiss: (id: string) => Promise<string | null>;
 }) {
     const [value, setValue] = useState("");
     const [multilineRevealed, setMultilineRevealed] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const busyRef = useRef(false);
 
@@ -48,9 +52,12 @@ function SecretItemForm({
         busyRef.current = true;
         setBusy(true);
         try {
-            await onSubmit(item.id, value);
-            setValue("");
-            setMultilineRevealed(false);
+            const failed = await onSubmit(item.id, value);
+            setFailure(failed);
+            if(failed == null) {
+                setValue("");
+                setMultilineRevealed(false);
+            }
         }
         finally {
             busyRef.current = false;
@@ -58,12 +65,15 @@ function SecretItemForm({
         }
     };
 
+    // the server keeps the last failure too, for a page opened after it
+    const shownFailure = failure ?? (item.failed && item.error ? `저장하지 못했습니다. ${describeFailureText(item.error)}` : null);
+
     return (
         <Card className={styles.secret_card}>
             <form className={styles.secret_form} onSubmit={handleSubmit}>
                 <div className={styles.secret_top}>
                     <div className={styles.inline_group}>
-                        <strong><code>{item.key}</code></strong>
+                        <strong><code>{item.multiline ? projectName(item.file) : item.key}</code></strong>
                         <Chip variant="soft" size="sm">{item.projectName}</Chip>
                         {item.agentName && <StatusTag label={item.agentName} tone="accent" />}
                     </div>
@@ -72,85 +82,82 @@ function SecretItemForm({
                     </small>
                 </div>
 
-                {item.failed && item.error && (
-                    <Alert status="danger" className={styles.inline_alert}>
-                        <Alert.Indicator />
-                        <Alert.Content>
-                            <Alert.Description>이전 저장 실패: {item.error}</Alert.Description>
-                        </Alert.Content>
-                    </Alert>
+                {shownFailure != null && <InlineNotice tone="danger">{shownFailure}</InlineNotice>}
+
+                {item.multiline ? (
+                    <div className={styles.field_stack}>
+                        <Label htmlFor={`secret-${item.id}`} isRequired>{secretValueName(item)}</Label>
+                        <div className={styles.multiline_wrap}>
+                            <TextArea
+                                id={`secret-${item.id}`}
+                                value={value}
+                                onChange={(e) => setValue(e.target.value)}
+                                autoComplete="off"
+                                spellCheck={false}
+                                rows={6}
+                                placeholder="파일에 넣을 내용을 줄바꿈까지 그대로 붙여 넣습니다"
+                                className={`${styles.multiline_input} ${multilineRevealed ? styles.revealed : styles.masked}`}
+                                required
+                            />
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                isIconOnly
+                                type="button"
+                                aria-label="누르는 동안 값 보기"
+                                onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    setMultilineRevealed(true);
+                                }}
+                                onPointerUp={() => setMultilineRevealed(false)}
+                                onPointerLeave={() => setMultilineRevealed(false)}
+                                onPointerCancel={() => setMultilineRevealed(false)}
+                                onBlur={() => setMultilineRevealed(false)}
+                                onKeyDown={(e) => {
+                                    if(e.key === " " || e.key === "Enter") {
+                                        e.preventDefault();
+                                        setMultilineRevealed(true);
+                                    }
+                                }}
+                                onKeyUp={(e) => {
+                                    if(e.key === " " || e.key === "Enter") {
+                                        setMultilineRevealed(false);
+                                    }
+                                }}
+                            >
+                                <Icon icon={ICONS.eye} width={16} height={16} />
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <UIPasswordField
+                        name={`secret-${item.id}`}
+                        label={`${item.key} 값`}
+                        isRequired
+                        inputProps={{
+                            autoComplete: "off",
+                            spellCheck: false,
+                            placeholder: "비밀 값을 입력합니다",
+                            value,
+                            onChange: (e) => setValue(e.target.value),
+                        }}
+                    />
                 )}
 
-            {item.multiline ? (
-                <div className={styles.multiline_wrap}>
-                    <TextArea
-                        value={value}
-                        onChange={(e) => setValue(e.target.value)}
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder="여러 줄 비밀 값을 입력합니다"
-                        aria-label={`${item.key} 값`}
-                        className={`${styles.multiline_input} ${multilineRevealed ? styles.revealed : styles.masked}`}
-                        required
-                    />
+                <div className={styles.card_actions}>
                     <Button
-                        variant="secondary"
+                        variant="danger-soft"
                         size="sm"
-                        isIconOnly
                         type="button"
-                        aria-label="누르는 동안 비밀번호 보기"
-                        onPointerDown={(e) => {
-                            e.preventDefault();
-                            setMultilineRevealed(true);
-                        }}
-                        onPointerUp={() => setMultilineRevealed(false)}
-                        onPointerLeave={() => setMultilineRevealed(false)}
-                        onPointerCancel={() => setMultilineRevealed(false)}
-                        onBlur={() => setMultilineRevealed(false)}
-                        onKeyDown={(e) => {
-                            if(e.key === " " || e.key === "Enter") {
-                                e.preventDefault();
-                                setMultilineRevealed(true);
-                            }
-                        }}
-                        onKeyUp={(e) => {
-                            if(e.key === " " || e.key === "Enter") {
-                                setMultilineRevealed(false);
-                            }
-                        }}
+                        isDisabled={busy}
+                        onPress={async () => { setFailure(await onDismiss(item.id)); }}
                     >
-                        <Icon icon={ICONS.eye} width={16} height={16} />
+                        무시
+                    </Button>
+                    <Button variant="primary" size="sm" type="submit" isDisabled={busy || !value}>
+                        저장
                     </Button>
                 </div>
-            ) : (
-                <UIPasswordField
-                    name={`secret-${item.id}`}
-                    label={`${item.key} 값`}
-                    isRequired
-                    inputProps={{
-                        autoComplete: "off",
-                        spellCheck: false,
-                        placeholder: "비밀 값을 입력합니다",
-                        value,
-                        onChange: (e) => setValue(e.target.value),
-                    }}
-                />
-            )}
-
-            <div className={styles.card_actions}>
-                <Button
-                    variant="danger-soft"
-                    size="sm"
-                    type="button"
-                    isDisabled={busy}
-                    onPress={() => { void onDismiss(item.id); }}
-                >
-                    무시
-                </Button>
-                <Button variant="primary" size="sm" type="submit" isDisabled={busy || !value}>
-                    저장
-                </Button>
-            </div>
             </form>
         </Card>
     );
@@ -173,12 +180,14 @@ export function AppModals({
     onConfirmDanger,
 }: AppModalsProps) {
     const [waitingReason, setWaitingReason] = useState("");
+    const [waitingFailure, setWaitingFailure] = useState<string | null>(null);
     const [submittingWaiting, setSubmittingWaiting] = useState(false);
     const submittingWaitingRef = useRef(false);
 
     useEffect(() => {
         if(waitingModal) {
             setWaitingReason(waitingModal.currentReason || "");
+            setWaitingFailure(null);
         }
     }, [waitingModal]);
 
@@ -243,7 +252,7 @@ export function AppModals({
                                 submittingWaitingRef.current = true;
                                 setSubmittingWaiting(true);
                                 try {
-                                    await onConfirmWaiting(waitingModal.taskId, trimmed);
+                                    setWaitingFailure(await onConfirmWaiting(waitingModal.taskId, trimmed));
                                 }
                                 finally {
                                     submittingWaitingRef.current = false;
@@ -253,6 +262,7 @@ export function AppModals({
                         >
                             <Modal.Body className={styles.modal_body}>
                                 <p className={styles.strong_copy}>{waitingModal?.title ?? ""}</p>
+                                {waitingFailure != null && <InlineNotice tone="danger">{waitingFailure}</InlineNotice>}
                                 <div className={styles.field_stack}>
                                     <Label htmlFor="waiting-modal-input">대기 사유</Label>
                                     <Input
@@ -290,12 +300,7 @@ export function AppModals({
                         </Modal.Header>
                         <Modal.Body className={styles.modal_body}>
                             {(previewModal?.data.notes ?? []).length > 0 && (
-                                <Alert status="warning" className={styles.inline_alert}>
-                                    <Alert.Indicator />
-                                    <Alert.Content>
-                                        <Alert.Description>{(previewModal?.data.notes ?? []).join(" ")}</Alert.Description>
-                                    </Alert.Content>
-                                </Alert>
+                                <InlineNotice tone="warning">{(previewModal?.data.notes ?? []).map(describeSetupNote).join(" ")}</InlineNotice>
                             )}
                             {(previewModal?.data.files ?? []).length === 0 ? (
                                 <small className={styles.muted}>표시할 변경 내역이 없습니다.</small>

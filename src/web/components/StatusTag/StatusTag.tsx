@@ -17,7 +17,7 @@ interface StatusTagProps {
 
 export function StatusTag({ label, tone = "default", pulse = false, spinner = false }: StatusTagProps) {
     return (
-        <Chip variant="soft" size="sm" color={tone} className={`${styles.status_tag} ${pulse ? styles.pulse : ""}`}>
+        <Chip variant="soft" size="sm" color={tone} className={`${styles.status_tag} ${tone === "default" ? styles.neutral : ""} ${pulse ? styles.pulse : ""}`}>
             <span className={spinner ? styles.spinner : styles.dot} aria-hidden="true" />
             <Chip.Label className={styles.label}>{label}</Chip.Label>
         </Chip>

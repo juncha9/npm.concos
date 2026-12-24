@@ -48,7 +48,7 @@
 
 .card {
     border: 1px solid $color-border;
-    border-radius: rem(10);
+    border-radius: $radius-lg;
     padding: $space-3;
     gap: $space-2;
 }
@@ -94,43 +94,17 @@
     overflow-wrap: anywhere;
 }
 
-.inline_alert {
-    padding: $space-2 $space-3;
-    word-break: keep-all;
-    overflow-wrap: anywhere;
-
-    > * {
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
+.folder {
+    font-size: $text-xs;
+    color: $color-font;
 }
 
-.kv_dl {
-    margin: 0;
-
-    > div {
-        display: flex;
-        justify-content: space-between;
-        gap: $space-3;
-        padding: $space-2 0;
-        border-top: 1px solid $color-divider;
-        font-size: $text-sm;
-
-        &:first-child {
-            border-top: 0;
-        }
-    }
-
-    dt {
-        color: $color-font-sub;
-        white-space: nowrap;
-    }
-
-    dd {
-        margin: 0;
-        text-align: right;
-        overflow-wrap: anywhere;
-    }
+// a ghost button at the right edge: its label ends where the text above and below ends
+.end_link {
+    height: rem(28);
+    margin-right: calc(-1 * #{$space-2});
+    padding-inline: $space-2;
+    font-size: $text-sm;
 }
 
 .labeled_form {
@@ -191,7 +165,7 @@
     padding: 0;
     overflow: hidden;
     border-top: 1px solid $color-divider;
-    border-radius: 0 0 rem(9) rem(9);
+    border-radius: 0 0 calc(#{$radius-lg} - 1px) calc(#{$radius-lg} - 1px);
 }
 
 .stream_head {

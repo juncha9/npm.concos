@@ -1,10 +1,9 @@
 import { Icon } from "@iconify/react";
 import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel, UIMenuPopover, useUIMenuPanel } from "@akms/ui-kit";
-import { Button, Card, Tabs } from "@heroui/react";
-import type { Key } from "@heroui/react";
-import type { MessageSummary, PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
+import { Button, Card, Dropdown, Header, Label } from "@heroui/react";
+import type { PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
+import { secretValueName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
-import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
 import styles from "./LeftRail.module.scss";
 
 export interface ProjectRailItem {
@@ -35,9 +34,6 @@ interface LeftRailProps {
     activitySeries: number[];
     themePreference: ThemePreference;
     onChangeTheme: (pref: ThemePreference) => void;
-    /** null until the room is loaded. */
-    messages: MessageSummary[] | null;
-    onOpenMessage: (messageId: number) => void;
 }
 
 const WS_LABELS: Record<WsStatus, string> = {
@@ -62,25 +58,47 @@ export function LeftRail({
     activitySeries,
     themePreference,
     onChangeTheme,
-    messages,
-    onOpenMessage,
 }: LeftRailProps) {
     const { isMobile, collapsed } = useUIMenuPanel();
     const maxActivity = Math.max(1, ...activitySeries);
     const barWidth = activitySeries.length > 0 ? 100 / activitySeries.length : 10;
     const firstSecret = pendingSecrets[0];
 
-    const handleThemeSelect = (key: Key) => {
-        if(key === "light" || key === "dark" || key === "system") {
-            onChangeTheme(key);
-        }
-    };
-
-    const cycleTheme = () => {
-        const order: ThemePreference[] = ["light", "dark", "system"];
-        const next = order[(order.indexOf(themePreference) + 1) % order.length];
-        onChangeTheme(next);
-    };
+    const themeMenu = (
+        <Dropdown>
+            <Button variant="ghost" size="sm" isIconOnly aria-label="화면 테마" data-action="theme-menu">
+                <Icon icon={ICONS.adjustments} width={16} height={16} />
+            </Button>
+            <Dropdown.Popover placement="top end" className={styles.theme_popover}>
+                <Dropdown.Menu
+                    aria-label="화면 테마"
+                    selectionMode="single"
+                    disallowEmptySelection
+                    selectedKeys={[themePreference]}
+                    onAction={(key) => onChangeTheme(key as ThemePreference)}
+                >
+                    <Dropdown.Section>
+                        <Header>화면 테마</Header>
+                        <Dropdown.Item id="light" textValue="밝게">
+                            <Dropdown.ItemIndicator />
+                            <Icon icon={ICONS.sun} width={16} height={16} />
+                            <Label>밝게</Label>
+                        </Dropdown.Item>
+                        <Dropdown.Item id="dark" textValue="어둡게">
+                            <Dropdown.ItemIndicator />
+                            <Icon icon={ICONS.moon} width={16} height={16} />
+                            <Label>어둡게</Label>
+                        </Dropdown.Item>
+                        <Dropdown.Item id="system" textValue="시스템 설정">
+                            <Dropdown.ItemIndicator />
+                            <Icon icon={ICONS.monitor} width={16} height={16} />
+                            <Label>시스템 설정</Label>
+                        </Dropdown.Item>
+                    </Dropdown.Section>
+                </Dropdown.Menu>
+            </Dropdown.Popover>
+        </Dropdown>
+    );
 
     return (
         <UIMenuPanel className={styles.left_rail}>
@@ -166,6 +184,8 @@ export function LeftRail({
                     <UIMenuPopover
                         label={selectedProject === "all" ? "프로젝트" : `프로젝트: ${selectedProject}`}
                         startItem={{ icon: ICONS.folder }}
+                        // "all" is no selection, so the icon does not look like a second current page
+                        isSelected={selectedProject !== "all"}
                     >
                         <UIMenuButton
                             label="전체 프로젝트"
@@ -249,19 +269,11 @@ export function LeftRail({
                                 onClick={onOpenSecrets}
                             />
                         )}
-                        <UIMenuIcon
-                            icon={themePreference === "dark" ? ICONS.moon : themePreference === "light" ? ICONS.sun : ICONS.monitor}
-                            title="테마 전환"
-                            onClick={cycleTheme}
-                        />
+                        {themeMenu}
                     </div>
                 )}
             >
                 <div className={styles.footer_stack}>
-                    {/* in the drawer the top bar shows the messages instead */}
-                    {isMobile == false && (
-                        <MessageTicker messages={messages} onOpenMessage={onOpenMessage} layout="slot" />
-                    )}
                     {firstSecret != null && (
                         <Card className={styles.secret_card} data-secret-banner="true">
                             <div className={styles.secret_head}>
@@ -271,7 +283,7 @@ export function LeftRail({
                             <div className={styles.secret_meta}>
                                 <strong>{firstSecret.projectName}</strong>
                                 <div>
-                                    <code className={styles.inline_code}>{firstSecret.file}</code> · <code>{firstSecret.key}</code>
+                                    <code className={styles.inline_code}>{firstSecret.file}</code> · {firstSecret.multiline ? secretValueName(firstSecret) : <code>{firstSecret.key}</code>}
                                     {pendingSecrets.length > 1 ? ` 외 ${pendingSecrets.length - 1}건` : ""}
                                 </div>
                             </div>
@@ -287,7 +299,7 @@ export function LeftRail({
                         </Card>
                     )}
 
-                    <div className={styles.activity_row} aria-label="최근 30분 활동">
+                    <div className={styles.activity_row}>
                         <span>30분 활동</span>
                         <div className={styles.activity_chart}>
                             <svg viewBox="0 0 100 18" preserveAspectRatio="none">
@@ -310,33 +322,8 @@ export function LeftRail({
                                 })}
                             </svg>
                         </div>
+                        {themeMenu}
                     </div>
-
-                    <Tabs
-                        selectedKey={themePreference}
-                        onSelectionChange={handleThemeSelect}
-                        className={styles.theme_tabs}
-                    >
-                        <Tabs.ListContainer>
-                            <Tabs.List aria-label="화면 테마" className={styles.theme_list}>
-                                <Tabs.Tab id="light" className={styles.theme_tab}>
-                                    <Tabs.Separator />
-                                    밝게
-                                    <Tabs.Indicator />
-                                </Tabs.Tab>
-                                <Tabs.Tab id="dark" className={styles.theme_tab}>
-                                    <Tabs.Separator />
-                                    어둡게
-                                    <Tabs.Indicator />
-                                </Tabs.Tab>
-                                <Tabs.Tab id="system" className={styles.theme_tab}>
-                                    <Tabs.Separator />
-                                    시스템
-                                    <Tabs.Indicator />
-                                </Tabs.Tab>
-                            </Tabs.List>
-                        </Tabs.ListContainer>
-                    </Tabs>
                 </div>
             </UIMenuPanel.Footer>
         </UIMenuPanel>

@@ -12,10 +12,6 @@
     min-width: 0;
     display: flex;
     align-items: stretch;
-
-    @include tablet {
-        flex-direction: column;
-    }
 }
 
 .center {
@@ -24,32 +20,39 @@
     display: flex;
     flex-direction: column;
     background: $color-surface;
-    // scrolls by itself, so its scrollbar is at its own edge and not beside the inspector's
     height: 100vh;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-gutter: stable;
-    scroll-padding-block-start: calc(var(--top-bar-height, 104px) + #{$space-3});
 
-    @include tablet {
+    @include mobile {
         height: auto;
-        overflow-y: visible;
+        min-height: 100vh;
     }
 }
 
+// scrolls below the top bar, so the scrollbar has a place of its own beside the content only
 .center_body {
     flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    scroll-padding-block: $space-3;
     container: mainpane / inline-size;
+
+    @include mobile {
+        overflow-y: visible;
+        scrollbar-gutter: auto;
+    }
 }
 
 .center_body_graph {
     display: flex;
     flex-direction: column;
-    min-height: 0;
     overflow: hidden;
+    scrollbar-gutter: auto;
 
-    @include tablet {
+    @include mobile {
+        flex: none;
         height: 74vh;
         min-height: rem(520);
     }

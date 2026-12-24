@@ -1,12 +1,17 @@
 @use "@/_styles/imports" as *;
 
+// a strip of its own under the top bar: two lines, the second slides when it does not fit
 .message_ticker {
     position: relative;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: $space-1;
     width: 100%;
     min-width: 0;
+    min-height: rem(60);
+    padding: $space-2 $space-5;
+    border-bottom: 1px solid $color-border;
     overflow: hidden;
     background: $color-surface;
     color: $color-font;
@@ -23,10 +28,19 @@
         opacity: 0;
         transition: opacity 0.6s ease;
     }
+
+    @include mobile {
+        padding: $space-2 $space-3;
+    }
 }
 
 button.message_ticker {
     cursor: pointer;
+
+    .head,
+    .line {
+        margin-right: $space-6;
+    }
 
     &:focus-visible {
         outline: 2px solid $color-primary;
@@ -43,74 +57,6 @@ button.message_ticker {
     }
 }
 
-// a strip of its own under the top bar: two lines, the second slides when it does not fit
-.band {
-    justify-content: center;
-    min-height: rem(60);
-    padding: $space-2 $space-5;
-    border-bottom: 1px solid $color-border;
-
-    .head,
-    .line {
-        margin-right: $space-6;
-    }
-
-    @include mobile {
-        padding: $space-2 $space-4;
-    }
-}
-
-// a card of its own in the left menu: wraps to three lines and never slides
-.slot {
-    justify-content: flex-start;
-    // tag row 20 + names 16 + three lines of 20, with the gaps and padding
-    height: rem(128);
-    padding: $space-3;
-    border: 1px solid $color-border;
-    border-radius: $radius-md;
-
-    &.fresh {
-        border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-    }
-
-    .line {
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 3;
-        white-space: normal;
-        font-size: $text-base;
-        line-height: rem(20);
-    }
-
-    .text {
-        display: inline;
-    }
-
-    .sender {
-        font-size: $text-xs;
-        line-height: rem(16);
-    }
-}
-
-button.slot:hover {
-    border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
-}
-
-.slot_wrap {
-    min-width: 0;
-}
-
-.slot_label {
-    padding: 0 $space-1 $space-2;
-    font-size: $text-xs;
-    color: $color-font-sub;
-}
-
-.slot_label_fresh {
-    font-weight: 700;
-    color: $color-primary;
-}
-
 .empty {
     flex-direction: row;
     align-items: center;
@@ -118,10 +64,6 @@ button.slot:hover {
     gap: $space-2;
     font-size: $text-sm;
     color: $color-font-sub;
-}
-
-.slot.empty {
-    align-items: flex-start;
 }
 
 .head {

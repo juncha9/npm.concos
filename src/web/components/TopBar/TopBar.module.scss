@@ -1,14 +1,12 @@
 @use "@/_styles/imports" as *;
 
 .top_bar {
-    position: sticky;
-    top: 0;
-    z-index: 15;
+    flex: none;
     background: $color-surface;
 
-    // On mobile, only the compact header bar sticks so metrics/search/ticker don't eat half the viewport.
+    // the page scrolls here; the box is dropped so that the title row sticks for the whole page
     @include mobile {
-        position: static;
+        display: contents;
     }
 }
 
@@ -65,15 +63,21 @@
 .actions_row {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: $space-2;
     flex-shrink: 0;
+
+    @include mobile {
+        flex-shrink: 1;
+        margin-left: auto;
+    }
 }
 
 .view_switch {
     display: inline-flex;
     align-items: center;
-    padding: rem(2);
-    border-radius: $radius-md;
+    padding: rem(1);
+    border-radius: $radius-pill;
     border: 1px solid $color-border;
     background: $color-background;
 }
@@ -82,7 +86,7 @@
     border: 0;
     background: transparent;
     color: $color-font-sub;
-    border-radius: $radius-sm;
+    border-radius: $radius-pill;
     height: rem(28);
     padding: 0 $space-3;
     font-size: $text-sm;
@@ -93,6 +97,10 @@
     cursor: pointer;
     white-space: nowrap;
     transition: background-color 0.14s ease, color 0.14s ease;
+
+    @include mobile {
+        padding: 0 $space-2;
+    }
 
     &:hover {
         color: $color-font;
@@ -112,10 +120,20 @@
 }
 
 .search_input {
-    flex: 1 1 rem(180);
-    max-width: rem(320);
+    // grows to its full width before the sides beside it take the rest
+    flex: 1000 1 rem(180);
+    // an input is otherwise never narrower than its default 20 characters
+    min-width: 0;
+    // room for the widest side, 290px, on both sides: the same place on every page
+    max-width: min(#{rem(320)}, calc(100cqi - #{rem(604)}));
     height: rem(32);
-    margin: 0 auto;
+
+    // no such room: a row of its own under the counts and filters
+    @container metrics (max-width: 784px) {
+        order: 1;
+        flex: 1 0 100%;
+        max-width: none;
+    }
 }
 
 .metrics_strip {
@@ -126,8 +144,9 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: $space-3;
+    gap: $space-2 $space-3;
     font-size: $text-sm;
+    container: metrics / inline-size;
 
     @include mobile {
         padding: $space-2 $space-3;
@@ -149,11 +168,11 @@
     }
 
     .ok {
-        color: $color-success-soft-fg;
+        color: $color-primary-soft-fg;
     }
 
     .err {
-        color: $color-danger;
+        color: $color-danger-soft-fg;
     }
 
     .warn {
@@ -161,30 +180,103 @@
     }
 }
 
+// both sides take the same width, so the search stays in the middle on every page
+.metrics_left,
 .metrics_right {
-    margin-left: auto;
-    display: inline-flex;
-    flex-wrap: wrap;
+    flex: 1 1 0;
+    min-width: max-content;
+    display: flex;
     align-items: center;
-    gap: $space-2;
 }
 
-.hint {
-    font-size: $text-xs;
-    color: $color-font-sub;
-}
-
-.banner {
-    border-radius: 0;
-    border-bottom: 1px solid $color-border;
-    padding: $space-2 $space-5;
-    align-items: center;
+.metrics_left {
+    // the height of the filter button, so the strip is as tall on pages without one
+    min-height: rem(32);
+    gap: $space-3;
 
     @include mobile {
-        padding: $space-2 $space-3;
+        flex-wrap: wrap;
+        min-width: 0;
+        flex-basis: auto;
+        gap: $space-1 $space-2;
     }
 }
 
+.metrics_right {
+    justify-content: flex-end;
+    gap: $space-2;
+
+    @include mobile {
+        flex: 0 1 auto;
+        flex-wrap: wrap;
+        min-width: 0;
+        margin-left: auto;
+    }
+}
+
+.banner {
+    min-height: rem(36);
+    padding: $space-1 $space-5;
+    border-bottom: 1px solid $color-border;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    font-size: $text-sm;
+    line-height: 1.5;
+    color: $color-font;
+
+    @include mobile {
+        padding: $space-1 $space-3;
+    }
+}
+
+.banner_danger {
+    background: color-mix(in oklab, var(--danger) 9%, var(--surface));
+
+    .banner_icon {
+        color: $color-danger;
+    }
+}
+
+.banner_warning {
+    background: $color-warning-a10;
+
+    .banner_icon {
+        color: $color-warning-soft-fg;
+    }
+}
+
+.banner_icon {
+    flex-shrink: 0;
+}
+
 .banner_text {
+    min-width: 0;
+    word-break: keep-all;
     overflow-wrap: anywhere;
+}
+
+.banner_btn {
+    flex-shrink: 0;
+    height: rem(28);
+    margin-left: auto;
+    font-size: $text-sm;
+}
+
+.warning_dialog {
+    width: rem(360);
+    max-width: 86vw;
+    padding: $space-3;
+    font-size: $text-sm;
+
+    ul {
+        margin: $space-2 0 0;
+        padding: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: $space-2;
+        color: $color-font-sub;
+        overflow-wrap: anywhere;
+    }
 }

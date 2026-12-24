@@ -37,6 +37,10 @@
         }
     }
 
+    &.neutral {
+        color: $color-font-sub;
+    }
+
     &.pulse .dot {
         @media (prefers-reduced-motion: no-preference) {
             animation: concos-pulse 1.5s infinite;

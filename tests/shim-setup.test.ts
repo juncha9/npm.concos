@@ -28,6 +28,7 @@ import {
     writeServerPid,
 } from "../src/modules/server/lifecycle";
 import { runPostinstall } from "../src/postinstall";
+import { removeDirectory } from "./remove-directory";
 
 const tempDirs: string[] = [];
 
@@ -43,10 +44,10 @@ function touchFile(filePath: string, content = "shim-binary"): string {
     return filePath;
 }
 
-afterEach(() => {
+afterEach(async () => {
     vi.unstubAllEnvs();
     for(const dir of tempDirs.splice(0)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await removeDirectory(dir);
     }
 });
 

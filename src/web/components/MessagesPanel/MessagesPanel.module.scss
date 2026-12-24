@@ -1,17 +1,20 @@
 @use "@/_styles/imports" as *;
 
 .messages_panel {
-    padding: $space-4 $space-5 $space-8;
     display: flex;
     flex-direction: column;
     gap: $space-3;
 
-    @include mobile {
-        padding: $space-3;
-    }
+    @include page-padding($space-4, $space-8);
 }
 
 .policy_note {
+    margin: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: $space-2;
+    font-size: $text-sm;
+    color: $color-font-sub;
     word-break: keep-all;
 
     code {
@@ -22,15 +25,25 @@
     }
 }
 
+.policy_icon {
+    flex-shrink: 0;
+    margin-top: rem(2);
+}
+
 // no height of its own, so the list does not move when the button appears
 .jump_slot {
     position: sticky;
-    top: calc(var(--top-bar-height) + #{$space-2});
+    top: $space-2;
     z-index: 10;
     height: 0;
     margin-bottom: calc(-1 * #{$space-3});
     display: flex;
     justify-content: center;
+
+    // below the title row, which sticks there
+    @include mobile {
+        top: calc(#{$topbar-height} + #{$space-2});
+    }
 }
 
 .jump {
@@ -55,6 +68,7 @@
 
 .feed_card {
     border: 1px solid $color-border;
+    border-radius: $radius-lg;
     padding: 0;
     gap: 0;
     overflow: hidden;

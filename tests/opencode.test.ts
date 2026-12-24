@@ -27,6 +27,7 @@ import type { ServerDaemon } from "../src/modules/server/daemon";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
 import { NODE_FLAGS } from "../src/_defs";
+import { removeDirectory } from "./remove-directory";
 
 const CLI_PATH = path.resolve("dist/cli.js");
 
@@ -34,9 +35,9 @@ let directory: string;
 beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-opencode-"));
 });
-afterEach(() => {
+afterEach(async () => {
     vi.unstubAllEnvs();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 describe("opencode adapter", () => {

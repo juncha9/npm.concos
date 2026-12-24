@@ -27,10 +27,10 @@ import { useTick } from "@/_libs/use-tick";
 import { TaskAgents } from "./TaskAgents";
 import styles from "./TasksKanban.module.scss";
 
-const COLUMNS: Array<{ status: TaskStatus; label: string }> = [
-    { status: "open", label: "진행 중" },
-    { status: "waiting", label: "대기 중" },
-    { status: "done", label: "완료" },
+const COLUMNS: Array<{ status: TaskStatus; label: string; emptyText: string }> = [
+    { status: "open", label: "진행 중", emptyText: "진행 중인 작업이 없습니다." },
+    { status: "waiting", label: "대기 중", emptyText: "대기 중인 작업이 없습니다." },
+    { status: "done", label: "완료", emptyText: "완료한 작업이 없습니다." },
 ];
 
 const COLUMN_PAGE_SIZE = 10;
@@ -138,7 +138,7 @@ function SortableKanbanCard({ task, selected, onSelect }: KanbanCardProps) {
                         <Icon icon={ICONS.grip} width={14} height={14} />
                     </span>
                     <span className={`${styles.task_id} mono`}>#{task.id}</span>
-                    <Chip variant="soft" size="sm" className={styles.project_chip}>{projectName(task.workspace_path)}</Chip>
+                    <Chip variant="soft" size="sm" className={styles.project_chip}><Chip.Label className={styles.project_label}>{projectName(task.workspace_path)}</Chip.Label></Chip>
                 </div>
                 <span className={`${styles.updated} tabular`}>{formatAgo(task.updated_at)}</span>
             </div>
@@ -165,6 +165,8 @@ interface KanbanColumnProps {
     /** Tasks the column has, when the server holds more than `tasks`. */
     total: number;
     visibleLimit: number;
+    /** The text of a column with no cards. */
+    emptyText: string;
     canSearchOlder: boolean;
     onSearchOlder: () => void;
     selectedTaskId: number | null;
@@ -179,6 +181,7 @@ function KanbanColumn({
     tasks,
     total,
     visibleLimit,
+    emptyText,
     canSearchOlder,
     onSearchOlder,
     selectedTaskId,
@@ -208,7 +211,7 @@ function KanbanColumn({
             <SortableContext items={visibleTasks.map((t) => taskItemId(t.id))} strategy={verticalListSortingStrategy}>
                 <div className={styles.col_list}>
                     {tasks.length === 0 ? (
-                        <div className={styles.col_empty}>{label} 작업이 없습니다.</div>
+                        <div className={styles.col_empty}>{emptyText}</div>
                     ) : (
                         visibleTasks.map((task) => (
                             <SortableKanbanCard
@@ -455,6 +458,7 @@ export function TasksKanban({
                             tasks={col.tasks}
                             total={col.status === "done" ? Math.max(doneTotal ?? 0, col.tasks.length) : col.tasks.length}
                             visibleLimit={visibleLimits[col.status]}
+                            emptyText={searchQuery.trim() === "" ? col.emptyText : "일치하는 작업이 없습니다."}
                             canSearchOlder={col.status === "done" && canSearchOlderDone}
                             onSearchOlder={onLoadOlderDone}
                             selectedTaskId={selectedTaskId}
@@ -483,7 +487,7 @@ export function TasksKanban({
                         <div className={`${styles.card} ${styles.overlay_card}`}>
                             <div className={styles.card_top}>
                                 <span className={`${styles.task_id} mono`}>#{activeTask.id}</span>
-                                <Chip variant="soft" size="sm" className={styles.project_chip}>{projectName(activeTask.workspace_path)}</Chip>
+                                <Chip variant="soft" size="sm" className={styles.project_chip}><Chip.Label className={styles.project_label}>{projectName(activeTask.workspace_path)}</Chip.Label></Chip>
                             </div>
                             <div className={styles.title}>{activeTask.title}</div>
                         </div>

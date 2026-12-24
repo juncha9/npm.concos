@@ -4,8 +4,12 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH } from "../src/_defs";
+import { BoardService } from "../src/modules/server/board-service";
+import type { ServerInfo } from "../src/modules/server/contracts";
+import { EventBus } from "../src/modules/server/event-bus";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -17,9 +21,9 @@ beforeEach(async () => {
     store = new RoomStore(database);
 });
 
-afterEach(() => {
+afterEach(async () => {
     database.close();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 function join(name: string, project = "project") {
@@ -137,5 +141,24 @@ describe("agent edits from the board", () => {
         const resumed = store.join({ displayName: "Session name", client: "test", workingDirectory: path.join(directory, "project"), workspaceRoot: null, resumeHandle: target.handle });
         expect(resumed.agent_id).toBe(target.agent_id);
         expect(card(target.agent_id).display_name).toBe("Session name");
+    });
+});
+
+describe("bulk clean-ups from the board", () => {
+    it("takes down and clears only the cards it was given", () => {
+        const board = new BoardService(store, new EventBus(), () => ({}) as ServerInfo);
+        const [shownStuck, otherStuck, unasked, shownEnded, otherEnded] = ["One", "Two", "Three", "Four", "Five"].map((name) => join(name).agent_id);
+        const longAgo = new Date(Date.now() - 2 * 3_600_000).toISOString();
+        for(const id of [shownStuck, otherStuck]) {
+            checkIn(id, { status: "working" });
+            database.prepare("UPDATE agent SET last_call_at = ?, updated_at = ? WHERE id = ?").run(longAgo, longAgo, id);
+        }
+        store.disconnect([shownEnded, otherEnded]);
+
+        // a card without a flag stays, also when it is asked for
+        expect(board.retireFlagged([shownStuck, unasked])).toEqual({ retired: 1 });
+        expect([shownStuck, otherStuck, unasked].map((id) => card(id).left_at != null)).toEqual([true, false, false]);
+        expect(board.clearEndedAgents([shownEnded])).toEqual({ removed: 1, kept: 0 });
+        expect(database.prepare("SELECT id FROM agent WHERE id IN (?, ?)").all(shownEnded, otherEnded)).toEqual([{ id: otherEnded }]);
     });
 });

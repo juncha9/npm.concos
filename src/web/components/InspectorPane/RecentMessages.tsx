@@ -20,8 +20,8 @@ export function RecentMessages({ messages, onSelectMessage, onGotoMessages }: Re
     return (
         <Card className={styles.card}>
             <Card.Header className={styles.card_top}>
-                <Card.Title className={styles.card_title}>최근 메시지 스트림</Card.Title>
-                <Button variant="ghost" size="sm" onPress={onGotoMessages}>
+                <Card.Title className={styles.card_title}>최근 메시지</Card.Title>
+                <Button variant="ghost" size="sm" className={styles.end_link} onPress={onGotoMessages}>
                     전체 보기
                     <Icon icon={ICONS.chevronRight} width={13} height={13} />
                 </Button>

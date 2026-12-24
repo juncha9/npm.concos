@@ -8,12 +8,15 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { pingServer, restartServer, stopServer } from "../src/modules/server/lifecycle";
+import { removeDirectory } from "./remove-directory";
 
 const CLI_PATH = path.resolve("dist/cli.js");
-const SHIM_BINARY = path.resolve(
-    "shim/target/release",
-    process.platform == "win32" ? "concos-shim.exe" : "concos-shim",
-);
+const SHIM_FILE = process.platform == "win32" ? "concos-shim.exe" : "concos-shim";
+const BUILT_SHIM = path.resolve("shim/target/release", SHIM_FILE);
+// without a local cargo build, the released binary npm installed
+const SHIM_BINARY = fs.existsSync(BUILT_SHIM)
+    ? BUILT_SHIM
+    : path.resolve("node_modules/concos-mcp-shim/bin", `${process.platform}-${process.arch}`, SHIM_FILE);
 const E2E_TIMEOUT_MS = 25000;
 
 let dataDirectory: string;
@@ -73,7 +76,7 @@ afterEach(async () => {
         await daemon.close().catch(() => undefined);
     }
     await stopServer(dataDirectory);
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    await removeDirectory(dataDirectory);
 });
 
 describe("Rust concos-shim release binary E2E", () => {

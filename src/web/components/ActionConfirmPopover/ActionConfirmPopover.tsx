@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Icon, type IconifyIcon } from "@iconify/react";
 import { Button, Popover } from "@heroui/react";
 import type { ButtonProps } from "@heroui/react";
 import styles from "./ActionConfirmPopover.module.scss";
@@ -13,6 +14,8 @@ export interface ConfirmPreviewItem {
 interface ActionConfirmPopoverProps {
     triggerLabel: string;
     triggerVariant?: ButtonProps["variant"];
+    triggerIcon?: IconifyIcon;
+    isTriggerDisabled?: boolean;
     title: string;
     description: string;
     items?: ConfirmPreviewItem[];
@@ -24,6 +27,8 @@ interface ActionConfirmPopoverProps {
 export function ActionConfirmPopover({
     triggerLabel,
     triggerVariant = "secondary",
+    triggerIcon,
+    isTriggerDisabled = false,
     title,
     description,
     items,
@@ -56,7 +61,8 @@ export function ActionConfirmPopover({
 
     return (
         <Popover isOpen={open} onOpenChange={setOpen}>
-            <Button variant={triggerVariant} size="sm">
+            <Button variant={triggerVariant} size="sm" isDisabled={isTriggerDisabled}>
+                {triggerIcon != null && <Icon icon={triggerIcon} width={14} height={14} />}
                 {triggerLabel}
             </Button>
             <Popover.Content placement="bottom end">

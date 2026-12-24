@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SHIM_TARGETS } from "../src/modules/cli/shim-resolver";
 // @ts-expect-error ESM helper script without .d.ts
 import { findShimBinary, packShimTarball, readTarEntryMode } from "../scripts/publish-release.mjs";
+import { removeDirectory } from "./remove-directory";
 
 const tempDirs: string[] = [];
 
@@ -20,11 +21,11 @@ function writeFakeRepo(rootDir: string): void {
     fs.copyFileSync(path.resolve("packages/shim/package.json"), path.join(rootDir, "packages/shim/package.json"));
 }
 
-afterEach(() => {
+afterEach(async () => {
     while(tempDirs.length > 0) {
         const dir = tempDirs.pop();
         if(dir != null) {
-            fs.rmSync(dir, { recursive: true, force: true });
+            await removeDirectory(dir);
         }
     }
 });

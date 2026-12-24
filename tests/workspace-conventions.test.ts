@@ -12,6 +12,7 @@ import {
     isForbiddenDocsFolder,
     readConcosJson,
 } from "../src/modules/workspace/conventions";
+import { removeDirectory } from "./remove-directory";
 
 let rootTemp: string;
 let workspaceDir: string;
@@ -22,8 +23,8 @@ beforeEach(() => {
     fs.mkdirSync(workspaceDir, { recursive: true });
 });
 
-afterEach(() => {
-    fs.rmSync(rootTemp, { recursive: true, force: true });
+afterEach(async () => {
+    await removeDirectory(rootTemp);
 });
 
 function makeSettings(overrides: Partial<ConcosSettings> = {}): ConcosSettings {

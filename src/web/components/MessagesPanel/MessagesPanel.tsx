@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Alert, Button, Card, Chip, Spinner } from "@heroui/react";
+import { Button, Card, Chip, Spinner } from "@heroui/react";
 import type { MessageSummary, WsStatus } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
@@ -55,9 +55,9 @@ function MessageHistory({
     useTick();
 
     useEffect(() => {
-        // <main> scrolls on a wide window and the page on a narrow one; the other stays at 0
+        // the page body scrolls on a wide window and the page on a narrow one; the other stays at 0
         const onScroll = () => {
-            const mainScroll = panelRef.current?.closest("main")?.scrollTop ?? 0;
+            const mainScroll = panelRef.current?.closest("[data-page-scroll]")?.scrollTop ?? 0;
             setAway(mainScroll + window.scrollY > AWAY_SCROLL_PX);
         };
         onScroll();
@@ -68,14 +68,10 @@ function MessageHistory({
 
     return (
         <div ref={panelRef} className={styles.messages_panel}>
-            <Alert status="default" className={styles.policy_note}>
-                <Alert.Indicator />
-                <Alert.Content>
-                    <Alert.Description>
-                        보안을 위해 웹에서는 메시지 조회와 정리만 지원합니다. 메시지 전송은 터미널의 <code>concos</code> CLI를 사용하세요.
-                    </Alert.Description>
-                </Alert.Content>
-            </Alert>
+            <p className={styles.policy_note}>
+                <Icon icon={ICONS.info} width={14} height={14} className={styles.policy_icon} />
+                <span>여기에서는 메시지를 읽고 정리할 수 있습니다. 보내려면 터미널에서 <code>concos</code>를 실행하세요.</span>
+            </p>
 
             <div className={styles.jump_slot}>
                 {unseenCount > 0 && (
@@ -86,7 +82,7 @@ function MessageHistory({
                         onPress={() => {
                             const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                             const toTop: ScrollToOptions = { top: 0, behavior: reducedMotion ? "auto" : "smooth" };
-                            panelRef.current?.closest("main")?.scrollTo(toTop);
+                            panelRef.current?.closest("[data-page-scroll]")?.scrollTo(toTop);
                             window.scrollTo(toTop);
                         }}
                     >
@@ -122,7 +118,7 @@ function MessageHistory({
                             <p>
                                 {hasFilter
                                     ? "검색어나 프로젝트·종류 필터를 초기화하면 전체 메시지를 확인할 수 있습니다."
-                                    : "에이전트가 send_message로 대화를 시작하면 여기에 실시간으로 표시됩니다."}
+                                    : "에이전트가 메시지를 보내면 여기에 바로 표시됩니다."}
                             </p>
                             {hasFilter && (
                                 <Button variant="secondary" size="sm" className={styles.reset_btn} onPress={onResetFilters}>

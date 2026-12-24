@@ -13,10 +13,11 @@ import { Prompter, PromptBackError, PromptClosedError } from "../src/modules/cli
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
 import type { AgentIssue } from "../src/modules/store/room-store";
-import { TerminalScreen } from "./terminal-screen";
+import { drawn, TerminalScreen } from "./terminal-screen";
 import { agentLocation, blockerAge, recentFolderLines, renderAgentDetailHeader, renderAgentDetailBody, shortenPath } from "../src/modules/cli/status-renderer";
 import { displayWidth } from "../src/modules/cli/prompter";
 import { codex } from "../src/modules/hooks/adapters/codex";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -41,7 +42,7 @@ afterEach(async () => {
     database.close();
     await daemon.close();
     vi.unstubAllEnvs();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 function agent(name: string, project = "project"): string {
@@ -101,8 +102,9 @@ function terminal(columns = 80, rows = 24) {
         written: () => written,
         key: async (key: string) => {
             await ready;
+            const screenDrawn = drawn(output, running);
             input.write(key);
-            await new Promise<void>((resolve) => setTimeout(resolve, 25));
+            await screenDrawn;
         },
         close: async () => {
             input.end();
@@ -634,7 +636,7 @@ describe("board views and navigation", () => {
             await tty.key("\r");
             expect(database.prepare("SELECT display_name, role FROM agent WHERE id = ?").get(target)).toMatchObject(field == "Name" ? { display_name: "A한글 편" } : { role: "A한글 편" });
             await tty.key("\u001b");
-            expect(tty.visible()).toMatch(field == "Name" ? /[>❯].*A한글 편/ : /[>❯].*Zed/);
+            await vi.waitFor(() => expect(tty.visible()).toMatch(field == "Name" ? /[>❯].*A한글 편/ : /[>❯].*Zed/));
         }
         finally { await tty.close(); }
     });

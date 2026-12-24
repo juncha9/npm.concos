@@ -13,6 +13,7 @@ import { resolveIpcEndpoint } from "../src/modules/server/ipc-protocol";
 import { DATABASE_FILE_NAME, openDatabase } from "../src/modules/store/database";
 import { RoomError } from "../src/modules/store/room-error";
 import { RoomStore } from "../src/modules/store/room-store";
+import { removeDirectory } from "./remove-directory";
 
 let dataDirectory: string;
 let workDirectory: string;
@@ -53,7 +54,7 @@ afterEach(async () => {
     for(const daemon of daemons.splice(0)) {
         await daemon.close().catch(() => undefined);
     }
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    await removeDirectory(dataDirectory);
 });
 
 describe("concos wait-wake", () => {

@@ -1,8 +1,7 @@
-import { useEffect, useRef } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Alert, Button, Chip, Input } from "@heroui/react";
-import { TAB_TITLES } from "@/_defs/labels";
+import { Button, Chip, Input, Popover } from "@heroui/react";
+import { AGENT_ISSUE_LABELS, RETIRABLE_ISSUES, TAB_TITLES } from "@/_defs/labels";
 import type { AgentSummary, AgentsViewMode, MessageSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import { ActionConfirmPopover } from "@/components/ActionConfirmPopover/ActionConfirmPopover";
@@ -21,7 +20,7 @@ const SEARCH_PLACEHOLDERS: Record<TabKey, string> = {
 interface TopBarProps {
     selectedProject: string;
     activeTab: TabKey;
-    /** null until the room is loaded. Shown here only while the left menu is folded or a drawer. */
+    /** null until the room is loaded. */
     messages: MessageSummary[] | null;
     onOpenMessage: (messageId: number) => void;
     searchQuery: string;
@@ -33,7 +32,9 @@ interface TopBarProps {
     agentsViewMode: AgentsViewMode;
     onAgentsViewModeChange: (mode: AgentsViewMode) => void;
     wakingAll: boolean;
-    onWakeAll: () => void;
+    /** Agents of every project: waking reaches them all, whichever project is selected. */
+    roomAgentCount: number;
+    onWakeAll: () => Promise<void>;
     onToggleNewTask: () => void;
     onRefreshSettings: () => void;
     // Inline metrics
@@ -43,14 +44,13 @@ interface TopBarProps {
         waiting: number;
         unread: number;
         ended: number;
-        flagged: number;
         liveTotal: number;
     };
-    flaggedAgents: AgentSummary[];
+    retirableAgents: AgentSummary[];
     endedAgents: AgentSummary[];
     taskMetrics: { open: number; waiting: number; done: number };
     messageMetrics: { visible: number; unread: number; total: number };
-    settingsMetrics: { version: string; pid?: number; shimActive: boolean };
+    settingsMetrics: { registered: number; updatable: number };
     pathMetrics: { projects: number; docsFolders: number };
     moduleFlags: { docs: boolean; secrets: boolean } | null;
     agentStatusFilter: string | null;
@@ -59,9 +59,10 @@ interface TopBarProps {
     messageKindFilter: string | null;
     messageKindOptions: UIFilterChipOption[];
     onMessageKindChange: (value: string | null) => void;
-    onRetireFlagged: () => Promise<void>;
-    onClearEnded: () => Promise<void>;
+    onRetireFlagged: (agentIds: string[]) => Promise<void>;
+    onClearEnded: (agentIds: string[]) => Promise<void>;
     onDeleteRead: () => Promise<void>;
+    connectionLost: boolean;
     errorMessage: string | null;
     onDismissError: () => void;
     roomWarnings: string[];
@@ -82,11 +83,12 @@ export function TopBar({
     agentsViewMode,
     onAgentsViewModeChange,
     wakingAll,
+    roomAgentCount,
     onWakeAll,
     onToggleNewTask,
     onRefreshSettings,
     agentMetrics,
-    flaggedAgents,
+    retirableAgents,
     endedAgents,
     taskMetrics,
     messageMetrics,
@@ -102,27 +104,14 @@ export function TopBar({
     onRetireFlagged,
     onClearEnded,
     onDeleteRead,
+    connectionLost,
     errorMessage,
     onDismissError,
     roomWarnings,
     isOverlapDanger,
 }: TopBarProps) {
-    const { toggle, collapsed } = useUIMenuPanel();
+    const { toggle } = useUIMenuPanel();
     const isMobile = UICommon.useIsMobile();
-    const barRef = useRef<HTMLDivElement>(null);
-
-    // a warning or error banner makes the bar taller; what sticks below it reads the height
-    useEffect(() => {
-        const bar = barRef.current;
-        if(bar == null) {
-            return;
-        }
-        const observer = new ResizeObserver(() => {
-            document.documentElement.style.setProperty("--top-bar-height", `${bar.offsetHeight}px`);
-        });
-        observer.observe(bar);
-        return () => observer.disconnect();
-    }, []);
 
     const scopeLabel = selectedProject === "all" ? "전체 프로젝트" : selectedProject;
 
@@ -138,7 +127,7 @@ export function TopBar({
     );
 
     return (
-        <div ref={barRef} className={styles.top_bar}>
+        <div className={styles.top_bar}>
             <header className={styles.header_row}>
                 <div className={styles.crumb_wrap}>
                     {isMobile && (
@@ -184,15 +173,16 @@ export function TopBar({
                                     관계도
                                 </button>
                             </div>
-                            <Button
-                                variant="primary"
-                                size="sm"
-                                isDisabled={agentMetrics.liveTotal === 0 || wakingAll}
-                                onPress={onWakeAll}
-                            >
-                                <Icon icon={ICONS.bell} width={14} height={14} />
-                                {wakingAll ? "요청 중" : "모두 깨우기"}
-                            </Button>
+                            <ActionConfirmPopover
+                                triggerLabel={wakingAll ? "요청 중" : "모두 깨우기"}
+                                triggerIcon={ICONS.bell}
+                                isTriggerDisabled={roomAgentCount === 0 || wakingAll}
+                                title="모두 깨우기"
+                                description={`모든 프로젝트의 에이전트 ${roomAgentCount}개에 현재 상태를 알려 달라는 메시지를 보냅니다. 쉬고 있던 에이전트도 깨어나며, 보낸 뒤에는 취소할 수 없습니다.`}
+                                confirmLabel="깨우기"
+                                danger={false}
+                                onConfirm={onWakeAll}
+                            />
                         </>
                     )}
                     {activeTab === "tasks" && (
@@ -212,27 +202,33 @@ export function TopBar({
                         </Button>
                     )}
                     {hasInspector == true && inspectorOpen === false && (
-                        <Button id="inspector-open" variant="secondary" size="sm" onPress={onOpenInspector}>
+                        <Button
+                            id="inspector-open"
+                            variant="secondary"
+                            size="sm"
+                            isIconOnly={isMobile}
+                            aria-label="상세 열기"
+                            onPress={onOpenInspector}
+                        >
                             <Icon icon={ICONS.panelRight} width={14} height={14} />
-                            상세 열기
+                            {isMobile == false && "상세 열기"}
                         </Button>
                     )}
                 </div>
             </header>
 
-            {/* the left menu holds the messages; with the menu folded or in a drawer they come here */}
-            {(isMobile == true || collapsed == true) && (
-                <MessageTicker messages={messages} onOpenMessage={onOpenMessage} layout="band" />
-            )}
+            <MessageTicker messages={messages} onOpenMessage={onOpenMessage} />
 
             <div className={styles.metrics_strip}>
                 {activeTab === "agents" && (
                     <>
-                        <span className={styles.metric}>작업 중 <b className={styles.ok}>{agentMetrics.working}</b></span>
-                        <span className={styles.metric}>막힘 <b className={agentMetrics.blocked > 0 ? styles.err : ""}>{agentMetrics.blocked}</b></span>
-                        <span className={styles.metric}>대기 중 <b>{agentMetrics.waiting}</b></span>
-                        <span className={styles.metric}>미확인 <b className={agentMetrics.unread > 0 ? styles.warn : ""}>{agentMetrics.unread}</b></span>
-                        <span className={styles.metric}>종료 <b>{agentMetrics.ended}</b></span>
+                        <div className={styles.metrics_left}>
+                            <span className={styles.metric}>작업 중 <b className={styles.ok}>{agentMetrics.working}</b></span>
+                            <span className={styles.metric}>막힘 <b className={agentMetrics.blocked > 0 ? styles.err : ""}>{agentMetrics.blocked}</b></span>
+                            <span className={styles.metric}>대기 중 <b>{agentMetrics.waiting}</b></span>
+                            <span className={styles.metric}>안 읽은 메시지 <b className={agentMetrics.unread > 0 ? styles.warn : ""}>{agentMetrics.unread}</b></span>
+                            <span className={styles.metric}>종료 <b>{agentMetrics.ended}</b></span>
+                        </div>
                         {searchInput}
                         <div className={styles.metrics_right}>
                             <UIFilterChip
@@ -241,26 +237,29 @@ export function TopBar({
                                 value={agentStatusFilter}
                                 onChange={onAgentStatusChange}
                             />
-                            {agentMetrics.flagged > 0 && (
+                            {retirableAgents.length > 0 && (
                                 <ActionConfirmPopover
-                                    triggerLabel={`문제 카드 정리 (${agentMetrics.flagged})`}
+                                    triggerLabel={`문제 카드 정리 (${retirableAgents.length})`}
                                     title="문제 카드 정리"
-                                    description="연결 끊김·중복 등 점검이 필요한 에이전트 카드를 대기실에서 내립니다."
-                                    items={flaggedAgents.map((agent) => ({
+                                    description="아래 카드를 대기실에서 내립니다."
+                                    items={retirableAgents.map((agent) => ({
                                         id: agent.agent_id,
                                         title: agent.name,
-                                        detail: (agent.issues ?? []).map((issue) => issue.kind).join(", "),
+                                        detail: (agent.issues ?? [])
+                                            .filter((issue) => RETIRABLE_ISSUES.has(issue.kind))
+                                            .map((issue) => AGENT_ISSUE_LABELS[issue.kind])
+                                            .join(", "),
                                     }))}
                                     confirmLabel="정리"
                                     danger
-                                    onConfirm={onRetireFlagged}
+                                    onConfirm={() => onRetireFlagged(retirableAgents.map((agent) => agent.agent_id))}
                                 />
                             )}
                             {agentMetrics.ended > 0 && (
                                 <ActionConfirmPopover
                                     triggerLabel={`종료 정리 (${agentMetrics.ended})`}
                                     title="종료 카드 정리"
-                                    description="종료된 에이전트 카드를 대기실 기록에서 삭제합니다."
+                                    description="아래 카드를 대기실 기록에서 삭제합니다."
                                     items={endedAgents.map((agent) => ({
                                         id: agent.agent_id,
                                         title: agent.name,
@@ -269,7 +268,7 @@ export function TopBar({
                                     }))}
                                     confirmLabel="정리"
                                     danger
-                                    onConfirm={onClearEnded}
+                                    onConfirm={() => onClearEnded(endedAgents.map((agent) => agent.agent_id))}
                                 />
                             )}
                         </div>
@@ -278,9 +277,11 @@ export function TopBar({
 
                 {activeTab === "tasks" && (
                     <>
-                        <span className={styles.metric}>진행 중 <b className={styles.ok}>{taskMetrics.open}</b></span>
-                        <span className={styles.metric}>대기 중 <b className={taskMetrics.waiting > 0 ? styles.warn : ""}>{taskMetrics.waiting}</b></span>
-                        <span className={styles.metric}>완료 <b>{taskMetrics.done}</b></span>
+                        <div className={styles.metrics_left}>
+                            <span className={styles.metric}>진행 중 <b className={styles.ok}>{taskMetrics.open}</b></span>
+                            <span className={styles.metric}>대기 중 <b className={taskMetrics.waiting > 0 ? styles.warn : ""}>{taskMetrics.waiting}</b></span>
+                            <span className={styles.metric}>완료 <b>{taskMetrics.done}</b></span>
+                        </div>
                         {searchInput}
                         <div className={styles.metrics_right}>
                             <HelpPopover topic="kanban" />
@@ -290,8 +291,10 @@ export function TopBar({
 
                 {activeTab === "messages" && (
                     <>
-                        <span className={styles.metric}>표시 메시지 <b>{messageMetrics.visible}</b></span>
-                        <span className={styles.metric}>미확인 <b className={messageMetrics.unread > 0 ? styles.warn : ""}>{messageMetrics.unread}</b></span>
+                        <div className={styles.metrics_left}>
+                            <span className={styles.metric}>메시지 <b>{messageMetrics.visible}</b></span>
+                            <span className={styles.metric}>내가 안 읽음 <b className={messageMetrics.unread > 0 ? styles.warn : ""}>{messageMetrics.unread}</b></span>
+                        </div>
                         {searchInput}
                         <div className={styles.metrics_right}>
                             <UIFilterChip
@@ -304,7 +307,7 @@ export function TopBar({
                                 <ActionConfirmPopover
                                     triggerLabel="읽은 메시지 정리"
                                     title="읽은 메시지 정리"
-                                    description="수신자가 모두 읽은 일반 메시지를 기록에서 삭제합니다."
+                                    description="모든 프로젝트에서, 받은 에이전트가 모두 읽은 메시지를 삭제합니다."
                                     confirmLabel="정리"
                                     danger
                                     onConfirm={onDeleteRead}
@@ -316,68 +319,68 @@ export function TopBar({
 
                 {activeTab === "paths" && (
                     <>
-                        <span className={styles.metric}>프로젝트 <b>{pathMetrics.projects}</b></span>
-                        <span className={styles.metric}>문서 폴더 <b>{pathMetrics.docsFolders}</b></span>
+                        <div className={styles.metrics_left}>
+                            <span className={styles.metric}>프로젝트 <b>{pathMetrics.projects}</b></span>
+                            <span className={styles.metric}>문서 폴더 <b>{pathMetrics.docsFolders}</b></span>
+                        </div>
                         {searchInput}
                         <div className={styles.metrics_right}>
-                            {moduleFlags && (
-                                <>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
-                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
-                                    </Chip>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
-                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
-                                    </Chip>
-                                </>
-                            )}
+                            {/* on is the normal state; the settings page has the switches */}
+                            {moduleFlags?.docs === false && <Chip variant="soft" size="sm" color="warning">문서 모듈 꺼짐</Chip>}
+                            {moduleFlags?.secrets === false && <Chip variant="soft" size="sm" color="warning">비밀 관리 모듈 꺼짐</Chip>}
                         </div>
                     </>
                 )}
 
                 {activeTab === "settings" && (
                     <>
-                        <span className={styles.metric}>버전 <b>v{settingsMetrics.version}</b></span>
-                        <span className={styles.metric}>PID <b>{settingsMetrics.pid ?? "-"}</b></span>
-                        {searchInput}
-                        <div className={styles.metrics_right}>
-                            {moduleFlags && (
-                                <>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.docs ? "success" : "default"}>
-                                        Docs {moduleFlags.docs ? "ON" : "OFF"}
-                                    </Chip>
-                                    <Chip variant="soft" size="sm" color={moduleFlags.secrets ? "success" : "default"}>
-                                        Secrets {moduleFlags.secrets ? "ON" : "OFF"}
-                                    </Chip>
-                                </>
-                            )}
-                            <Chip variant="soft" size="sm" color={settingsMetrics.shimActive ? "success" : "default"}>
-                                {settingsMetrics.shimActive ? "Rust 심 활성" : "Node.js 폴백"}
-                            </Chip>
+                        <div className={styles.metrics_left}>
+                            <span className={styles.metric}>등록된 클라이언트 <b>{settingsMetrics.registered}</b></span>
+                            <span className={styles.metric}>업데이트 가능 <b className={settingsMetrics.updatable > 0 ? styles.warn : ""}>{settingsMetrics.updatable}</b></span>
                         </div>
+                        {searchInput}
+                        <div className={styles.metrics_right} />
                     </>
                 )}
             </div>
 
+            {connectionLost && (
+                <div className={`${styles.banner} ${styles.banner_warning}`} role="status">
+                    <Icon icon={ICONS.alert} width={14} height={14} className={styles.banner_icon} />
+                    <span className={styles.banner_text}>
+                        서버와 연결이 끊겨 마지막으로 받은 내용을 보여 줍니다. 다시 연결되지 않으면 터미널에서 concos web을 실행해 주세요.
+                    </span>
+                </div>
+            )}
+
             {errorMessage && (
-                <Alert status="danger" className={styles.banner} role="alert">
-                    <Alert.Indicator />
-                    <Alert.Content>
-                        <Alert.Description className={styles.banner_text}>{errorMessage}</Alert.Description>
-                    </Alert.Content>
-                    <Button variant="ghost" size="sm" isIconOnly aria-label="오류 닫기" onPress={onDismissError}>
-                        <Icon icon={ICONS.x} width={15} height={15} />
+                <div className={`${styles.banner} ${styles.banner_danger}`} role="alert">
+                    <Icon icon={ICONS.alert} width={14} height={14} className={styles.banner_icon} />
+                    <span className={styles.banner_text}>{errorMessage}</span>
+                    <Button variant="ghost" size="sm" isIconOnly aria-label="오류 닫기" className={styles.banner_btn} onPress={onDismissError}>
+                        <Icon icon={ICONS.x} width={14} height={14} />
                     </Button>
-                </Alert>
+                </div>
             )}
 
             {roomWarnings.length > 0 && (
-                <Alert status={isOverlapDanger ? "danger" : "warning"} className={styles.banner}>
-                    <Alert.Indicator />
-                    <Alert.Content>
-                        <Alert.Title>주의</Alert.Title>
-                        <Alert.Description className={styles.banner_text}>{roomWarnings.join(" ")}</Alert.Description>
-                    </Alert.Content>
-                </Alert>
+                <div className={`${styles.banner} ${isOverlapDanger ? styles.banner_danger : styles.banner_warning}`} data-room-warning="true">
+                    <Icon icon={ICONS.alert} width={14} height={14} className={styles.banner_icon} />
+                    <span className={styles.banner_text}>{roomWarnings[0]}</span>
+                    {roomWarnings.length > 1 && (
+                        <Popover>
+                            <Button variant="ghost" size="sm" className={styles.banner_btn}>외 {roomWarnings.length - 1}건</Button>
+                            <Popover.Content placement="bottom end">
+                                <Popover.Dialog className={styles.warning_dialog}>
+                                    <strong>확인할 것 {roomWarnings.length}건</strong>
+                                    <ul>
+                                        {roomWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                                    </ul>
+                                </Popover.Dialog>
+                            </Popover.Content>
+                        </Popover>
+                    )}
+                </div>
             )}
         </div>
     );

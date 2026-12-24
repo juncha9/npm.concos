@@ -1,5 +1,6 @@
 import { Icon } from "@iconify/react";
 import { Button, ProgressBar, Spinner } from "@heroui/react";
+import { AGENT_ISSUE_LABELS } from "@/_defs/labels";
 import type { AgentSummary } from "@/_defs/types";
 import { contextPercent, formatAgo, formatTokens, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -31,7 +32,7 @@ export function AgentsTable({
             <div className={styles.empty}>
                 <div className={styles.empty_icon}><Spinner size="md" color="accent" /></div>
                 <h2>에이전트 정보를 불러오는 중입니다</h2>
-                <p>단일 서버에서 현재 상태를 읽고 있습니다.</p>
+                <p>concos 서버에서 현재 상태를 읽고 있습니다.</p>
             </div>
         );
     }
@@ -44,7 +45,7 @@ export function AgentsTable({
                 <p>
                     {hasFilter
                         ? "프로젝트나 상태 필터를 초기화하면 전체 에이전트를 볼 수 있습니다."
-                        : "AI 세션이 concos MCP에 연결되면 여기에 표시됩니다."}
+                        : "AI 세션이 concos에 연결되면 여기에 표시됩니다."}
                 </p>
                 {hasFilter && (
                     <Button variant="secondary" size="sm" onPress={onResetFilters}>
@@ -94,8 +95,8 @@ export function AgentsTable({
 }
 
 function AgentCard({ agent, selected, onSelectAgent }: { agent: AgentSummary; selected: boolean; onSelectAgent: (agentId: string) => void }) {
-    const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 대기 ${agent.pending_count}` : "";
-    const issueText = (agent.issues?.length ?? 0) > 0 ? ` · 점검 ${agent.issues?.length}` : "";
+    const pendingText = (agent.pending_count ?? 0) > 0 ? ` · 안 읽은 메시지 ${agent.pending_count}` : "";
+    const issues = agent.issues ?? [];
     const primaryNote = agent.task || agent.role || "진행 중인 작업 없음";
     const subNote = agent.blocker
         ? `막힘: ${agent.blocker}`
@@ -122,7 +123,15 @@ function AgentCard({ agent, selected, onSelectAgent }: { agent: AgentSummary; se
                 <AgentStatusTag agent={agent} />
             </div>
             <div className={`${styles.meta} tabular`}>
-                <span className={styles.meta_text}>{agent.client}{pendingText}{issueText}</span>
+                <span className={styles.meta_text}>
+                    {agent.client}{pendingText}
+                    {issues.length > 0 && (
+                        <span className={styles.issue}>
+                            {" · "}{AGENT_ISSUE_LABELS[issues[0].kind] ?? issues[0].kind}
+                            {issues.length > 1 ? ` 외 ${issues.length - 1}건` : ""}
+                        </span>
+                    )}
+                </span>
                 <span className={styles.ago}>{formatAgo(agent.updated_at)}</span>
             </div>
 
@@ -137,7 +146,7 @@ function AgentCard({ agent, selected, onSelectAgent }: { agent: AgentSummary; se
                 <div className={`${styles.ctx} tabular`}>
                     {agent.context.window != null && agent.context.window > 0 ? (
                         <>
-                            <span className={styles.ctx_label}>{formatTokens(agent.context)}</span>
+                            <span className={styles.ctx_label}>컨텍스트 {formatTokens(agent.context)}</span>
                             <ProgressBar
                                 value={pct}
                                 minValue={0}

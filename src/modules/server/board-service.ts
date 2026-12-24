@@ -309,12 +309,13 @@ export class BoardService implements WebBoardBackend {
         return result;
     }
 
-    retireFlagged(): { retired: number } {
+    retireFlagged(agentIds: string[] | null = null): { retired: number } {
         const overview = this.store.getRoomOverview(SHARED_ROOM, 0);
         const targets = overview.agents.filter((agent) =>
             agent.human == false
             && agent.left == false
             && agent.ended == false
+            && (agentIds == null || agentIds.includes(agent.agent_id))
             && agent.issues.some((issue) => issue.kind == "duplicate" || issue.kind == "stuck"),
         );
         let retired = 0;
@@ -336,8 +337,8 @@ export class BoardService implements WebBoardBackend {
         return result;
     }
 
-    clearEndedAgents(): { removed: number; kept: number } {
-        const result = this.store.clearEndedAgents();
+    clearEndedAgents(agentIds: string[] | null = null): { removed: number; kept: number } {
+        const result = this.store.clearEndedAgents(Date.now(), agentIds);
         if(result.removed > 0) {
             this.eventBus.emit("agents");
         }

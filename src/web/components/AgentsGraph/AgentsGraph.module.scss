@@ -90,7 +90,7 @@
 .lg_arc {
     width: rem(16);
     height: rem(8);
-    border-top: 2px solid $color-primary;
+    border-top: 2px solid $color-muted;
     border-radius: 50% 50% 0 0 / 100% 100% 0 0;
 }
 
@@ -155,7 +155,7 @@
     align-items: center;
     gap: rem(1);
     padding: 0 rem(2);
-    border-radius: $radius-md;
+    border-radius: $radius-pill;
     background: $color-surface-secondary;
     border: 1px solid $color-border;
 }
@@ -248,7 +248,7 @@
     display: flex;
     flex-direction: column;
     gap: rem(8);
-    padding: rem(11) rem(18) rem(10);
+    padding: rem(11) rem(20) rem(10);
     border-bottom: 1px solid color-mix(in oklab, #{$color-divider} 75%, transparent);
 }
 
@@ -256,6 +256,7 @@
     display: flex;
     align-items: center;
     gap: rem(8);
+    height: rem(22);
 }
 
 .lane_icon {
@@ -268,9 +269,13 @@
     font-weight: 700;
     color: $color-font;
     letter-spacing: -0.01em;
+    min-width: 0;
+    @include truncate(1);
 }
 
 .lane_pill {
+    flex-shrink: 0;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     padding: rem(2) rem(7);
@@ -296,10 +301,10 @@
 
 /* Solo & unassigned task chips inside the project header */
 .lane_tasks {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: rem(6);
+    // 24 + 6 is chipRow in graph-layout.ts, which leaves this much room above the cards
+    display: grid;
+    grid-auto-rows: rem(24);
+    gap: rem(6) rem(8);
     pointer-events: auto;
 }
 
@@ -309,14 +314,14 @@
     background: $color-surface;
     color: $color-font;
     border-radius: $radius-pill;
-    padding: rem(3) rem(9);
+    padding: 0 rem(9);
     font-size: rem(11);
     font-weight: 600;
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: rem(5);
     cursor: pointer;
-    max-width: rem(270);
+    min-width: 0;
     transition: border-color 0.14s ease, background-color 0.14s ease;
 
     &:hover {
@@ -354,6 +359,7 @@
 }
 
 .lane_task_meta {
+    margin-left: auto;
     font-size: rem(10.5);
     color: $color-font-sub;
     flex-shrink: 0;
@@ -384,7 +390,8 @@
     position: relative;
     border-radius: rem(13);
     border: 1.5px solid color-mix(in oklab, var(--tc) 38%, #{$color-border});
-    background: color-mix(in oklab, var(--tc-soft) 42%, #{$color-surface});
+    // see-through, so the lines behind the frame still show; the title below is not
+    background: color-mix(in oklab, var(--tc-soft) 42%, transparent);
     pointer-events: none;
     transition: opacity 0.16s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -402,7 +409,7 @@
     border: 0;
     border-bottom: 1px solid color-mix(in oklab, var(--tc) 18%, #{$color-divider});
     border-radius: rem(11) rem(11) 0 0;
-    background: color-mix(in oklab, var(--tc-soft) 55%, transparent);
+    background: color-mix(in oklab, var(--tc-soft) 72%, #{$color-surface});
     color: $color-font;
     display: flex;
     align-items: center;
@@ -450,6 +457,13 @@
     align-items: center;
     gap: rem(6);
     flex-shrink: 0;
+}
+
+// the tag is translucent: over the title's tint its text would lose contrast
+.tf_status {
+    display: inline-flex;
+    border-radius: $radius-pill;
+    background: $color-surface;
 }
 
 .tf_wait {
@@ -799,7 +813,7 @@
 }
 
 .dimmed {
-    opacity: 0.2 !important;
+    opacity: 0.35 !important;
 }
 
 /* Message Unread Pill (crisp halo so it never muddies against edges) */
@@ -922,28 +936,4 @@
 .live_time {
     color: $color-font-sub;
     font-weight: 400;
-}
-
-.empty_wrap {
-    height: 100%;
-    min-height: rem(420);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: $space-2;
-    padding: $space-8;
-    text-align: center;
-    color: $color-font-sub;
-
-    h2 {
-        margin: 0;
-        font-size: $text-md;
-        color: $color-font;
-    }
-
-    p {
-        margin: 0;
-        font-size: $text-sm;
-    }
 }

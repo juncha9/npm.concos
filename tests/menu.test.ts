@@ -12,7 +12,8 @@ import { RoomStore } from "../src/modules/store/room-store";
 import { codex } from "../src/modules/hooks/adapters/codex";
 import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
-import { TerminalScreen } from "./terminal-screen";
+import { drawn, TerminalScreen } from "./terminal-screen";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let daemon: ServerDaemon | null = null;
@@ -35,7 +36,7 @@ afterEach(async () => {
         daemon = null;
     }
     vi.unstubAllEnvs();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 async function menu(answers: string, options: Partial<MenuOptions> = {}): Promise<string> {
@@ -147,7 +148,7 @@ describe("registration menu", () => {
         const views: string[] = [];
         // menu: Register MCP, the second row; list: Claude Code; its hooks: Esc; the list again; Esc to the menu; Esc quits
         for(const step of ["2", "\r", "1", "\r", "\u001b", "look", "\u001b", "look", "\u001b"]) {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await drawn(output);
             if(step == "look") views.push(screen.visible().join("\n"));
             else input.write(step);
         }
@@ -367,7 +368,7 @@ describe("room menu", () => {
         const running = runMenu({ input, output, home: path.join(directory, "user") });
         // menu: Enter concos; board: the agent; card: Esc back; board: Esc; menu: Esc quits
         for(const key of ["1", "\r", "\r", "\u001b", "\u001b", "\u001b"]) {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await drawn(output);
             input.write(key);
         }
         await running;
@@ -425,7 +426,7 @@ describe("room menu", () => {
         // menu: Enter concos; board: Tab to Messages, where the cursor starts on the message below
         // the actions, open it, Esc back to the tab, ← back to Agents; Esc twice leaves
         for(const key of ["1", "\r", "\t", "SNAP", "\r", "\u001b", "SNAP", "\u001b[D", "SNAP", "\u001b", "\u001b"]) {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await drawn(output);
             if(key == "SNAP") {
                 frames.push(screen.slice(screen.lastIndexOf("\u001b[J") + 3).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ""));
                 continue;
@@ -472,7 +473,7 @@ describe("room menu", () => {
         const visible = () => screen.visible().join("\n");
         const key = async (value: string) => {
             input.write(value);
-            await new Promise<void>((resolve) => setTimeout(resolve, 25));
+            await drawn(output);
         };
         try {
             await vi.waitFor(() => expect(visible()).toContain("Enter concos"));
@@ -937,7 +938,7 @@ describe("message groups on the board", () => {
         // menu: Enter concos; board: Tab to Messages, 1 to the search row, type, Enter; results: Esc;
         // board: Esc clears the query kept in the row, Esc leaves; menu: Esc
         for(const key of ["1", "\r", "\t", "1", "n", "e", "e", "d", "l", "e", "SNAP", "\r", "SNAP", "\u001b", "SNAP", "\u001b", "\u001b", "\u001b"]) {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await drawn(output);
             if(key == "SNAP") {
                 frames.push(screen.slice(screen.lastIndexOf("\u001b[J") + 3).replace(/\u001b\[[0-9;?]*[A-Za-z]/g, ""));
                 continue;
@@ -965,7 +966,7 @@ describe("message groups on the board", () => {
         let frame = "";
         // menu: Enter concos; board: Tab to Messages; Esc twice leaves
         for(const key of ["1", "\r", "\t", "SNAP", "\u001b", "\u001b"]) {
-            await new Promise((resolve) => setTimeout(resolve, 30));
+            await drawn(output);
             if(key == "SNAP") {
                 frame = screen.slice(screen.lastIndexOf("\u001b[J") + 3);
                 continue;
@@ -984,8 +985,10 @@ describe("message groups on the board", () => {
 describe("built interactive CLI", () => {
     it.each(["setup", "config", "ui"])("opens %s and lets piped input register settings", (command) => {
         const answers = (command == "ui" ? "setup\n" : "") + "codex\ny\nback\nquit\n";
+        // no Codex on the PATH, as in tests/setup.ts: the real one starts a git that outlives it and holds the test folder
+        const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() != "PATH"));
         const result = spawnSync(process.execPath, [cli, command], {
-            cwd: directory, env: process.env, input: answers, encoding: "utf8", timeout: 5000,
+            cwd: directory, env: { ...env, PATH: directory }, input: answers, encoding: "utf8", timeout: 5000,
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("MCP, hooks and idle wake registered for Codex CLI.");

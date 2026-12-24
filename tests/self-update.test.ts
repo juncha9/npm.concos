@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runMenu } from "../src/modules/cli/menu";
 import { checkForSelfUpdate, findNpmCli, isGlobalInstallation } from "../src/modules/cli/self-update";
 import type { SelfUpdateOptions } from "../src/modules/cli/self-update";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let cli: string;
@@ -31,10 +32,10 @@ beforeEach(() => {
     vi.stubEnv("CONCOS_HOME", path.join(directory, "data"));
     vi.stubEnv("CODEX_HOME", path.join(directory, "user", ".codex"));
 });
-afterEach(() => {
+afterEach(async () => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 const metadata = (version = "0.1.11") => vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ version })));

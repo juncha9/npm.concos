@@ -15,6 +15,7 @@ import { codexThreadOf } from "../src/modules/hooks/adapters/codex";
 import { watchForWake } from "../src/modules/hooks/watch";
 import { describeWake } from "../src/modules/hooks/notices";
 import type { HookEvent, HookEventKind } from "../src/modules/hooks/types";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let database: DatabaseSync;
@@ -25,9 +26,9 @@ beforeEach(async () => {
     database = await openDatabase(directory);
     store = new RoomStore(database);
 });
-afterEach(() => {
+afterEach(async () => {
     database.close();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 function event(kind: HookEventKind, extra: Partial<HookEvent> = {}): HookEvent {

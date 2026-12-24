@@ -7,10 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applySetup, ensureUsableSettings, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveMcpPath } from "../src/modules/cli/setup";
 import { HOST_ADAPTERS } from "../src/modules/hooks/adapters";
 import type { ClientHook } from "../src/modules/hooks/types";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 beforeEach(() => { directory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-setup-")); });
-afterEach(() => { fs.rmSync(directory, { recursive: true, force: true }); });
+afterEach(() => removeDirectory(directory));
 
 describe("settings replacement retries", () => {
     afterEach(() => { vi.restoreAllMocks(); });

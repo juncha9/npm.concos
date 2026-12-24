@@ -1,18 +1,16 @@
 @use "@/_styles/imports" as *;
 
 .settings_panel {
-    padding: $space-4 $space-5 $space-8;
     display: flex;
     flex-direction: column;
     gap: $space-4;
 
-    @include mobile {
-        padding: $space-3;
-    }
+    @include page-padding($space-4, $space-8);
 }
 
 .card {
     border: 1px solid $color-border;
+    border-radius: $radius-lg;
     padding: 0;
     gap: 0;
     overflow: hidden;
@@ -80,6 +78,17 @@
     gap: $space-2;
 }
 
+// the switch stays beside its text, however narrow the window
+.row_switch {
+    flex-wrap: nowrap;
+    gap: $space-4;
+
+    > :first-child {
+        min-width: 0;
+        word-break: keep-all;
+    }
+}
+
 .inline_group {
     display: inline-flex;
     flex-wrap: wrap;
@@ -88,6 +97,9 @@
 }
 
 .mono_path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 $space-4;
     font-size: $text-xs;
     color: $color-font-sub;
     overflow-wrap: anywhere;
@@ -103,7 +115,7 @@
 .problem_list {
     margin: 0;
     padding-left: $space-4;
-    color: $color-danger;
+    color: $color-danger-soft-fg;
     font-size: $text-sm;
 }
 
@@ -128,7 +140,7 @@
 .form_error {
     margin: 0;
     font-size: $text-sm;
-    color: $color-danger;
+    color: $color-danger-soft-fg;
     word-break: keep-all;
 }
 
@@ -168,6 +180,10 @@
     }
 }
 
+.inline_end {
+    justify-content: flex-end;
+}
+
 .dt_with_help {
     display: inline-flex;
     align-items: center;
@@ -176,6 +192,7 @@
 
 .danger_zone {
     border: 1px solid $color-danger-a35;
+    border-radius: $radius-lg;
     padding: 0;
     gap: 0;
     overflow: hidden;
@@ -189,7 +206,7 @@
     gap: $space-2;
     font-size: $text-md;
     font-weight: 600;
-    color: $color-danger;
+    color: $color-danger-soft-fg;
     background: $color-danger-a08;
 }
 

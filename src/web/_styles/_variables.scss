@@ -31,7 +31,8 @@ $text-lg: rem(16);
 $color-font: $color-fg;
 $color-font-sub: $color-muted;
 $color-state-hover: $color-fg-a05;
-$color-state-selected: $color-primary-soft;
+// lighter than the soft accent, so the tinted tags on a selected card stay readable
+$color-state-selected: color-mix(in oklab, #{$color-primary-soft} 65%, transparent);
 
 // Layout dimensions
 $topbar-height: rem(52);

@@ -7,6 +7,7 @@ import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { IpcClient } from "../src/modules/server/ipc-client";
 import { saveSettings } from "../src/modules/server/settings";
+import { removeDirectory } from "./remove-directory";
 
 function httpRequest(options: {
     url: string;
@@ -68,7 +69,7 @@ describe("workspace modules end-to-end integration (docs + secrets + Web UI + Wa
         }
         while(tempDirs.length > 0) {
             const dir = tempDirs.pop()!;
-            fs.rmSync(dir, { recursive: true, force: true });
+            await removeDirectory(dir);
         }
     });
 

@@ -229,6 +229,8 @@ function requestJson(
         if(body !== undefined) {
             headers["Content-Type"] = "application/json";
             serialized = JSON.stringify(body);
+            // node sends a DELETE body without its length, which a browser does not
+            headers["Content-Length"] = String(Buffer.byteLength(serialized));
         }
         const request = http.request(
             { host: "127.0.0.1", port: server.port, method, path: requestPath, headers },
@@ -313,6 +315,12 @@ describe("web UI HTTP API and static asset serving", () => {
         expect((await requestJson(server, cookie, "POST", "/api/agents/takedown-flagged")).json).toEqual({ retired: 1 });
         expect((await requestJson(server, cookie, "DELETE", "/api/agents/agt_1/ended")).json).toEqual({ removed: 1, kept: 0 });
         expect((await requestJson(server, cookie, "DELETE", "/api/agents/ended")).json).toEqual({ removed: 4, kept: 1 });
+
+        expect((await requestJson(server, cookie, "POST", "/api/agents/takedown-flagged", { agentIds: ["agt_1"] })).statusCode).toBe(200);
+        expect(backend.retireFlagged).toHaveBeenLastCalledWith(["agt_1"]);
+        expect((await requestJson(server, cookie, "DELETE", "/api/agents/ended", { agentIds: ["agt_2"] })).statusCode).toBe(200);
+        expect(backend.clearEndedAgents).toHaveBeenLastCalledWith(["agt_2"]);
+        expect((await requestJson(server, cookie, "POST", "/api/agents/takedown-flagged", { agentIds: "agt_1" })).statusCode).toBe(400);
 
         expect((await requestJson(server, cookie, "GET", "/api/messages/search?query=hello&topic=task_122&sender=master&limit=10")).statusCode).toBe(200);
         expect(backend.searchMessages).toHaveBeenCalledWith({ query: "hello", topic: "task_122", sender: "master", limit: 10 });

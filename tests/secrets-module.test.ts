@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkArguments } from "../src/modules/mcp/tool-schema";
 import { createSecretsTools, SecretPromptHub } from "../src/modules/secrets";
+import { removeDirectory } from "./remove-directory";
 
 const tempDirs: string[] = [];
 
@@ -24,9 +25,9 @@ function parseJsonResult(result: { content: { type: "text"; text: string }[]; is
     return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 
-afterEach(() => {
+afterEach(async () => {
     for(const dir of tempDirs.splice(0)) {
-        fs.rmSync(dir, { recursive: true, force: true });
+        await removeDirectory(dir);
     }
 });
 

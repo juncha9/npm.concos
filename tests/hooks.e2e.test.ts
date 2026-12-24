@@ -7,6 +7,7 @@ import { parse as parseToml } from "smol-toml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installedShimPath, resolveNativeShim } from "../src/modules/cli/shim-resolver";
 import { stopServer } from "../src/modules/server/lifecycle";
+import { removeDirectory } from "./remove-directory";
 
 const CLI = path.resolve("dist/cli.js");
 const NATIVE_SHIM = resolveNativeShim();
@@ -23,10 +24,12 @@ beforeEach(() => {
     environment = { ...process.env, CONCOS_HOME: path.join(directory, "data"), CONCOS_LOG_LEVEL: "error", CODEX_HOME: path.join(directory, "user", ".codex") };
 });
 afterEach(async () => {
-    if(environment.CONCOS_HOME != null) {
-        await stopServer(environment.CONCOS_HOME);
-    }
-    fs.rmSync(directory, { recursive: true, force: true });
+    // a hook may have started a server that does not answer the first stop yet
+    await removeDirectory(directory, async () => {
+        if(environment.CONCOS_HOME != null) {
+            await stopServer(environment.CONCOS_HOME);
+        }
+    });
 });
 
 function invoke(kind: string, host: string, payload: unknown) {

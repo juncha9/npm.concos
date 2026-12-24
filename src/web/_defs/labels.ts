@@ -14,8 +14,8 @@ export const ACTION_LABELS: Record<string, string> = {
     remove: "등록 해제",
     hooks_on: "Hooks 켜기",
     hooks_off: "Hooks 끄기",
-    wake_on: "Wake 켜기",
-    wake_off: "Wake 끄기",
+    wake_on: "깨우기 켜기",
+    wake_off: "깨우기 끄기",
 };
 
 export const CLIENT_STATE_META: Record<string, { label: string; tone: "success" | "warning" | "danger" | "default" }> = {
@@ -38,6 +38,17 @@ export const MESSAGE_KIND_LABELS: Record<string, string> = {
     notice: "공지",
 };
 
+/** Why a live card looks wrong (AgentIssue on the server). */
+export const AGENT_ISSUE_LABELS: Record<string, string> = {
+    old_concos: "이전 버전",
+    duplicate: "이름 중복",
+    stuck: "활동 없음",
+    unread_unwoken: "메시지 전달 안 됨",
+};
+
+/** Issues whose cards the server takes down in one go (retireFlagged). */
+export const RETIRABLE_ISSUES = new Set(["duplicate", "stuck"]);
+
 /** Keyed by the rule that attached the docs folder (DocsLibrarySource on the server). */
 export const DOCS_SOURCE_LABELS: Record<string, string> = {
     "auto-sibling": "자동 · 옆 폴더",
@@ -50,11 +61,11 @@ export const DOCS_SOURCE_LABELS: Record<string, string> = {
 export const HELP_COPY = {
     modules: {
         title: "내장 모듈",
-        body: "문서 모듈(librian)은 프로젝트에 연결된 마크다운 문서 폴더를 인덱싱해 5개 도구로 제공합니다. 비밀 관리 모듈(env-tweezers)은 .env와 .creds/*.md 파일을 대화 기록에 노출하지 않고 9개 도구로 안전하게 다룹니다.",
+        body: "concos에 들어 있는 추가 기능입니다. 문서 모듈은 문서 도구 5개를, 비밀 관리 모듈은 비밀 파일 도구 9개를 에이전트에 제공합니다. 끄면 에이전트의 도구 목록에서 빠집니다.",
     },
     kanban: {
         title: "작업 칸반 사용법",
-        body: "카드를 끌어 진행 중·대기 중·완료 열로 옮기거나, 카드를 클릭해 상세 인스펙터에서 상태를 변경할 수 있습니다.",
+        body: "카드를 끌어 진행 중, 대기 중, 완료 열로 옮깁니다. 카드를 누르면 열리는 상세에서도 상태를 바꿀 수 있습니다.",
     },
     docsPaths: {
         title: "문서 폴더가 연결되는 방법",
@@ -65,7 +76,7 @@ export const HELP_COPY = {
         body: "따로 설정하는 경로는 없습니다. 프로젝트 폴더와 그 아래 6단계까지에서 .env, .env.*, .creds/*.md, .pem, .key, .ini, .properties, .npmrc 파일을 이름으로 찾습니다. node_modules, dist, build, lib, bin 같은 폴더는 건너뜁니다. 파일 안의 키와 값은 여기에 표시하지 않습니다.",
     },
     shim: {
-        title: "네이티브 Rust 심",
-        body: "각 AI 세션마다 무거운 Node.js 프로세스 대신 1 MB 미만의 Rust 바이너리(concos-shim)를 띄워 단일 서버와 통신합니다. 비활성 상태에서는 Node.js 브리지로 동작합니다.",
+        title: "연결 프로그램",
+        body: "AI 세션마다 하나씩 떠서 concos 서버와 이어 주는 프로그램입니다. Rust로 만든 concos-shim을 쓰면 메모리를 적게 씁니다. 이 파일이 없으면 Node.js로 대신 실행하며 기능은 같습니다.",
     },
 } as const;

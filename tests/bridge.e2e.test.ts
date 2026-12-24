@@ -8,6 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stopServer } from "../src/modules/server/lifecycle";
+import { removeDirectory } from "./remove-directory";
 
 // runs the built bundle the way an MCP host does; `npm test` builds it first
 const CLI_PATH = path.resolve("dist/cli.js");
@@ -64,8 +65,8 @@ afterEach(async () => {
     for(const client of openClients.splice(0)) {
         await client.close();
     }
-    await stopServer(dataDirectory);
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    // a bridge that was reconnecting may have started a server that does not answer the first stop yet
+    await removeDirectory(dataDirectory, () => stopServer(dataDirectory));
 });
 
 describe("concos mcp over stdio", () => {

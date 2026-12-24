@@ -15,6 +15,12 @@ $ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     overflow-wrap: anywhere;
 }
 
+.issues {
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+}
+
 .section {
     display: flex;
     flex-direction: column;

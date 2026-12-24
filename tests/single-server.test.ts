@@ -15,6 +15,7 @@ import { resolveIpcEndpoint } from "../src/modules/server/ipc-protocol";
 import { ServerAlreadyRunningError } from "../src/modules/server/ipc-server";
 import { ensureServerRunning, getServerStatus, pingServer, readServerPid, restartServer, stopServer } from "../src/modules/server/lifecycle";
 import { loadSettings, saveSettings, settingsFilePath } from "../src/modules/server/settings";
+import { removeDirectory } from "./remove-directory";
 
 const CLI_PATH = path.resolve("dist/cli.js");
 const E2E_TIMEOUT_MS = 25000;
@@ -58,8 +59,7 @@ afterEach(async () => {
     for(const daemon of daemons.splice(0)) {
         await daemon.close().catch(() => undefined);
     }
-    await stopServer(dataDirectory);
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    await removeDirectory(dataDirectory, () => stopServer(dataDirectory));
 });
 
 describe("single-server core", () => {

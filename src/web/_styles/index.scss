@@ -2,11 +2,7 @@
 
 html {
     font-family: $font-family;
-
-    // wider than this the page itself does not scroll, see App.module.scss
-    @include tablet {
-        scrollbar-gutter: stable;
-    }
+    scrollbar-width: thin;
 }
 
 body {

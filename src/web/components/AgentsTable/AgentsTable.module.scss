@@ -6,19 +6,14 @@
 
 .group_head {
     margin: 0;
-    min-height: rem(36);
-    padding: $space-1 $space-5;
+    min-height: rem(24);
     display: flex;
     align-items: center;
     gap: $space-2;
-    border-bottom: 1px solid $color-divider;
-    background: $color-surface-secondary;
-    font-size: $text-sm;
+    font-size: $text-base;
     font-weight: 600;
 
-    @include content-narrow {
-        padding: $space-1 $space-4;
-    }
+    @include page-padding($space-5, 0px);
 }
 
 .group_name {
@@ -35,11 +30,11 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(rem(320), 1fr));
     gap: $space-3;
-    padding: $space-4 $space-5 $space-5;
+
+    @include page-padding($space-3, $space-3);
 
     @include content-narrow {
         grid-template-columns: minmax(0, 1fr);
-        padding: $space-3 $space-4 $space-4;
     }
 }
 
@@ -110,6 +105,11 @@
     @include truncate(1);
 }
 
+.issue {
+    color: $color-warning-soft-fg;
+    font-weight: 500;
+}
+
 .ago {
     flex: none;
     white-space: nowrap;
@@ -133,7 +133,7 @@
     }
 
     .err_text {
-        color: $color-danger;
+        color: $color-danger-soft-fg;
         font-weight: 500;
     }
 }

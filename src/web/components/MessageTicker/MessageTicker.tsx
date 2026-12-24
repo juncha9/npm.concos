@@ -36,16 +36,14 @@ interface MessageTickerProps {
     /** null until the room is loaded: what is there then did not just arrive. */
     messages: MessageSummary[] | null;
     onOpenMessage: (messageId: number) => void;
-    /** slot: a card in the left menu, wrapping to three lines. band: a strip under the top bar, one line that slides. */
-    layout: "slot" | "band";
 }
 
 /**
- * One message at a time, in a place of its own. A new one lights up and is typed out; in the band a
- * text too long for the line slides to its end. Messages that arrive meanwhile wait and are counted.
+ * One message at a time, in a strip under the top bar. A new one lights up and is typed out; a text
+ * too long for the line slides to its end. Messages that arrive meanwhile wait and are counted.
  * With nothing new, the latest message stays, grey and labelled as the latest.
  */
-export function MessageTicker({ messages, onOpenMessage, layout }: MessageTickerProps) {
+export function MessageTicker({ messages, onOpenMessage }: MessageTickerProps) {
     const [shownId, setShownId] = useState<number | null>(null);
     const [current, setCurrent] = useState<{ message: MessageSummary; fresh: boolean } | null>(null);
     const lineRef = useRef<HTMLSpanElement>(null);
@@ -93,8 +91,7 @@ export function MessageTicker({ messages, onOpenMessage, layout }: MessageTicker
             const line = lineRef.current;
             const inner = line?.firstElementChild as HTMLElement | null;
             let slideMs = 0;
-            // the slot wraps instead of sliding
-            if(line != null && inner != null && reducedMotion == false && layout === "band") {
+            if(line != null && inner != null && reducedMotion == false) {
                 const overflow = inner.scrollWidth - line.clientWidth;
                 if(overflow > 4) {
                     slideMs = Math.max(1500, (overflow / SLIDE_PX_PER_SECOND) * 1000);
@@ -115,67 +112,47 @@ export function MessageTicker({ messages, onOpenMessage, layout }: MessageTicker
             slide?.cancel();
         };
         // a new message restarts it; the message object itself is replaced on every refetch
-    }, [currentId, fresh, layout]);
+    }, [currentId, fresh]);
 
-    const stateLabel = fresh ? "새 메시지" : "최근 메시지";
-    let body;
     if(current == null) {
-        body = (
-            <div className={`${styles.message_ticker} ${styles[layout]} ${styles.empty}`}>
+        return (
+            <div className={`${styles.message_ticker} ${styles.empty}`}>
                 <Icon icon={ICONS.messages} width={14} height={14} />
                 새 메시지가 오면 여기에 표시됩니다.
             </div>
         );
     }
-    else {
-        const { message } = current;
-        const sender = (
-            <span className={styles.sender}>
-                <span>{message.from_name}</span>
-                <Icon icon={ICONS.chevronRight} width={12} height={12} className={styles.arrow} />
-                <span>{message.to_name || "전체"}</span>
-            </span>
-        );
-        body = (
-            <>
-                <button
-                    type="button"
-                    className={`${styles.message_ticker} ${styles[layout]} ${fresh ? styles.fresh : styles.idle}`}
-                    aria-label={`${message.from_name}의 메시지 열기`}
-                    onClick={() => onOpenMessage(message.id)}
-                >
-                    <span className={styles.head}>
-                        {layout === "band" && <span className={styles.state}>{stateLabel}</span>}
-                        <MessageKindTag kind={message.kind} posted={message.posted} muted={fresh == false} />
-                        {layout === "band" && sender}
-                        <span className={`${styles.time} tabular`}>{fresh ? "방금" : formatAgo(message.at)}</span>
-                        {queue.length > 0 && <span className={`${styles.more} tabular`}>+{queue.length}</span>}
-                    </span>
-                    {/* the slot is narrow: the names get a line of their own instead of being cut */}
-                    {layout === "slot" && sender}
-                    <span ref={lineRef} className={styles.line}>
-                        <span key={message.id} className={styles.text}>
-                            {fresh ? <TypedText text={message.text} /> : message.text}
-                        </span>
-                    </span>
-                    {layout === "band" && <Icon icon={ICONS.chevronRight} width={16} height={16} className={styles.go} />}
-                </button>
-                <span className="sr-only" role="status">
-                    {fresh && `${message.from_name}의 새 메시지: ${message.text}`}
-                </span>
-            </>
-        );
-    }
 
-    if(layout === "band") {
-        return body;
-    }
+    const { message } = current;
     return (
-        <div className={styles.slot_wrap}>
-            <div className={`${styles.slot_label} ${fresh ? styles.slot_label_fresh : ""}`}>
-                {current == null ? "새 메시지" : stateLabel}
-            </div>
-            {body}
-        </div>
+        <>
+            <button
+                type="button"
+                className={`${styles.message_ticker} ${fresh ? styles.fresh : styles.idle}`}
+                aria-label={`${message.from_name}의 메시지 열기`}
+                onClick={() => onOpenMessage(message.id)}
+            >
+                <span className={styles.head}>
+                    <span className={styles.state}>{fresh ? "새 메시지" : "최근 메시지"}</span>
+                    <MessageKindTag kind={message.kind} posted={message.posted} muted={fresh == false} />
+                    <span className={styles.sender}>
+                        <span>{message.from_name}</span>
+                        <Icon icon={ICONS.chevronRight} width={12} height={12} className={styles.arrow} />
+                        <span>{message.to_name || "전체"}</span>
+                    </span>
+                    <span className={`${styles.time} tabular`}>{fresh ? "방금" : formatAgo(message.at)}</span>
+                    {queue.length > 0 && <span className={`${styles.more} tabular`}>+{queue.length}</span>}
+                </span>
+                <span ref={lineRef} className={styles.line}>
+                    <span key={message.id} className={styles.text}>
+                        {fresh ? <TypedText text={message.text} /> : message.text}
+                    </span>
+                </span>
+                <Icon icon={ICONS.chevronRight} width={16} height={16} className={styles.go} />
+            </button>
+            <span className="sr-only" role="status">
+                {fresh && `${message.from_name}의 새 메시지: ${message.text}`}
+            </span>
+        </>
     );
 }

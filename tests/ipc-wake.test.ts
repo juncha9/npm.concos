@@ -8,6 +8,7 @@ import { startServerDaemon } from "../src/modules/server/daemon";
 import type { ServerDaemon } from "../src/modules/server/daemon";
 import { IpcClient } from "../src/modules/server/ipc-client";
 import { resolveIpcEndpoint } from "../src/modules/server/ipc-protocol";
+import { removeDirectory } from "./remove-directory";
 
 let dataDirectory: string;
 let workDirectory: string;
@@ -24,7 +25,7 @@ afterEach(async () => {
     for(const daemon of daemons.splice(0)) {
         await daemon.close().catch(() => undefined);
     }
-    fs.rmSync(dataDirectory, { recursive: true, force: true });
+    await removeDirectory(dataDirectory);
 });
 
 describe("IPC event-driven wake hub", () => {

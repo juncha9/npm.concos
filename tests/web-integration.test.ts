@@ -13,6 +13,7 @@ import { resolveIpcEndpoint } from "../src/modules/server/ipc-protocol";
 import { requestOnce } from "../src/modules/server/lifecycle";
 import { saveSettings } from "../src/modules/server/settings";
 import type { ServerInfo } from "../src/modules/server/contracts";
+import { removeDirectory } from "./remove-directory";
 
 function httpRequest(options: {
     url: string;
@@ -173,7 +174,7 @@ describe("single server + opt-in Web UI integration", () => {
         }
         while(tempDirs.length > 0) {
             const folder = tempDirs.pop()!;
-            fs.rmSync(folder, { recursive: true, force: true });
+            await removeDirectory(folder);
         }
     });
 

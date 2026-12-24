@@ -59,11 +59,6 @@
     font-size: $text-xs;
 }
 
-.inline_alert {
-    padding: $space-2 $space-3;
-    word-break: keep-all;
-}
-
 .multiline_wrap {
     display: flex;
     align-items: flex-start;
@@ -74,6 +69,10 @@
     flex: 1;
     min-width: 0;
     font-family: $font-mono;
+
+    &::placeholder {
+        font-family: var(--font-sans);
+    }
 
     &.masked {
         -webkit-text-security: disc;
@@ -99,6 +98,8 @@
 }
 
 .diff_file {
+    // its hidden overflow would let the dialog's column squeeze it to a sliver
+    flex-shrink: 0;
     border: 1px solid $color-border;
     border-radius: $radius-md;
     overflow: hidden;
@@ -109,6 +110,7 @@
     background: $color-surface-secondary;
     font-size: $text-sm;
     font-weight: 600;
+    overflow-wrap: anywhere;
 }
 
 .diff_hunk {

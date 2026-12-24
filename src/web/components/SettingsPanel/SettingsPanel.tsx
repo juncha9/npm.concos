@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Button, Card, Chip, Input, Label, Spinner, Switch } from "@heroui/react";
+import { Button, Card, Input, Label, Spinner, Switch } from "@heroui/react";
 import { CLIENT_STATE_META } from "@/_defs/labels";
 import type { ClientStatusItem, RuntimeInfo } from "@/_defs/types";
 import { formatBytes } from "@/_libs/format";
@@ -60,8 +60,8 @@ export function SettingsPanel({
                     <Card.Content className={styles.card_content}>
                         <div className={styles.empty}>
                             <div className={styles.empty_icon}><Icon icon={ICONS.server} width={22} height={22} /></div>
-                            <h3>웹 대시보드가 종료되었습니다</h3>
-                            <p>127.0.0.1 TCP 포트가 닫혔습니다. 다시 열려면 터미널에서 <code className={styles.inline_code}>concos web</code>을 실행하세요.</p>
+                            <h3>웹 화면을 껐습니다</h3>
+                            <p>다시 열려면 터미널에서 <code className={styles.inline_code}>concos web</code>을 실행하세요.</p>
                         </div>
                     </Card.Content>
                 </Card>
@@ -114,7 +114,7 @@ export function SettingsPanel({
             {/* 1. Clients */}
             <Card className={styles.card}>
                 <Card.Header className={styles.card_head}>
-                    <Card.Title className={styles.card_title}>클라이언트 연결 (MCP · Hooks)</Card.Title>
+                    <Card.Title className={styles.card_title}>클라이언트 연결</Card.Title>
                 </Card.Header>
                 <Card.Content className={styles.card_content}>
                 {clients == null ? (
@@ -145,11 +145,11 @@ export function SettingsPanel({
                                                 tone={client.hooksState === "on" ? "success" : client.hooksState === "partial" ? "warning" : "default"}
                                             />
                                         ) : (
-                                            <Chip variant="soft" size="sm">Hooks 미지원</Chip>
+                                            <StatusTag label="Hooks 미지원" />
                                         )}
                                         {client.supportsWake && (
                                             <StatusTag
-                                                label={`Wake ${client.wakeOn ? "켜짐" : "꺼짐"}`}
+                                                label={`깨우기 ${client.wakeOn ? "켜짐" : "꺼짐"}`}
                                                 tone={client.wakeOn ? "success" : "default"}
                                             />
                                         )}
@@ -161,19 +161,20 @@ export function SettingsPanel({
                                         {client.updateAvailable && (
                                             <Button variant="secondary" size="sm" onPress={() => onClientPreview(client.id, client.label, "update")}>업데이트</Button>
                                         )}
-                                        {client.supportsHooks && client.hooksState !== "on" && (
+                                        {/* the server takes hooks only for a registered client */}
+                                        {client.supportsHooks && client.registered && client.hooksState !== "on" && (
                                             <Button variant="secondary" size="sm" onPress={() => onClientPreview(client.id, client.label, "hooks_on")}>Hooks 켜기</Button>
                                         )}
                                         {client.supportsHooks && (client.hooksState === "on" || client.hooksState === "partial") && (
                                             <Button variant="secondary" size="sm" onPress={() => onClientPreview(client.id, client.label, "hooks_off")}>Hooks 끄기</Button>
                                         )}
-                                        {client.supportsWake && (
+                                        {client.supportsWake && (client.registered || client.wakeOn) && (
                                             <Button
                                                 variant="secondary"
                                                 size="sm"
                                                 onPress={() => onClientPreview(client.id, client.label, client.wakeOn ? "wake_off" : "wake_on")}
                                             >
-                                                {client.wakeOn ? "Wake 끄기" : "Wake 켜기"}
+                                                {client.wakeOn ? "깨우기 끄기" : "깨우기 켜기"}
                                             </Button>
                                         )}
                                         {(client.registered || client.hooksState === "on" || client.hooksState === "partial") && (
@@ -182,7 +183,8 @@ export function SettingsPanel({
                                     </div>
                                 </div>
                                 <div className={`${styles.mono_path} mono`}>
-                                    MCP: {client.mcpPath}{client.hooksPath ? ` · Hooks: ${client.hooksPath}` : ""}
+                                    <span>MCP: {client.mcpPath}</span>
+                                    {client.hooksPath && <span>Hooks: {client.hooksPath}</span>}
                                 </div>
                                 {(client.problems ?? []).length > 0 && (
                                     <ul className={styles.problem_list}>
@@ -203,13 +205,10 @@ export function SettingsPanel({
                 </Card.Header>
                 <Card.Content className={styles.card_content}>
                 <div className={styles.row}>
-                    <div className={styles.row_top}>
+                    <div className={`${styles.row_top} ${styles.row_switch}`}>
                         <div>
-                            <div className={styles.inline_group}>
-                                <strong>문서 (Docs)</strong>
-                                <StatusTag label={docsEnabled ? "켜짐" : "꺼짐"} tone={docsEnabled ? "success" : "default"} />
-                            </div>
-                            <small className={styles.sub_copy}>*.docs 마크다운 폴더를 인덱싱해 5개 문서 도구를 제공합니다.</small>
+                            <strong>문서 (Docs)</strong>
+                            <small className={styles.sub_copy}>에이전트가 *.docs 폴더의 마크다운 문서를 찾아 읽을 수 있습니다.</small>
                         </div>
                         <Switch
                             aria-label="문서 모듈 켜기"
@@ -223,13 +222,10 @@ export function SettingsPanel({
                     </div>
                 </div>
                 <div className={styles.row}>
-                    <div className={styles.row_top}>
+                    <div className={`${styles.row_top} ${styles.row_switch}`}>
                         <div>
-                            <div className={styles.inline_group}>
-                                <strong>비밀 관리 (Secrets)</strong>
-                                <StatusTag label={secretsEnabled ? "켜짐" : "꺼짐"} tone={secretsEnabled ? "success" : "default"} />
-                            </div>
-                            <small className={styles.sub_copy}>.env와 .creds/*.md 파일을 대화에 노출하지 않고 9개 도구로 관리합니다.</small>
+                            <strong>비밀 관리 (Secrets)</strong>
+                            <small className={styles.sub_copy}>에이전트가 .env와 .creds/*.md 파일의 값을 대화에 드러내지 않고 다룹니다.</small>
                         </div>
                         <Switch
                             aria-label="비밀 관리 모듈 켜기"
@@ -248,7 +244,7 @@ export function SettingsPanel({
             {/* 3. Web UI & Runtime */}
             <Card className={styles.card}>
                 <Card.Header className={styles.card_head}>
-                    <Card.Title className={styles.card_title}>웹 대시보드 · 런타임</Card.Title>
+                    <Card.Title className={styles.card_title}>웹 화면 · 서버</Card.Title>
                 </Card.Header>
                 <Card.Content className={styles.card_body}>
                     <form className={styles.port_form} onSubmit={handlePortSubmit}>
@@ -272,7 +268,7 @@ export function SettingsPanel({
                         {portError != null && (
                             <p id="web-ui-port-error" className={styles.form_error} role="alert">{portError}</p>
                         )}
-                        <small className={styles.sub_copy}>0 또는 auto를 입력하면 기본 고정 포트(41270)를 우선 사용하고, 사용 중이면 빈 포트를 자동 할당합니다.</small>
+                        <small className={styles.sub_copy}>auto는 41270을 쓰고, 이미 쓰는 중이면 빈 포트를 고릅니다.</small>
                     </form>
 
                     <dl className={styles.kv_dl}>
@@ -281,21 +277,21 @@ export function SettingsPanel({
                             <dd className="tabular">v{server?.version || "-"} · PID {server?.pid ?? "-"}</dd>
                         </div>
                         <div>
-                            <dt>IPC 엔드포인트</dt>
+                            <dt>서버 연결 주소</dt>
                             <dd><code>{server?.ipcEndpoint || "-"}</code></dd>
                         </div>
                         <div>
                             <dt className={styles.dt_with_help}>
-                                네이티브 Rust 심 <HelpPopover topic="shim" />
+                                연결 프로그램 <HelpPopover topic="shim" />
                             </dt>
                             <dd>
                                 {shim.active ? (
-                                    <span className={styles.inline_group}>
-                                        <StatusTag label="활성" tone="success" />
+                                    <span className={`${styles.inline_group} ${styles.inline_end}`}>
+                                        <StatusTag label="Rust" tone="success" />
                                         <code>{shim.path || ""}</code>
                                     </span>
                                 ) : (
-                                    <Chip variant="soft" size="sm">Node.js 폴백</Chip>
+                                    <StatusTag label="Node.js" />
                                 )}
                             </dd>
                         </div>
@@ -324,22 +320,22 @@ export function SettingsPanel({
                 <Card.Content className={styles.card_content}>
                     <div className={styles.danger_row}>
                         <div>
-                            <strong>웹 대시보드 끄기</strong>
-                            <p>127.0.0.1 TCP 포트를 닫고 CLI 전용 모드로 전환합니다.</p>
+                            <strong>웹 화면 끄기</strong>
+                            <p>이 화면만 닫습니다. 에이전트끼리의 대화와 작업은 계속됩니다.</p>
                         </div>
                         <Button variant="danger-soft" size="sm" onPress={onDisableWebUi}>웹 끄기</Button>
                     </div>
                     <div className={styles.danger_row}>
                         <div>
-                            <strong>단일 서버 재시작</strong>
-                            <p>실행 중인 단일 서버를 다시 시작합니다. 연결된 세션은 자동으로 복구됩니다.</p>
+                            <strong>concos 서버 재시작</strong>
+                            <p>연결된 세션은 자동으로 다시 연결됩니다.</p>
                         </div>
                         <Button variant="danger-soft" size="sm" onPress={onRestartServer}>재시작</Button>
                     </div>
                     <div className={styles.danger_row}>
                         <div>
-                            <strong>단일 서버 중지</strong>
-                            <p>단일 서버 프로세스를 종료합니다. 이 웹 대시보드 연결도 함께 끊어집니다.</p>
+                            <strong>concos 서버 중지</strong>
+                            <p>concos를 끕니다. 이 화면도 함께 끊어집니다.</p>
                         </div>
                         <Button variant="danger-soft" size="sm" onPress={onStopServer}>중지</Button>
                     </div>

@@ -13,6 +13,7 @@ import { openDatabase } from "../src/modules/store/database";
 import { SCHEMA_STEPS } from "../src/modules/store/schema";
 import { RoomStore } from "../src/modules/store/room-store";
 import type { CardUpdate } from "../src/modules/store/room-store";
+import { removeDirectory } from "./remove-directory";
 
 let directory: string;
 let other: string;
@@ -38,10 +39,10 @@ beforeEach(async () => {
     master = join("Master");
     worker = join("Worker");
 });
-afterEach(() => {
+afterEach(async () => {
     database.close();
     vi.useRealTimers();
-    fs.rmSync(directory, { recursive: true, force: true });
+    await removeDirectory(directory);
 });
 
 describe("tasks", () => {
