@@ -5,7 +5,7 @@ import { codexThreadOf } from "../hooks/adapters/codex";
 import { isRunning } from "../hooks/watch";
 import { InstructionsUpdate } from "../mcp/instructions-update";
 import { createRoomTools, SERVER_INSTRUCTIONS } from "../mcp/room-tools";
-import type { ToolSession } from "../mcp/room-tools";
+import type { ProposalToolContext, ToolSession } from "../mcp/room-tools";
 import type { ToolDefinition, ToolResult } from "../mcp/stdio-server";
 import { checkArguments } from "../mcp/tool-schema";
 import type { RoomStore } from "../store/room-store";
@@ -70,12 +70,16 @@ interface McpSessionEntry {
     readonly roomRunners: Map<string, McpToolRunner>;
 }
 
-function eventKindForTool(toolName: string): BoardChangeKind | null {
+/** What an open console loads again after a call of this tool. */
+export function eventKindForTool(toolName: string): BoardChangeKind | null {
     if(toolName == "send_message" || toolName == "remove_messages" || toolName == "read_messages") {
         return "messages";
     }
     if(toolName == "task") {
         return "tasks";
+    }
+    if(toolName == "proposal") {
+        return "proposals";
     }
     if(toolName == "join" || toolName == "check_in" || toolName == "leave") {
         return "agents";
@@ -98,6 +102,7 @@ export class McpRouter {
         private readonly store: RoomStore,
         private readonly eventBus: EventBus,
         private readonly extraModules: McpExtraModuleProvider | null = null,
+        private readonly proposals: ProposalToolContext | null = null,
     ) {}
 
     private buildInstructions(): string {
@@ -160,7 +165,7 @@ export class McpRouter {
             takeInstructionsUpdate: () => instructionsUpdate.take(),
             logger: logger,
         };
-        const { tools, runners } = createRoomTools(this.store, session);
+        const { tools, runners } = createRoomTools(this.store, session, this.proposals);
         const normalizedCwd = typeof input.cwd == "string" && input.cwd.trim() != "" ? input.cwd.trim() : null;
         const entry: McpSessionEntry = {
             sessionId: sessionId,

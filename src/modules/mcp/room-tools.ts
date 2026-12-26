@@ -36,6 +36,8 @@ import type { AgentStatus, MessageKind, TaskStatus } from "../../_defs";
 import type { $logger } from "../../_libs/logger";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { HOST_ADAPTERS } from "../hooks/adapters";
+import type { ProposalStore } from "../proposals/proposal-store";
+import { PROPOSAL_DESCRIPTION, PROPOSAL_PROPERTIES, runProposalTool } from "../proposals/proposal-tool";
 import { RoomError } from "../store/room-error";
 import type { CheckInResult, FullMessage, RoomStore, RosterEntry, WakeFor } from "../store/room-store";
 import type { ToolDefinition, ToolResult } from "./stdio-server";
@@ -96,6 +98,7 @@ export const SERVER_INSTRUCTIONS = [
     "concos is one local room shared across projects. Your card stays in the workspace where this session started.",
     "Join at task start with the absolute starting folder and exact session name; resume a supplied handle. Use role for your standing assignment, task for the number of the project task you are on, and current_directory when working elsewhere.",
     "A project's tasks are the work it still owes, kept until done, beyond any card or message. Open one with the task tool when you are given work that outlasts this turn, before starting or delegating it, and name its number when you hand it on. While you work on one give check_in task its number: your checkpoints then go on its record too. Each time you finish a change on it, however small, record it in check_in work_done, so a person can follow how the work went: what you changed and how, a sentence or two per change, in the user's language, e.g. 'Moved the search box to the gray row. All four screens now share one input.' Do it as the changes are made, not once at the end. A turn starts with their count: list them before you report or take new work, so earlier work is not dropped. Mark one waiting only while the next step needs something first (a decision, an approval, an instruction to release), naming it. A task runs as far as the agents' own part, building it and verifying it themselves: mark it done then. The user's check of the result is not part of it, since nobody knows when that ends; write what to check in its last progress and close it. It is opened again if a problem comes back.",
+    "When the user must choose about a mockup you made as an HTML page, put it up with the proposal tool instead of asking them to open a file and answer in chat: it shows the page with your decisions beside it, keeps the answers, and sends each to you. Post it, say in your reply that it waits under 시안 검토 in the concos console, and on an answer go on with what it decides without waiting for the rest. After an opinion post a new version. Record what was decided in the project's docs.",
     "Call check_in after meaningful progress, when blocked, and when context is needed; send changed fields only. Keep summary and next_step current, in plain sentences a person new to the work can read, without step codes or abbreviations. check_in with roster true lists every live agent at once. Do not poll on a timer. If join says hooks_manage_status_and_editing, skip calls solely to mark waiting; otherwise report working/editing and, before yielding, waiting with editing=[].",
     "Use read_messages for unread or truncated messages and inspect_agent for card details. Full texts count as received on your next call; inbox counts unread messages. has_more is available history, not an obligation to drain the room; fetch unread direct messages through read_messages.",
     "Use question for requests needing answers; answer requests with reply and reply_to, including requests received as note. Send only requested results, substantive questions, blockers, or corrections. A message can wake a waiting agent, which then rereads its whole conversation: never send receipt confirmations, 'starting' or progress notes (your card shows progress), thanks, or restatements, and send what needs no action now with wake false.",
@@ -131,8 +134,14 @@ export interface ToolSession {
     logger: Pick<typeof $logger, "error">;
 }
 
+/** Mockup pages for the user, and whether the console that shows them is open. */
+export interface ProposalToolContext {
+    store: ProposalStore;
+    consoleOpen: () => boolean;
+}
+
 /** The room's tools and what runs each: the same set whether a call comes over MCP or from the command line. */
-export function createRoomTools(store: RoomStore, session: ToolSession): { tools: ToolDefinition[]; runners: Map<string, (values: Record<string, unknown>) => ToolResult> } {
+export function createRoomTools(store: RoomStore, session: ToolSession, proposals: ProposalToolContext | null = null): { tools: ToolDefinition[]; runners: Map<string, (values: Record<string, unknown>) => ToolResult> } {
     let toolAgentId: string | null = null;
     /** The thread each card was last recorded with here. */
     const recordedThreads = new Map<string, string>();
@@ -365,6 +374,16 @@ export function createRoomTools(store: RoomStore, session: ToolSession): { tools
             instruction: args.instruction, progress: args.progress, workDone: args.work_done, references: args.references,
         });
     }));
+
+    if(proposals != null) {
+        registerTool({
+            name: "proposal",
+            description: PROPOSAL_DESCRIPTION,
+            inputSchema: inputSchema({ handle: HANDLE_PROPERTY, ...PROPOSAL_PROPERTIES }, ["action"]),
+        }, (values) => runTool("proposal", () => {
+            return runProposalTool(proposals.store, resolveAgentId(values.handle as string | undefined), values, proposals.consoleOpen);
+        }));
+    }
 
     registerTool({
         name: "inspect_agent",

@@ -1,0 +1,164 @@
+@use "@/_styles/imports" as *;
+
+// page beside answers; one above the other where the page would be left narrower than a phone
+@mixin stacked {
+    @container mainpane (max-width: 780px) {
+        @content;
+    }
+}
+
+.proposal_view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+
+    @include stacked {
+        flex-direction: column;
+    }
+}
+
+.placeholder {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $space-3;
+    padding: $space-6;
+    font-size: $text-base;
+    color: $color-font-sub;
+}
+
+.page {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    @include mobile {
+        flex: none;
+        height: 60vh;
+    }
+}
+
+.old_band {
+    flex: none;
+    margin: 0;
+    padding: $space-2 $space-4;
+    font-size: $text-sm;
+    background: $color-warning-soft;
+    color: $color-warning-soft-fg;
+}
+
+.frame {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    // a page that sets no background is drawn on white in a browser of its own, whatever the theme here
+    background: #fff;
+    color-scheme: light;
+}
+
+.answers {
+    flex: none;
+    width: rem(360);
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid $color-border;
+    background: $color-background;
+
+    @include stacked {
+        flex: 1;
+        width: auto;
+        border-left: 0;
+        border-top: 1px solid $color-border;
+    }
+}
+
+.sender {
+    flex: none;
+    min-height: rem(56);
+    padding: $space-2 $space-4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-3;
+    border-bottom: 1px solid $color-border;
+}
+
+.sender_text {
+    min-width: 0;
+    font-size: $text-sm;
+    line-height: 1.5;
+    color: $color-font-sub;
+
+    b {
+        display: block;
+        font-size: $text-base;
+        font-weight: 600;
+        color: $color-font;
+        @include truncate(1);
+    }
+}
+
+.gone {
+    flex: none;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}
+
+.cards {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: $space-3;
+    display: flex;
+    flex-direction: column;
+    gap: $space-3;
+    outline: none;
+
+    @include mobile {
+        overflow-y: visible;
+    }
+}
+
+.footer {
+    flex: none;
+    padding: $space-3 $space-4;
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+    border-top: 1px solid $color-border;
+    background: $color-surface;
+
+    @include mobile {
+        position: sticky;
+        bottom: 0;
+    }
+}
+
+.footer_line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: $text-base;
+    font-weight: 600;
+    color: $color-font;
+}
+
+.footer_actions {
+    display: flex;
+    gap: $space-2;
+
+    > button {
+        min-width: 0;
+
+        &:last-child {
+            flex: 1;
+        }
+    }
+}

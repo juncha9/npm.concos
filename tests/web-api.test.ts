@@ -121,6 +121,11 @@ function createSpyBackend() {
             title: "Opt-in Web UI",
             updated_at: "2026-12-19T00:00:00.000Z",
         })),
+        listProposals: vi.fn(() => ({ proposals: [], decided_count: 0 })),
+        getProposal: vi.fn((id: number) => ({ id, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] })),
+        answerProposal: vi.fn((id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } })),
+        deleteProposal: vi.fn((id: number) => ({ deleted: id, title: "Settings" })),
+        proposalFile: vi.fn((): { type: string; sha256: string; read: () => Buffer | null } | null => null),
         deleteTask: vi.fn((id) => ({ deleted: id, title: "Opt-in Web UI" })),
         createTask: vi.fn((input) => ({
             id: 99,

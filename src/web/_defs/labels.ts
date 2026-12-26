@@ -3,6 +3,7 @@ import type { TabKey, TaskStatus } from "./types";
 export const TAB_TITLES: Record<TabKey, string> = {
     agents: "에이전트 현황",
     tasks: "작업 칸반",
+    proposals: "시안 검토",
     messages: "메시지 기록",
     paths: "문서 · env 경로",
     settings: "설정",
@@ -66,6 +67,10 @@ export const HELP_COPY = {
     kanban: {
         title: "작업 칸반 사용법",
         body: "카드를 끌어 진행 중, 대기 중, 완료 열로 옮깁니다. 카드를 누르면 열리는 상세에서도 상태를 바꿀 수 있습니다.",
+    },
+    proposalScope: {
+        title: "이 답은 시안을 정하는 데만 쓰입니다",
+        body: "실서버 배포, 실서버 DB 변경, 비용이 드는 일은 여기에서 승인되지 않습니다. 그 일을 맡은 세션의 대화에서 따로 여쭙습니다.",
     },
     progress: {
         title: "진행 기록",

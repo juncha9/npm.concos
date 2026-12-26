@@ -1457,7 +1457,8 @@ export class RoomStore {
 
     /**
      * Unread messages a hook may point out, newer than `afterSeq`: questions named to this agent,
-     * alone or in a group, and answers to its own questions. Room-wide messages would continue
+     * alone or in a group, answers to its own questions, and the user's answers to its proposals.
+     * Room-wide messages would continue
      * every session in the room, so they never count. `includeNotes` adds notes and notices named
      * to it and answers to any message of its own, its answers included, for the line a prompt or
      * session start shows and for idle wake; they never continue a turn, so answers to answers
@@ -1496,6 +1497,7 @@ export class RoomStore {
                 AND (M.recipient_scope = 'group' OR (M.recipient_scope = 'direct' AND M.recipient_agent_id IS NOT NULL))
                 AND (
                     M.kind = 'question'
+                    OR M.proposal_id IS NOT NULL
                     OR (:include_notes = 1 AND M.kind IN ('note', 'notice'))
                     OR (
                         M.kind = 'reply'
@@ -2573,6 +2575,8 @@ export class RoomStore {
         wake?: boolean;
         /** What the recipients should read, or where the sender recorded what this settles. */
         references?: string[];
+        /** The proposal of the recipient this brings the user's answer to. */
+        proposalId?: number;
     }): SendResult {
         // (1) Input
         const text = input.text.trim();
@@ -2704,11 +2708,11 @@ export class RoomStore {
             const inserted = this.prepare(`
                 INSERT INTO message (
                     id, seq, room, sender_agent_id, recipient_agent_id, recipient_scope, kind, reply_to_message_id,
-                    body, workspace_id, request_id, created_at, wake, reference_list
+                    body, workspace_id, request_id, created_at, wake, reference_list, proposal_id
                 )
                 VALUES (
                     :id, :seq, :room, :sender_agent_id, :recipient_agent_id, :recipient_scope, :kind, :reply_to_message_id,
-                    :body, :workspace_id, :request_id, :created_at, :wake, :reference_list
+                    :body, :workspace_id, :request_id, :created_at, :wake, :reference_list, :proposal_id
                 )
                 RETURNING id
             `).get({
@@ -2726,6 +2730,7 @@ export class RoomStore {
                 created_at: new Date(nowMs).toISOString(),
                 wake: input.wake == false && input.kind != "question" ? 0 : 1,
                 reference_list: JSON.stringify(references),
+                proposal_id: input.proposalId ?? null,
             }) as { id: number };
 
             const insertTopic = this.prepare(`

@@ -1377,8 +1377,8 @@ describe("schema migration", () => {
             expect(upgraded.prepare("SELECT id, changed_seq, content_changed_seq FROM agent ORDER BY changed_seq").all()).toEqual([
                 { id: "legacy", changed_seq: 1, content_changed_seq: 1 }, { id: "reader", changed_seq: 2, content_changed_seq: 2 },
             ]);
-            // messages written before schema 16 wake, as they always did, and those before 19 point at nothing
-            expect(upgraded.prepare("SELECT * FROM message").all()).toEqual(messageBefore.map((row) => ({ ...row, wake: 1, reference_list: "[]" })));
+            // messages written before schema 16 wake, as they always did, and those before 19 point at nothing, nor does one before 23 bring an answer
+            expect(upgraded.prepare("SELECT * FROM message").all()).toEqual(messageBefore.map((row) => ({ ...row, wake: 1, reference_list: "[]", proposal_id: null })));
             expect(upgraded.prepare("SELECT * FROM message_receipt").all()).toEqual(receiptsBefore);
             expect(upgraded.prepare("SELECT * FROM checkpoint").all()).toEqual(checkpointsBefore);
             expect(upgraded.prepare("SELECT * FROM card_delivery").all()).toEqual([]);

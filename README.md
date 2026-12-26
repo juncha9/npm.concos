@@ -45,7 +45,8 @@ default terminal interface, and the opt-in local Web Console (`concos web`).
   in use), requires a one-time ticket exchange for an `HttpOnly; SameSite=Strict`
   session cookie, and blocks agent message sending (`POST /api/messages` → `403`)
   so the browser stays safe while offering live agent inspection, a 3-column
-  drag-and-drop Tasks Kanban, settings, and secret input.
+  drag-and-drop Tasks Kanban, mockup review, settings, and secret input. The only
+  words it sends to an agent are answers to the decisions a proposal asks for.
 
 ## Workspace conventions, Docs, and Secrets modules
 
@@ -721,6 +722,49 @@ concos: 3 tasks not done in this project; you are on #12; 1 with nobody on it; n
 
 It is a count, not the titles: an agent that means to look calls `list`. `new`
 names tasks opened since the session's last such line.
+
+### Proposals
+
+A design question asked in words makes the user imagine the screen. A proposal
+puts the mockup itself in the console, under **시안 검토**, with what is to be
+decided beside it. The `proposal` tool has five actions.
+
+| Action | What it does |
+|---|---|
+| `post` | Puts up an HTML `page` (an absolute path) with a `title` and 1 to 20 `decisions`. Each decision has a `title`, 2 to 6 `choices`, and if useful a `reason`, the `recommended` choice and the `anchor`: the id of the element in the page it is about. |
+| `update` | A new version of `id`, after an opinion or a change. `page`, `title` and `decisions` stay as they were when left out. It becomes the caller's, who gets the answers from then on. |
+| `list` | The project's proposals with something open; `include_decided` adds the others. |
+| `read` | One whole, with every version, answer and opinion. |
+| `delete` | One the caller posted by mistake, with its answers. |
+
+```json
+{
+  "action": "post",
+  "title": "Reuse one character in many scenes",
+  "page": "D:/work/mockups/characters.html",
+  "decisions": [
+    { "title": "Save picked tags as a group", "choices": ["Go ahead", "Leave it out"], "recommended": "Go ahead", "anchor": "tags" }
+  ]
+}
+```
+
+The page is copied with the images, styles, scripts and pages it names, from its
+folder or one beside it, up to 64 MB. Name in `files` what its scripts load by
+names built at run time. The answer lists what is `missing` and what is
+`external`: nothing on another host loads.
+
+The user sends one decision at a time or several at once. Each sending is one
+message to the agent, which wakes it like an answer to its own question, also
+with `wake_for: questions`. An opinion without a choice asks for a new version.
+A decision the new version keeps word for word, with the same choices, keeps its
+answer; one with only the same title shows the earlier opinion under it.
+
+An answer settles the design only. A deployment, a change to live data or a cost
+still needs its own approval, and the message repeats that.
+
+Proposals stay until deleted in the console, also after their task or project
+goes. They are kept in the data folder: the texts in the database, the files in
+`proposals/files`, one copy of each content.
 
 ### MCP responses
 

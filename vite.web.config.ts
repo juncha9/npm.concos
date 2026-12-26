@@ -56,6 +56,7 @@ export default defineConfig({
         proxy: {
             "/api": runningConcos,
             "/ws": runningConcos,
+            "/proposals": runningConcos,
             "/favicon.svg": runningConcos,
         },
     },

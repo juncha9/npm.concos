@@ -34,6 +34,10 @@
     align-items: center;
     gap: $space-2;
     min-width: 0;
+
+    &:empty {
+        display: none;
+    }
 }
 
 .crumb {
@@ -61,6 +65,10 @@
 }
 
 .actions_row {
+    &:empty {
+        display: none;
+    }
+
     display: flex;
     align-items: center;
     flex-wrap: wrap;

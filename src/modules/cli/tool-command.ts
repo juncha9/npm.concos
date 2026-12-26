@@ -6,12 +6,17 @@ import { createRoomTools, SERVER_INSTRUCTIONS } from "../mcp/room-tools";
 import type { ToolDefinition } from "../mcp/stdio-server";
 import { checkArguments } from "../mcp/tool-schema";
 import type { ValueSchema } from "../mcp/tool-schema";
+import { ProposalStore } from "../proposals/proposal-store";
+import { requestOnce } from "../server/lifecycle";
+import { loadSettings } from "../server/settings";
 import { openDatabase } from "../store/database";
 import { RoomError } from "../store/room-error";
 import { RoomStore } from "../store/room-store";
 
 /** The environment variable a session can keep its handle in, read when a call names none. */
 const HANDLE_VARIABLE = "CONCOS_HANDLE";
+/** How long a finished call waits to tell the running server about it. */
+const NOTICE_TIMEOUT_MS = 1000;
 
 /** What an agent without MCP is told on top of the server instructions: how the same tools are called here. */
 const COMMAND_LINE_NOTE = [
@@ -241,13 +246,17 @@ async function readFields(tool: ToolDefinition, args: string[], io: ToolCommandI
  * client has no MCP. It runs what the MCP bridge runs, so the two cannot drift apart.
  */
 export async function runToolCommand(args: string[], io: ToolCommandIo): Promise<ToolCommandResult> {
-    const database = await openDatabase(resolveDataDirectory());
+    const dataDirectory = resolveDataDirectory();
+    const database = await openDatabase(dataDirectory);
     try {
         const store = new RoomStore(database);
         store.outsideWakeHosts = HOST_ADAPTERS.filter((adapter) => adapter.deliverWake != null).map((adapter) => adapter.id);
         const { tools, runners } = createRoomTools(store, {
             lastHandle: null, callThread: null, joinedAgentIds: new Set<string>(), agentsToldToRecord: new Set<string>(),
             takeInstructionsUpdate: () => null, logger: $logger,
+        }, {
+            store: new ProposalStore(database, store, dataDirectory),
+            consoleOpen: () => loadSettings(dataDirectory).webUi.enabled,
         });
         const [name, ...rest] = args;
         if(name == null || name == "--help" || name == "-h") {
@@ -290,6 +299,10 @@ export async function runToolCommand(args: string[], io: ToolCommandIo): Promise
         }
         catch(ex) {
             $logger.error(ex, "clean-up failed");
+        }
+        if(result.isError != true) {
+            // no server running, or one from before this request: the console shows it at its next load
+            await requestOnce("board.changed", { tool: tool.name }, { dataDirectory, timeoutMs: NOTICE_TIMEOUT_MS }).catch(() => undefined);
         }
         return { text: result.content.map((part) => part.text).join("\n"), failed: result.isError == true };
     }

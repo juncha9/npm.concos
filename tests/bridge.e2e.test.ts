@@ -263,7 +263,7 @@ describe("concos mcp over stdio", () => {
 
         // the tools are the MCP server's own, read from the same definitions
         const listed = JSON.parse(run(["--json"]).stdout) as Array<{ name: string }>;
-        expect(listed.map((tool) => tool.name)).toEqual(["join", "check_in", "task", "inspect_agent", "send_message", "read_messages", "remove_messages", "leave"]);
+        expect(listed.map((tool) => tool.name)).toEqual(["join", "check_in", "task", "proposal", "inspect_agent", "send_message", "read_messages", "remove_messages", "leave"]);
         expect(run([]).stdout).toContain("  send_message  Leave a message for one agent or several, or post one to the whole room.");
         expect(run(["send-message", "--help"]).stdout).toMatch(/--to {2}string or list of string {2}\(required\)/);
 
@@ -620,6 +620,7 @@ describe("concos mcp over stdio", () => {
             "inspect_agent",
             "join",
             "leave",
+            "proposal",
             "read_messages",
             "remove_messages",
             "send_message",
@@ -777,6 +778,7 @@ describe("concos mcp over stdio", () => {
             "join",
             "check_in",
             "task",
+            "proposal",
             "inspect_agent",
             "send_message",
             "read_messages",

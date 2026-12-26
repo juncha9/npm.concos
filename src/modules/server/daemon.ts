@@ -14,6 +14,7 @@ import type { ToolDefinition } from "../mcp/stdio-server";
 import { SecretPromptHub } from "../secrets/prompt-hub";
 import { createSecretsTools, SECRETS_INSTRUCTIONS } from "../secrets/secrets-tools";
 import { openDatabase } from "../store/database";
+import { ProposalStore } from "../proposals/proposal-store";
 import { RoomStore } from "../store/room-store";
 import { createWebUiServer } from "../web/http-server";
 import { BoardService } from "./board-service";
@@ -33,7 +34,7 @@ import { EventBus } from "./event-bus";
 import { IpcServer } from "./ipc-server";
 import type { IpcConnectionContext } from "./ipc-server";
 import { ensureServerRunning, removeServerPid, writeServerPid } from "./lifecycle";
-import { McpRouter } from "./mcp-router";
+import { eventKindForTool, McpRouter } from "./mcp-router";
 import type { McpExtraModuleProvider, McpOpenInput, McpRequestInput, McpToolRunner } from "./mcp-router";
 import { resolveIpcEndpoint } from "./ipc-protocol";
 import { runsVersion, SelfReplacer } from "./self-replace";
@@ -145,6 +146,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     const database = await openDatabase(dataDirectory);
     const store = new RoomStore(database);
     store.outsideWakeHosts = DIRECT_WAKE_HOSTS.map((adapter) => adapter.id);
+    const proposals = new ProposalStore(database, store, dataDirectory);
 
     let settings: ConcosSettings = loadSettings(dataDirectory);
     let webUiHandle: WebUiHandle | null = null;
@@ -245,7 +247,10 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         },
     };
 
-    const mcpRouter = new McpRouter(store, eventBus, extraModules);
+    const mcpRouter = new McpRouter(store, eventBus, extraModules, {
+        store: proposals,
+        consoleOpen: () => webUiHandle != null,
+    });
     let closeDaemon: (restarting?: boolean) => Promise<void> = async () => undefined;
     let reloadSettingsFn: () => Promise<ServerInfo> = async () => getServerInfo();
 
@@ -262,6 +267,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
         homeDirectory: options.homeDirectory,
         docsManager: docsManager,
         secretPromptHub: secretPromptHub,
+        proposals: proposals,
         reloadSettings: () => reloadSettingsFn(),
         stopServer: () => closeDaemon(),
         restartServer: () => restart(),
@@ -407,6 +413,14 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
             case "board.unsubscribe": {
                 context.boardSubscribed = false;
                 return { subscribed: false };
+            }
+            case "board.changed": {
+                // `concos tool` writes the database itself, so an open console would not notice
+                const kind = eventKindForTool((request.payload as { tool?: string } | undefined)?.tool ?? "");
+                if(kind != null) {
+                    eventBus.emit(kind);
+                }
+                return { announced: kind != null };
             }
             case "board.call": {
                 const payload = (request.payload ?? {}) as { action: BoardActionName; params?: Record<string, unknown> };

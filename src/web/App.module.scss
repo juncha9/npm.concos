@@ -58,6 +58,18 @@
     }
 }
 
+// an open proposal: its page and its answers scroll, each on its own
+.center_body_proposal {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+
+    @include mobile {
+        overflow: visible;
+    }
+}
+
 .graph_loading {
     flex: 1;
     min-height: rem(520);

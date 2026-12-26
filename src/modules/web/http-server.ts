@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { buildSessionCookieHeader, parseSessionCookie, WebAuthStore } from "./auth";
 import { handleApiRequest } from "./api-routes";
+import { ProposalPages } from "./proposal-pages";
 import {
     applySecurityHeaders,
     hasUiHeader,
@@ -51,6 +52,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         sessionHashes: options.sessionHashes,
     });
     const wsHub = new WebSocketHub();
+    const proposalPages = new ProposalPages();
     const activeSockets = new Set<Duplex>();
     let boundPort = requestedPort;
     let baseUrl = `http://${LOOPBACK_HOST}:${boundPort}`;
@@ -89,6 +91,11 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
             return;
         }
 
+        // Proposal pages open by a key in their address: a sandboxed page sends no session cookie.
+        if(proposalPages.handle(request, response, url, options.backend) == true) {
+            return;
+        }
+
         // Layer 2b: Session cookie gate for all routes other than /auth.
         const sessionId = parseSessionCookie(request.headers.cookie);
         const authenticated = auth.hasValidSession(sessionId);
@@ -124,7 +131,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         }
 
         if(url.pathname.startsWith("/api/") == true) {
-            await handleApiRequest(request, response, url, options.backend);
+            await handleApiRequest(request, response, url, options.backend, proposalPages);
             return;
         }
 

@@ -425,4 +425,95 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- nothing to record. Its next prompt reminds it.
     ALTER TABLE agent ADD COLUMN work_due_since TEXT;
     `,
+    `
+    -- A mockup page put to the user with the decisions it needs, kept until deleted by hand. The
+    -- links go null, not blocked: cleaning up a project or a task never waits on a proposal.
+    CREATE TABLE proposal (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id  TEXT,
+        task_id       INTEGER,
+        title         TEXT    NOT NULL,
+        -- who posted the newest version and gets the answers; the card may be gone, the name stays
+        agent_id      TEXT    NOT NULL,
+        agent_name    TEXT    NOT NULL,
+        created_at    TEXT    NOT NULL,
+        updated_at    TEXT    NOT NULL,
+
+        CONSTRAINT fk_proposal_workspace_id
+            FOREIGN KEY (workspace_id) REFERENCES workspace (id) ON DELETE SET NULL,
+        CONSTRAINT fk_proposal_task_id
+            FOREIGN KEY (task_id) REFERENCES task (id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX idx_proposal_workspace_id ON proposal (workspace_id);
+    CREATE INDEX idx_proposal_task_id ON proposal (task_id);
+
+    CREATE TABLE proposal_version (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        proposal_id  INTEGER NOT NULL,
+        number       INTEGER NOT NULL,
+        -- the page's path when it was posted; what is shown is the copy
+        source_path  TEXT    NOT NULL,
+        -- the page's path in proposal_file
+        page         TEXT    NOT NULL,
+        created_at   TEXT    NOT NULL,
+
+        CONSTRAINT uk_proposal_version_proposal_id_number UNIQUE (proposal_id, number),
+        CONSTRAINT fk_proposal_version_proposal_id
+            FOREIGN KEY (proposal_id) REFERENCES proposal (id) ON DELETE CASCADE
+    );
+
+    -- The files of a version; their contents lie in proposals/files by sha256, one copy each.
+    CREATE TABLE proposal_file (
+        version_id  INTEGER NOT NULL,
+        path        TEXT    NOT NULL,
+        sha256      TEXT    NOT NULL,
+        bytes       INTEGER NOT NULL,
+
+        CONSTRAINT pk_proposal_file PRIMARY KEY (version_id, path),
+        CONSTRAINT fk_proposal_file_version_id
+            FOREIGN KEY (version_id) REFERENCES proposal_version (id) ON DELETE CASCADE
+    ) WITHOUT ROWID;
+
+    CREATE INDEX idx_proposal_file_sha256 ON proposal_file (sha256);
+
+    CREATE TABLE proposal_decision (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        version_id   INTEGER NOT NULL,
+        position     INTEGER NOT NULL,
+        title        TEXT    NOT NULL,
+        reason       TEXT    NOT NULL DEFAULT '',
+        -- JSON array of the choices' words
+        choice_list  TEXT    NOT NULL,
+        -- place in choice_list, 0 first; null without a recommendation
+        recommended  INTEGER,
+        -- id of the element in the page this is about; empty without one
+        anchor       TEXT    NOT NULL DEFAULT '',
+
+        CONSTRAINT fk_proposal_decision_version_id
+            FOREIGN KEY (version_id) REFERENCES proposal_version (id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX idx_proposal_decision_version_id ON proposal_decision (version_id);
+
+    -- What the user answered. A changed answer is a new row; the newest one counts.
+    CREATE TABLE proposal_answer (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        decision_id  INTEGER NOT NULL,
+        -- place in choice_list; null: only an opinion, so the decision waits for a new version
+        choice       INTEGER,
+        comment      TEXT    NOT NULL DEFAULT '',
+        answered_at  TEXT    NOT NULL,
+
+        CONSTRAINT fk_proposal_answer_decision_id
+            FOREIGN KEY (decision_id) REFERENCES proposal_decision (id) ON DELETE CASCADE,
+        CONSTRAINT ck_proposal_answer_content CHECK (choice IS NOT NULL OR comment <> '')
+    );
+
+    CREATE INDEX idx_proposal_answer_decision_id ON proposal_answer (decision_id);
+
+    -- The proposal a message brings the user's answer to: it wakes the agent and continues its turn
+    -- like an answer to its own question. Null for every other message; older writers never name it.
+    ALTER TABLE message ADD COLUMN proposal_id INTEGER;
+    `,
 ];

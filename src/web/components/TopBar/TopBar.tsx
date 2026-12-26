@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
 import { Button, Chip, Input, Popover } from "@heroui/react";
@@ -9,7 +10,7 @@ import { MessageTicker } from "@/components/MessageTicker/MessageTicker";
 import { HelpPopover } from "@/components/StatusTag/StatusTag";
 import styles from "./TopBar.module.scss";
 
-const SEARCH_PLACEHOLDERS: Record<TabKey, string> = {
+const SEARCH_PLACEHOLDERS: Record<Exclude<TabKey, "proposals">, string> = {
     agents: "에이전트 이름, 역할, 작업 검색",
     tasks: "작업 번호, 제목, 대기 사유 검색",
     messages: "메시지 내용, 보낸 이 검색",
@@ -20,6 +21,8 @@ const SEARCH_PLACEHOLDERS: Record<TabKey, string> = {
 interface TopBarProps {
     selectedProject: string;
     activeTab: TabKey;
+    /** Takes the title row in place of the page's name and buttons. */
+    titleRow?: ReactNode;
     /** null until the room is loaded. */
     messages: MessageSummary[] | null;
     onOpenMessage: (messageId: number) => void;
@@ -74,6 +77,7 @@ interface TopBarProps {
 export function TopBar({
     selectedProject,
     activeTab,
+    titleRow,
     messages,
     onOpenMessage,
     searchQuery,
@@ -118,7 +122,8 @@ export function TopBar({
 
     const scopeLabel = selectedProject === "all" ? "전체 프로젝트" : selectedProject;
 
-    const searchInput = (
+    // the proposals page is a short list in groups that carry their own counts
+    const searchInput = activeTab !== "proposals" && (
         <Input
             type="search"
             value={searchQuery}
@@ -144,12 +149,15 @@ export function TopBar({
                             <Icon icon={ICONS.menu} width={18} height={18} />
                         </Button>
                     )}
-                    <div className={styles.crumb}>
-                        <span className={styles.crumb_muted}>{scopeLabel}</span>
-                        <span className={styles.crumb_sep} aria-hidden="true">/</span>
-                        <h1 className={styles.crumb_title}>{TAB_TITLES[activeTab]}</h1>
-                    </div>
+                    {titleRow == null && (
+                        <div className={styles.crumb}>
+                            <span className={styles.crumb_muted}>{scopeLabel}</span>
+                            <span className={styles.crumb_sep} aria-hidden="true">/</span>
+                            <h1 className={styles.crumb_title}>{TAB_TITLES[activeTab]}</h1>
+                        </div>
+                    )}
                 </div>
+                {titleRow}
 
                 <div className={styles.actions_row}>
                     {activeTab === "agents" && (
@@ -222,7 +230,7 @@ export function TopBar({
 
             <MessageTicker messages={messages} onOpenMessage={onOpenMessage} />
 
-            <div className={styles.metrics_strip}>
+            {activeTab !== "proposals" && <div className={styles.metrics_strip}>
                 {activeTab === "agents" && (
                     <>
                         <div className={styles.metrics_left}>
@@ -345,7 +353,7 @@ export function TopBar({
                         <div className={styles.metrics_right} />
                     </>
                 )}
-            </div>
+            </div>}
 
             {connectionLost && (
                 <div className={`${styles.banner} ${styles.banner_warning}`} role="status">

@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.9.0] - 2026-12-27
+
+### Added
+
+- **시안 검토: mockup pages the user decides on.** An agent posts an HTML mockup with the decisions it needs through the new `proposal` tool. The console shows the page wide with the decisions beside it, and every answer reaches the agent as a message.
+  - Each decision has its own `보내기` and is sent by itself, right away. `고른 것 모두 보내기` appears once two or more are picked, `모두 추천대로` picks the recommended ones without sending, and an answer can be changed later.
+  - An opinion without a choice asks for a new version. The agent posts it with `update`; decisions kept word for word keep their answers, the page on screen changes by itself, and what was picked but not sent stays.
+  - The page is copied with its images, styles and scripts when it is posted, so it stays readable after the working folder is gone. It runs in a sandbox that reaches neither the console nor any other host.
+  - An answer wakes the agent even when it is woken only by questions. It settles the design only, never a deployment, a change to live data or a cost, and the message says so.
+- `concos tool` calls show in an open console at once. Before, they waited for the next change from elsewhere.
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

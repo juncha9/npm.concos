@@ -1,7 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { TASK_STATUSES } from "../../_defs";
 import type { TaskStatus } from "../../_defs";
+import { MAX_PROPOSAL_DECISIONS } from "../proposals/limits";
+import type { AnswerInput, ProposalDetail } from "../proposals/proposal-store";
 import { RoomError } from "../store/room-error";
+import type { ProposalPages } from "./proposal-pages";
 import type { ClientSetupAction, WebBoardBackend } from "./types";
 
 const MAX_JSON_BODY_BYTES = 256 * 1024;
@@ -45,6 +48,25 @@ function parseOptionalAgentIds(value: unknown): string[] | null {
         throw new BadRequestError("agentIds must be a list of strings.");
     }
     return value;
+}
+
+function parseAnswers(value: unknown): AnswerInput[] {
+    if(Array.isArray(value) == false || value.length == 0 || value.length > MAX_PROPOSAL_DECISIONS) {
+        throw new BadRequestError(`answers must be a list of 1 to ${MAX_PROPOSAL_DECISIONS} answers.`);
+    }
+    return value.map((entry: unknown) => {
+        const item = (entry ?? {}) as Record<string, unknown>;
+        if(Number.isSafeInteger(item.decisionId) == false) {
+            throw new BadRequestError("decisionId must be an integer.");
+        }
+        if(item.choice != null && (Number.isSafeInteger(item.choice) == false || (item.choice as number) < 0)) {
+            throw new BadRequestError("choice must be a place in the decision's choices or null.");
+        }
+        if(item.comment != null && typeof item.comment !== "string") {
+            throw new BadRequestError("comment must be a string.");
+        }
+        return { decisionId: item.decisionId as number, choice: (item.choice as number | null | undefined) ?? null, comment: (item.comment as string | null | undefined) ?? "" };
+    });
 }
 
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -109,13 +131,19 @@ export async function handleApiRequest(
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
-    backend: WebBoardBackend
+    backend: WebBoardBackend,
+    proposalPages: ProposalPages,
 ): Promise<boolean> {
     const method = (request.method ?? "GET").toUpperCase();
     const pathname = url.pathname;
     if(pathname.startsWith("/api/") == false) {
         return false;
     }
+
+    const withPageAddresses = (proposal: ProposalDetail) => ({
+        ...proposal,
+        versions: proposal.versions.map((version) => ({ ...version, url: proposalPages.urlFor(version.id, version.page) })),
+    });
 
     try {
         if(method === "GET" && pathname === "/api/server") {
@@ -355,6 +383,34 @@ export async function handleApiRequest(
             }
             if(method === "DELETE") {
                 sendJson(response, 200, backend.deleteTask(taskId));
+                return true;
+            }
+        }
+
+        if(method === "GET" && pathname === "/api/proposals") {
+            sendJson(response, 200, backend.listProposals());
+            return true;
+        }
+
+        // The one way words reach an agent from the browser: only as an answer to a decision its proposal asks for.
+        const proposalAnswersMatch = /^\/api\/proposals\/([^/]+)\/answers$/.exec(pathname);
+        if(method === "POST" && proposalAnswersMatch != null) {
+            const proposalId = parsePositiveInteger(decodeSegment(proposalAnswersMatch[1]), "proposalId");
+            const body = await readJsonBody(request);
+            const answered = backend.answerProposal(proposalId, parseAnswers(body.answers));
+            sendJson(response, 200, { ...answered, proposal: withPageAddresses(answered.proposal) });
+            return true;
+        }
+
+        const proposalIdMatch = /^\/api\/proposals\/([^/]+)$/.exec(pathname);
+        if(proposalIdMatch != null) {
+            const proposalId = parsePositiveInteger(decodeSegment(proposalIdMatch[1]), "proposalId");
+            if(method === "GET") {
+                sendJson(response, 200, withPageAddresses(backend.getProposal(proposalId)));
+                return true;
+            }
+            if(method === "DELETE") {
+                sendJson(response, 200, backend.deleteProposal(proposalId));
                 return true;
             }
         }

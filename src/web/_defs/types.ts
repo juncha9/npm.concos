@@ -1,4 +1,4 @@
-export type TabKey = "agents" | "tasks" | "messages" | "paths" | "settings";
+export type TabKey = "agents" | "tasks" | "proposals" | "messages" | "paths" | "settings";
 export type AgentsViewMode = "list" | "graph";
 export type ThemePreference = "light" | "dark" | "system";
 export type InspectorMode = "agent" | "task" | "message" | "file";
@@ -248,6 +248,70 @@ export interface RuntimeInfo {
         failedWakes?: number;
         sessions?: Array<{ version: string; count: number }>;
     };
+}
+
+export type ProposalState = "pending" | "revising" | "decided";
+
+/** A mockup page put to the user (ProposalSummary on the server). */
+export interface ProposalSummary {
+    id: number;
+    title: string;
+    state: ProposalState;
+    /** The newest version's number. */
+    version: number;
+    pending: number;
+    /** Decisions with a choice, and those with an opinion only. */
+    decided: number;
+    opinions: number;
+    chosen: string[];
+    agent_id: string;
+    by: string;
+    task: number | null;
+    workspace_path: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface ProposalDecision {
+    id: number;
+    title: string;
+    reason: string;
+    choices: string[];
+    /** Place in `choices`. */
+    recommended: number | null;
+    /** id of the element in the page this is about; empty without one. */
+    anchor: string;
+    answer: { choice: number | null; comment: string; at: string } | null;
+    /** What the user said about it in an earlier version. */
+    earlier: { version: number; choice: string | null; comment: string } | null;
+}
+
+export interface ProposalVersion {
+    id: number;
+    number: number;
+    /** Where this browser opens the page, with its key. */
+    url: string;
+    created_at: string;
+    decisions: ProposalDecision[];
+}
+
+export interface ProposalDetail extends ProposalSummary {
+    /** Newest first. */
+    versions: ProposalVersion[];
+}
+
+export interface ProposalList {
+    proposals: ProposalSummary[];
+    /** Every decided one; the list carries only the newest of them. */
+    decided_count: number;
+}
+
+export type AnswerDelivery = "sent" | "next_turn" | "session_closed" | "no_session";
+
+/** An answer not sent yet. The choice is kept in words: a new version may order them differently. */
+export interface ProposalDraft {
+    choice: string | null;
+    comment: string;
 }
 
 export interface WaitingModalState {

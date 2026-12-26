@@ -1,6 +1,6 @@
 // concos local SQLite schema — mirror of the resulting shape.
 // The record is the migration code in src/modules/store/schema.ts; edit both in the same change.
-// Schema version 14 · unreleased. Every table is a record, not a cache.
+// Schema version 23. Every table is a record, not a cache.
 
 Table meta {
   key varchar [pk, note: 'last_seq, last_message_id (schema 9; message numbers are never given twice), created_by_version, created_at, last_opened_by_version, last_migrated_by_version, last_migrated_at, hook_handle_secret (private HMAC key)']
@@ -45,6 +45,10 @@ Table agent {
   wake_for varchar [not null, default: 'all', note: 'schema 17: all, or questions: only questions to the agent and answers to its questions wake it (the agent sets it with check_in)']
   mcp_host varchar [note: 'schema 18: the client whose MCP tool calls named the session below (codex); null until one did']
   mcp_session_id varchar [note: 'schema 18: the client session the card\'s MCP tool calls named (a Codex thread id from each call\'s _meta), for idle wake when no hook bound the card; says nothing about hooks']
+  watch_seen_at varchar [note: 'schema 20: when an idle-wake watch for the card last showed it was running']
+  task_id integer [note: 'schema 21: the task the agent is on, shown as #id title in task. No foreign key: a task that goes clears it']
+  task_notified_id integer [not null, default: 0, note: 'schema 21: the newest task id a prompt hook counted for the agent']
+  work_due_since varchar [note: 'schema 22: when the agent first edited a file on its task since it last recorded work there']
   client_pid integer [note: 'schema 15: the client process (claude.exe) a hook of this session ran under, from CLAUDE_PID or an exec-form hook parent; the MCP server under that process keeps the card online before the model joins (2026-10-28). A later session of the same process takes it over; null for Codex and older writers']
   revision integer [not null, default: 1, note: 'card revision for expected_revision checks']
   changed_seq integer [not null, note: 'meta.last_seq value at the last visible change']
@@ -109,6 +113,8 @@ Table message {
   created_at varchar [not null]
   edited_at varchar [note: 'a post its sender rewrote: when; the edit also takes the next seq']
   wake integer [not null, default: 1, note: '0: the sender said no action is needed now; it neither wakes the recipients nor continues their turn (schema 16)']
+  reference_list varchar [not null, default: '[]', note: 'schema 19: JSON array of what the sender points at: a doc path with a section, a file, a commit']
+  proposal_id integer [note: 'schema 23: the proposal whose answer this message brings; it wakes the agent like an answer to its own question. No foreign key: a deleted proposal leaves the message']
 
   indexes {
     (sender_agent_id, request_id) [unique, name: 'uk_message_sender_agent_id_request_id']
@@ -146,4 +152,130 @@ Table message_topic {
   }
 
   Note: 'Up to 3 topics per message, deleted with the message. A topic exists only while a message carries it.'
+}
+
+Table task {
+  id integer [pk, increment]
+  room varchar [not null]
+  workspace_id varchar [ref: > workspace.id]
+  title varchar [not null]
+  status varchar [not null, default: 'open', note: 'open | waiting | done']
+  waiting_on varchar [not null, default: '', note: 'what a waiting task waits on; empty otherwise']
+  reference_list varchar [not null, default: '[]', note: 'JSON string array']
+  created_at varchar [not null]
+  updated_at varchar [not null]
+  closed_at varchar
+
+  indexes {
+    workspace_id [name: 'idx_task_workspace_id']
+  }
+
+  Note: 'Schema 21. Work a project still owes, kept until deleted by hand.'
+}
+
+Table task_entry {
+  id integer [pk, increment]
+  task_id integer [not null, ref: > task.id]
+  kind varchar [not null, note: 'instruction | progress']
+  body varchar [not null]
+  agent_name varchar [not null, note: 'the writer then; its card may be gone']
+  created_at varchar [not null]
+
+  indexes {
+    task_id [name: 'idx_task_entry_task_id']
+  }
+
+  Note: 'Schema 21. Only added to; goes with its task.'
+}
+
+Table task_work {
+  id integer [pk, increment]
+  task_id integer [not null, ref: > task.id]
+  body varchar [not null, note: 'one change, in a sentence or two']
+  agent_name varchar [not null]
+  created_at varchar [not null]
+
+  indexes {
+    task_id [name: 'idx_task_work_task_id']
+  }
+
+  Note: 'Schema 22. Only added to; goes with its task.'
+}
+
+Table proposal {
+  id integer [pk, increment]
+  workspace_id varchar [ref: > workspace.id, note: 'ON DELETE SET NULL: cleaning up a project never waits on a proposal']
+  task_id integer [ref: > task.id, note: 'ON DELETE SET NULL']
+  title varchar [not null]
+  agent_id varchar [not null, note: 'who posted the newest version and gets the answers; no foreign key, the card may be gone']
+  agent_name varchar [not null]
+  created_at varchar [not null]
+  updated_at varchar [not null, note: 'last version or answer']
+
+  indexes {
+    workspace_id [name: 'idx_proposal_workspace_id']
+    task_id [name: 'idx_proposal_task_id']
+  }
+
+  Note: 'Schema 23. A mockup page put to the user with the decisions it needs, kept until deleted by hand.'
+}
+
+Table proposal_version {
+  id integer [pk, increment]
+  proposal_id integer [not null, ref: > proposal.id]
+  number integer [not null, note: '1 first']
+  source_path varchar [not null, note: 'where the page was when posted; what is shown is the copy']
+  page varchar [not null, note: 'path of the page in proposal_file']
+  created_at varchar [not null]
+
+  indexes {
+    (proposal_id, number) [unique, name: 'uk_proposal_version_proposal_id_number']
+  }
+
+  Note: 'Schema 23. Goes with its proposal.'
+}
+
+Table proposal_file {
+  version_id integer [not null, ref: > proposal_version.id]
+  path varchar [not null, note: 'as the links in the page reach it, with /']
+  sha256 varchar [not null, note: 'the content lies in proposals/files by this name, one copy each']
+  bytes integer [not null]
+
+  indexes {
+    (version_id, path) [pk, name: 'pk_proposal_file']
+    sha256 [name: 'idx_proposal_file_sha256']
+  }
+
+  Note: 'Schema 23. Without rowid; goes with its version.'
+}
+
+Table proposal_decision {
+  id integer [pk, increment]
+  version_id integer [not null, ref: > proposal_version.id]
+  position integer [not null]
+  title varchar [not null]
+  reason varchar [not null, default: '']
+  choice_list varchar [not null, note: 'JSON string array']
+  recommended integer [note: 'place in choice_list, 0 first; null without a recommendation']
+  anchor varchar [not null, default: '', note: 'id of the element in the page this is about']
+
+  indexes {
+    version_id [name: 'idx_proposal_decision_version_id']
+  }
+
+  Note: 'Schema 23. Goes with its version.'
+}
+
+Table proposal_answer {
+  id integer [pk, increment]
+  decision_id integer [not null, ref: > proposal_decision.id]
+  choice integer [note: 'place in choice_list; null: only an opinion, so the decision waits for a new version']
+  comment varchar [not null, default: '']
+  answered_at varchar [not null]
+
+  indexes {
+    decision_id [name: 'idx_proposal_answer_decision_id']
+  }
+
+  Note: 'Schema 23. A changed answer is a new row; the newest one counts. choice or comment is always there.'
 }

@@ -1,0 +1,169 @@
+@use "@/_styles/imports" as *;
+
+.proposals_list {
+    max-width: rem(1120);
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: $space-6;
+
+    @include page-padding($space-5, $space-8);
+}
+
+.loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: $space-2;
+    padding: rem(48) 0;
+    font-size: $text-base;
+    color: $color-font-sub;
+}
+
+.group_head {
+    margin: 0 0 $space-3;
+    font-size: $text-base;
+    font-weight: 600;
+    color: $color-font;
+}
+
+.group_count {
+    margin-left: $space-1;
+    font-weight: 400;
+    color: $color-font-sub;
+}
+
+.rows {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+}
+
+.empty {
+    margin: 0;
+    padding: $space-6;
+    border: 1px dashed $color-border;
+    border-radius: $radius-lg;
+    text-align: center;
+    font-size: $text-base;
+    color: $color-font-sub;
+}
+
+.elsewhere {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $space-1 $space-2;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}
+
+.more {
+    margin: 0;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}
+
+.row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: $space-5;
+    padding: $space-3 $space-4;
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    background: $color-surface;
+    box-shadow: var(--surface-shadow);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+
+    &:hover {
+        border-color: color-mix(in oklab, var(--foreground) 22%, var(--border));
+        background: $color-state-hover;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 2px;
+    }
+
+    @include content-narrow {
+        flex-wrap: wrap;
+        gap: $space-1 $space-3;
+    }
+}
+
+.main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: $space-1;
+
+    @include content-narrow {
+        flex: 1 0 calc(100% - #{rem(28)});
+    }
+}
+
+.title {
+    font-size: $text-md;
+    font-weight: 600;
+    line-height: 1.45;
+    color: $color-font;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+}
+
+.meta {
+    font-size: $text-sm;
+    color: $color-font-sub;
+    overflow-wrap: anywhere;
+}
+
+.side {
+    flex: 0 1 auto;
+    max-width: 40%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: $space-1;
+    font-size: $text-sm;
+
+    @include content-narrow {
+        order: 1;
+        max-width: 100%;
+        flex-direction: row;
+        gap: $space-2;
+    }
+}
+
+.state {
+    font-size: $text-base;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.detail {
+    max-width: 100%;
+    color: $color-font-sub;
+    @include truncate(1);
+}
+
+.arrow {
+    flex: none;
+    color: $color-font-sub;
+}
+
+.row_pending .state {
+    color: $color-primary-soft-fg;
+}
+
+.row_revising .state {
+    color: $color-warning-soft-fg;
+}
+
+.row_decided .state {
+    color: $color-success-soft-fg;
+}

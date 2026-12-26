@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runToolCommand } from "../src/modules/cli/tool-command";
 import { codex } from "../src/modules/hooks/adapters/codex";
 import type { HookEventResponse, WakeWaitResponse } from "../src/modules/server/contracts";
 import { startServerDaemon } from "../src/modules/server/daemon";
@@ -193,6 +194,29 @@ describe("IPC event-driven wake hub", () => {
             expect(deliverSpy.mock.calls[0][1]).toContain("Direct Codex wake from server");
         }
         finally {
+            client.close();
+        }
+    });
+
+    it("tells an open console about a call made with concos tool", async () => {
+        const daemon = await startServerDaemon({ dataDirectory });
+        daemons.push(daemon);
+        const client = new IpcClient(resolveIpcEndpoint(dataDirectory));
+        await client.connect();
+        const kinds: string[] = [];
+        client.onPush((push) => kinds.push((push.event as { kind: string }).kind));
+        await client.call("board.subscribe");
+        vi.stubEnv("CONCOS_HOME", dataDirectory);
+        try {
+            const io = { environment: {}, readInput: async () => "" };
+            const joined = await runToolCommand(["join", "--display_name", "A", "--client", "test", "--working_directory", workDirectory], io);
+            expect(joined.failed).toBe(false);
+            const { handle } = JSON.parse(joined.text) as { handle: string };
+            await runToolCommand(["proposal", "--handle", handle, "--action", "list"], io);
+            await vi.waitFor(() => expect(kinds).toEqual(["agents", "proposals"]));
+        }
+        finally {
+            vi.unstubAllEnvs();
             client.close();
         }
     });

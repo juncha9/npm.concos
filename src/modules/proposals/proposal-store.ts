@@ -1,0 +1,573 @@
+import path from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { SHARED_ROOM } from "../../_defs";
+import { $logger } from "../../_libs/logger";
+import { runInTransaction } from "../store/database";
+import { RoomError } from "../store/room-error";
+import type { RoomStore } from "../store/room-store";
+import { collectPage, PAGE_FILE_TYPES } from "./collect";
+import type { CollectedPage } from "./collect";
+import { ProposalFileStore } from "./file-store";
+import { DECIDED_PROPOSALS_SHOWN, MAX_ANSWER_COMMENT_LENGTH, PROPOSAL_LIST_LIMIT } from "./limits";
+
+/** pending: something to answer; revising: every answer is in and some are opinions only, so a new version is due; decided: every decision has a choice. */
+export type ProposalState = "pending" | "revising" | "decided";
+
+export interface DecisionInput {
+    title: string;
+    reason?: string;
+    choices: string[];
+    /** One of `choices`, word for word. */
+    recommended?: string;
+    anchor?: string;
+}
+
+export interface DecisionAnswer {
+    /** Place in the decision's choices; null for an opinion only. */
+    choice: number | null;
+    comment: string;
+    at: string;
+}
+
+export interface ProposalDecision {
+    id: number;
+    title: string;
+    reason: string;
+    choices: string[];
+    recommended: number | null;
+    anchor: string;
+    answer: DecisionAnswer | null;
+    /** What the user said about the decision of the same title in the version before that had an answer. */
+    earlier: { version: number; choice: string | null; comment: string } | null;
+}
+
+export interface ProposalVersion {
+    id: number;
+    number: number;
+    page: string;
+    source_path: string;
+    created_at: string;
+    decisions: ProposalDecision[];
+}
+
+export interface ProposalSummary {
+    id: number;
+    title: string;
+    state: ProposalState;
+    /** The newest version's number. */
+    version: number;
+    pending: number;
+    /** Decisions with a choice, and those with an opinion only. */
+    decided: number;
+    opinions: number;
+    /** The words chosen, without repeats. */
+    chosen: string[];
+    agent_id: string;
+    by: string;
+    task: number | null;
+    workspace_path: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface ProposalDetail extends ProposalSummary {
+    /** Newest first. */
+    versions: ProposalVersion[];
+}
+
+export interface AnswerInput {
+    decisionId: number;
+    choice: number | null;
+    comment: string;
+}
+
+/** What became of the answer once stored: the agent works on with it now, reads it at its next turn, reads it when its session is back, or its card is gone. */
+export type AnswerDelivery = "sent" | "next_turn" | "session_closed" | "no_session";
+
+export interface PostResult {
+    proposal: number;
+    version: number;
+    waiting_for: number;
+    files: number;
+    missing?: string[];
+    not_loaded?: string[];
+    carried?: string[];
+    answers: string;
+}
+
+interface ProposalRow {
+    id: number;
+    workspace_id: string | null;
+    task_id: number | null;
+    title: string;
+    agent_id: string;
+    agent_name: string;
+    created_at: string;
+    updated_at: string;
+    display_path: string | null;
+}
+
+interface VersionRow {
+    id: number;
+    number: number;
+    source_path: string;
+    page: string;
+    created_at: string;
+}
+
+const ANSWERS_NOTE = "The user answers in the concos console under 시안 검토, one decision at a time or several at once; each answer reaches you as a message. End your turn or go on with work it does not decide. An answer settles the design only, never a deployment, a change to live data or a cost.";
+const SCOPE_NOTE = "이 답은 시안을 정하는 데만 쓰입니다. 실서버 배포, 실서버 DB 변경, 비용이 드는 일은 따로 승인받아야 합니다.";
+
+function sameChoices(left: string[], right: string[]): boolean {
+    return left.length == right.length && left.every((choice, index) => choice == right[index]);
+}
+
+/**
+ * Mockup pages put to the user, their versions and the answers. Everything here is a record: it
+ * stays until someone deletes it. Files are copied in when posted, so a page edited or moved
+ * afterwards still shows as it was when it was answered.
+ */
+export class ProposalStore {
+    private readonly files: ProposalFileStore;
+
+    constructor(
+        private readonly database: DatabaseSync,
+        private readonly rooms: RoomStore,
+        dataDirectory: string,
+    ) {
+        this.files = new ProposalFileStore(dataDirectory);
+    }
+
+    /** Puts a page to the user as the first version of a new proposal. */
+    post(agentId: string, input: { title: string; page: string; decisions: DecisionInput[]; files?: string[]; taskId?: number | null }): PostResult {
+        const title = input.title.trim();
+        if(title == "") {
+            throw new RoomError("a proposal needs a title: what the page is about, in a few words the user knows");
+        }
+        const decisions = this.checkDecisions(input.decisions);
+        const collected = collectPage(input.page, input.files);
+        return runInTransaction(this.database, () => {
+            const agent = this.requireAgent(agentId);
+            const taskId = input.taskId ?? agent.task_id;
+            if(input.taskId != null && this.database.prepare("SELECT 1 AS found FROM task WHERE id = :id").get({ id: input.taskId }) == null) {
+                throw new RoomError(`no task #${input.taskId}`);
+            }
+            const now = new Date().toISOString();
+            const created = this.database.prepare(`
+                INSERT INTO proposal (workspace_id, task_id, title, agent_id, agent_name, created_at, updated_at)
+                VALUES (:workspace_id, :task_id, :title, :agent_id, :agent_name, :now, :now)
+            `).run({ workspace_id: agent.workspace_id, task_id: taskId, title: title, agent_id: agentId, agent_name: agent.display_name, now: now });
+            const proposalId = Number(created.lastInsertRowid);
+            this.addVersion(proposalId, 1, input.page, collected, decisions, now);
+            return this.postResult(proposalId, 1, collected, []);
+        });
+    }
+
+    /**
+     * Adds a version, after the user's opinions or a change of the page. Its poster gets the
+     * answers from then on, so a session that takes the work over also takes them.
+     *
+     * Flow:
+     *  1) What is not given stays: the page's path, the title, the decisions
+     *  2) A decision kept word for word with its choices keeps the choice the user made
+     */
+    update(agentId: string, input: { id: number; title?: string; page?: string; decisions?: DecisionInput[]; files?: string[]; taskId?: number | null }): PostResult {
+        const latest = this.latestVersion(this.requireProposal(input.id).id);
+        const page = input.page ?? latest.source_path;
+        const given = input.decisions == null ? null : this.checkDecisions(input.decisions);
+        const collected = collectPage(page, input.files);
+        return runInTransaction(this.database, () => {
+            const agent = this.requireAgent(agentId);
+            const proposal = this.requireProposal(input.id);
+            const previous = this.latestVersion(proposal.id);
+            const before = this.decisionsOf(proposal.id, previous);
+            // (1) What stays
+            const decisions = given ?? before.map((decision) => ({
+                title: decision.title,
+                reason: decision.reason,
+                choices: decision.choices,
+                recommended: decision.recommended,
+                anchor: decision.anchor,
+            }));
+            const now = new Date().toISOString();
+            const versionId = this.addVersion(proposal.id, previous.number + 1, page, collected, decisions, now);
+
+            // (2) Kept choices
+            const carried: string[] = [];
+            for(const decision of this.decisionsOf(proposal.id, { ...previous, id: versionId, number: previous.number + 1 })) {
+                const kept = before.find((old) => old.title == decision.title && sameChoices(old.choices, decision.choices));
+                if(kept?.answer?.choice != null) {
+                    this.addAnswer(decision.id, kept.answer.choice, kept.answer.comment, kept.answer.at);
+                    carried.push(decision.title);
+                }
+            }
+            this.database.prepare(`
+                UPDATE proposal
+                SET title = :title, agent_id = :agent_id, agent_name = :agent_name, task_id = COALESCE(:task_id, task_id), updated_at = :now
+                WHERE id = :id
+            `).run({
+                title: input.title?.trim() || proposal.title, agent_id: agentId, agent_name: agent.display_name,
+                task_id: input.taskId ?? null, now: now, id: proposal.id,
+            });
+            return this.postResult(proposal.id, previous.number + 1, collected, carried);
+        });
+    }
+
+    /** For an agent: the proposals of its project and its own, open ones only unless `includeDecided`. */
+    list(agentId: string, includeDecided: boolean): { proposals: ProposalSummary[]; has_more?: true } {
+        const agent = this.requireAgent(agentId);
+        const mine = this.rows()
+            .filter((row) => row.workspace_id == agent.workspace_id || row.agent_id == agentId)
+            .map((row) => this.summaryOf(row))
+            .filter((proposal) => includeDecided == true || proposal.state != "decided");
+        const result: { proposals: ProposalSummary[]; has_more?: true } = { proposals: mine.slice(0, PROPOSAL_LIST_LIMIT) };
+        if(mine.length > PROPOSAL_LIST_LIMIT) {
+            result.has_more = true;
+        }
+        return result;
+    }
+
+    /** For the console: every proposal still open, and the newest decided ones, newest change first. */
+    listForBoard(): { proposals: ProposalSummary[]; decided_count: number } {
+        const all = this.rows().map((row) => this.summaryOf(row));
+        const decided = all.filter((proposal) => proposal.state == "decided");
+        const shown = new Set(decided.slice(0, DECIDED_PROPOSALS_SHOWN));
+        return {
+            proposals: all.filter((proposal) => proposal.state != "decided" || shown.has(proposal) == true),
+            decided_count: decided.length,
+        };
+    }
+
+    read(id: number): ProposalDetail {
+        const row = this.requireProposal(id);
+        const versions = this.versionRows(id).map((version) => ({
+            id: version.id,
+            number: version.number,
+            page: version.page,
+            source_path: version.source_path,
+            created_at: version.created_at,
+            decisions: this.decisionsOf(id, version),
+        }));
+        return { ...this.summaryOf(row), versions: versions };
+    }
+
+    /**
+     * Stores the user's answers to decisions of the newest version, one or several, and sends them
+     * to its poster as one message. The answers stand even when no session can take the message.
+     */
+    answer(personId: string, id: number, answers: AnswerInput[]): { delivery: AnswerDelivery; to: string } {
+        if(answers.length == 0) {
+            throw new RoomError("no answer given");
+        }
+        const written = runInTransaction(this.database, () => {
+            const proposal = this.requireProposal(id);
+            const version = this.latestVersion(id);
+            const decisions = this.decisionsOf(id, version);
+            const now = new Date().toISOString();
+            const lines: string[] = [];
+            for(const answer of answers) {
+                const position = decisions.findIndex((decision) => decision.id == answer.decisionId);
+                const decision = decisions[position];
+                if(decision == null) {
+                    throw new RoomError("this decision is not in the newest version");
+                }
+                const comment = answer.comment.trim();
+                if(answer.choice == null && comment == "") {
+                    throw new RoomError("an answer needs a choice or an opinion");
+                }
+                if(answer.choice != null && decision.choices[answer.choice] == null) {
+                    throw new RoomError("no such choice");
+                }
+                if(comment.length > MAX_ANSWER_COMMENT_LENGTH) {
+                    throw new RoomError(`an opinion has at most ${MAX_ANSWER_COMMENT_LENGTH} characters`);
+                }
+                this.addAnswer(decision.id, answer.choice, comment, now);
+                let line = `${position + 1}. ${decision.title}: `;
+                if(answer.choice == null) {
+                    line += "고르지 않고 의견만 남겼습니다. 의견을 반영한 새 버전을 올려 주세요.";
+                }
+                else {
+                    line += decision.choices[answer.choice];
+                    if(decision.answer?.choice != null && decision.answer.choice != answer.choice) {
+                        line += ` (앞서 고른 '${decision.choices[decision.answer.choice]}'에서 바꿈)`;
+                    }
+                }
+                if(comment != "") {
+                    line += `\n   의견: ${comment}`;
+                }
+                lines.push(line);
+            }
+            this.database.prepare("UPDATE proposal SET updated_at = :now WHERE id = :id").run({ now: now, id: id });
+            const left = this.decisionsOf(id, version).filter((decision) => decision.answer == null).length;
+            const text = [
+                `시안 #${id} 「${proposal.title}」 버전 ${version.number}에 대한 사용자의 답입니다.`,
+                ...lines,
+                left == 0 ? "정할 것에 모두 답했습니다." : `아직 답하지 않은 것이 ${left}개 있습니다. 답이 오면 따로 전달됩니다.`,
+                SCOPE_NOTE,
+            ].join("\n");
+            return { proposal: proposal, text: text };
+        });
+        return { delivery: this.deliver(personId, written.proposal, written.text), to: written.proposal.agent_name };
+    }
+
+    /** With `agentId`, only by an agent of the poster's name; null is the person at the console. */
+    delete(agentId: string | null, id: number): { deleted: number; title: string } {
+        return runInTransaction(this.database, () => {
+            const proposal = this.requireProposal(id);
+            if(agentId != null && agentId != proposal.agent_id && this.requireAgent(agentId).display_name != proposal.agent_name) {
+                throw new RoomError(`proposal #${id} was not posted by you: ask the user to delete it in the console`);
+            }
+            const contents = this.database.prepare(`
+                SELECT DISTINCT F.sha256
+                FROM proposal_file AS F
+                JOIN proposal_version AS V
+                    ON V.id = F.version_id
+                WHERE V.proposal_id = :id
+            `).all({ id: id }) as { sha256: string }[];
+            this.database.prepare("DELETE FROM proposal WHERE id = :id").run({ id: id });
+            // inside the transaction: a post that keeps the same content waits for this lock first
+            const used = this.database.prepare("SELECT 1 AS found FROM proposal_file WHERE sha256 = :sha256 LIMIT 1");
+            for(const content of contents) {
+                if(used.get({ sha256: content.sha256 }) == null) {
+                    this.files.remove(content.sha256);
+                }
+            }
+            return { deleted: id, title: proposal.title };
+        });
+    }
+
+    /** One file of a version; null for a path the version does not hold. */
+    pageFile(versionId: number, filePath: string): { type: string; sha256: string; read: () => Buffer | null } | null {
+        const row = this.database.prepare(`
+            SELECT sha256 FROM proposal_file WHERE version_id = :version_id AND path = :path
+        `).get({ version_id: versionId, path: filePath }) as { sha256: string } | undefined;
+        const type = PAGE_FILE_TYPES[path.posix.extname(filePath).toLowerCase()];
+        if(row == null || type == null) {
+            return null;
+        }
+        return { type: type, sha256: row.sha256, read: () => this.files.read(row.sha256) };
+    }
+
+    private checkDecisions(decisions: DecisionInput[]): { title: string; reason: string; choices: string[]; recommended: number | null; anchor: string }[] {
+        if(decisions.length == 0) {
+            throw new RoomError("a proposal needs at least one decision for the user");
+        }
+        const checked = decisions.map((decision) => {
+            const title = decision.title.trim();
+            const choices = decision.choices.map((choice) => choice.trim());
+            if(title == "" || choices.includes("") == true) {
+                throw new RoomError("a decision needs a title and choices in words");
+            }
+            if(new Set(choices).size != choices.length) {
+                throw new RoomError(`"${title}" offers the same choice twice`);
+            }
+            let recommended: number | null = null;
+            if(decision.recommended != null) {
+                recommended = choices.indexOf(decision.recommended.trim());
+                if(recommended < 0) {
+                    throw new RoomError(`recommended of "${title}" must be one of its choices, word for word`);
+                }
+            }
+            return { title: title, reason: decision.reason?.trim() ?? "", choices: choices, recommended: recommended, anchor: decision.anchor?.trim().replace(/^#/, "") ?? "" };
+        });
+        // versions match decisions by title
+        if(new Set(checked.map((decision) => decision.title)).size != checked.length) {
+            throw new RoomError("two decisions have the same title");
+        }
+        return checked;
+    }
+
+    private requireAgent(agentId: string): { workspace_id: string | null; display_name: string; task_id: number | null } {
+        const row = this.database.prepare("SELECT workspace_id, display_name, task_id FROM agent WHERE id = :id").get({ id: agentId });
+        if(row == null) {
+            throw new RoomError(`unknown agent ${agentId}`);
+        }
+        return row as { workspace_id: string | null; display_name: string; task_id: number | null };
+    }
+
+    /** Newest change first. */
+    private rows(): ProposalRow[] {
+        return this.database.prepare(`
+            SELECT P.id, P.workspace_id, P.task_id, P.title, P.agent_id, P.agent_name, P.created_at, P.updated_at, W.display_path
+            FROM proposal AS P
+            LEFT JOIN workspace AS W
+                ON W.id = P.workspace_id
+            ORDER BY P.updated_at DESC, P.id DESC
+        `).all() as unknown as ProposalRow[];
+    }
+
+    private requireProposal(id: number): ProposalRow {
+        const row = this.database.prepare(`
+            SELECT P.id, P.workspace_id, P.task_id, P.title, P.agent_id, P.agent_name, P.created_at, P.updated_at, W.display_path
+            FROM proposal AS P
+            LEFT JOIN workspace AS W
+                ON W.id = P.workspace_id
+            WHERE P.id = :id
+        `).get({ id: id }) as unknown as ProposalRow | undefined;
+        if(row == null) {
+            throw new RoomError(`no proposal #${id}; it was deleted or never posted`);
+        }
+        return row;
+    }
+
+    private versionRows(proposalId: number): VersionRow[] {
+        return this.database.prepare(`
+            SELECT id, number, source_path, page, created_at FROM proposal_version WHERE proposal_id = :id ORDER BY number DESC
+        `).all({ id: proposalId }) as unknown as VersionRow[];
+    }
+
+    private latestVersion(proposalId: number): VersionRow {
+        return this.versionRows(proposalId)[0];
+    }
+
+    private plainDecisions(versionId: number): Omit<ProposalDecision, "earlier">[] {
+        const rows = this.database.prepare(`
+            SELECT D.id, D.title, D.reason, D.choice_list, D.recommended, D.anchor, A.id AS answer_id, A.choice, A.comment, A.answered_at
+            FROM proposal_decision AS D
+            LEFT JOIN proposal_answer AS A
+                ON A.id = (SELECT MAX(N.id) FROM proposal_answer AS N WHERE N.decision_id = D.id)
+            WHERE D.version_id = :version_id
+            ORDER BY D.position
+        `).all({ version_id: versionId }) as unknown as {
+            id: number; title: string; reason: string; choice_list: string; recommended: number | null; anchor: string;
+            answer_id: number | null; choice: number | null; comment: string | null; answered_at: string | null;
+        }[];
+        return rows.map((row) => ({
+            id: row.id,
+            title: row.title,
+            reason: row.reason,
+            choices: JSON.parse(row.choice_list) as string[],
+            recommended: row.recommended,
+            anchor: row.anchor,
+            answer: row.answer_id == null ? null : { choice: row.choice, comment: row.comment ?? "", at: row.answered_at ?? "" },
+        }));
+    }
+
+    private decisionsOf(proposalId: number, version: VersionRow): ProposalDecision[] {
+        const decisions = this.plainDecisions(version.id);
+        const older = this.versionRows(proposalId)
+            .filter((other) => other.number < version.number)
+            .map((other) => ({ number: other.number, decisions: this.plainDecisions(other.id) }));
+        return decisions.map((decision) => {
+            for(const past of older) {
+                const same = past.decisions.find((other) => other.title == decision.title);
+                if(same?.answer != null) {
+                    const choice = same.answer.choice == null ? null : same.choices[same.answer.choice];
+                    return { ...decision, earlier: { version: past.number, choice: choice, comment: same.answer.comment } };
+                }
+            }
+            return { ...decision, earlier: null };
+        });
+    }
+
+    private summaryOf(row: ProposalRow): ProposalSummary {
+        const version = this.latestVersion(row.id);
+        const decisions = this.plainDecisions(version.id);
+        const pending = decisions.filter((decision) => decision.answer == null).length;
+        const opinions = decisions.filter((decision) => decision.answer != null && decision.answer.choice == null).length;
+        const chosen = decisions.flatMap((decision) => decision.answer?.choice == null ? [] : [decision.choices[decision.answer.choice]]);
+        let state: ProposalState = "decided";
+        if(pending > 0) {
+            state = "pending";
+        }
+        else if(opinions > 0) {
+            state = "revising";
+        }
+        return {
+            id: row.id,
+            title: row.title,
+            state: state,
+            version: version.number,
+            pending: pending,
+            decided: chosen.length,
+            opinions: opinions,
+            chosen: [...new Set(chosen)],
+            agent_id: row.agent_id,
+            by: row.agent_name,
+            task: row.task_id,
+            workspace_path: row.display_path,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        };
+    }
+
+    private addVersion(
+        proposalId: number, number: number, sourcePath: string, collected: CollectedPage,
+        decisions: { title: string; reason: string; choices: string[]; recommended: number | null; anchor: string }[], now: string,
+    ): number {
+        const created = this.database.prepare(`
+            INSERT INTO proposal_version (proposal_id, number, source_path, page, created_at)
+            VALUES (:proposal_id, :number, :source_path, :page, :now)
+        `).run({ proposal_id: proposalId, number: number, source_path: path.resolve(sourcePath), page: collected.page, now: now });
+        const versionId = Number(created.lastInsertRowid);
+        const insertFile = this.database.prepare(`
+            INSERT INTO proposal_file (version_id, path, sha256, bytes) VALUES (:version_id, :path, :sha256, :bytes)
+        `);
+        for(const file of collected.files) {
+            const kept = this.files.keep(file.source);
+            insertFile.run({ version_id: versionId, path: file.path, sha256: kept.sha256, bytes: kept.bytes });
+        }
+        const insertDecision = this.database.prepare(`
+            INSERT INTO proposal_decision (version_id, position, title, reason, choice_list, recommended, anchor)
+            VALUES (:version_id, :position, :title, :reason, :choice_list, :recommended, :anchor)
+        `);
+        decisions.forEach((decision, position) => {
+            insertDecision.run({
+                version_id: versionId, position: position, title: decision.title, reason: decision.reason,
+                choice_list: JSON.stringify(decision.choices), recommended: decision.recommended, anchor: decision.anchor,
+            });
+        });
+        return versionId;
+    }
+
+    private addAnswer(decisionId: number, choice: number | null, comment: string, at: string): void {
+        this.database.prepare(`
+            INSERT INTO proposal_answer (decision_id, choice, comment, answered_at) VALUES (:decision_id, :choice, :comment, :at)
+        `).run({ decision_id: decisionId, choice: choice, comment: comment, at: at });
+    }
+
+    private postResult(proposalId: number, number: number, collected: CollectedPage, carried: string[]): PostResult {
+        const waiting = this.plainDecisions(this.latestVersion(proposalId).id).filter((decision) => decision.answer == null).length;
+        const result: PostResult = { proposal: proposalId, version: number, waiting_for: waiting, files: collected.files.length, answers: ANSWERS_NOTE };
+        if(collected.missing.length > 0) {
+            result.missing = collected.missing;
+        }
+        if(collected.external.length > 0) {
+            result.not_loaded = collected.external;
+        }
+        if(carried.length > 0) {
+            result.carried = carried;
+        }
+        return result;
+    }
+
+    private deliver(personId: string, proposal: ProposalRow, text: string): AnswerDelivery {
+        let recipient: string | null = proposal.agent_id;
+        if(this.database.prepare("SELECT 1 AS found FROM agent WHERE id = :id").get({ id: recipient }) == null) {
+            // the poster's card was cleaned up; a session of its name in the project goes on with the work
+            const named = this.database.prepare(`
+                SELECT id FROM agent
+                WHERE room = :room AND is_human = 0 AND display_name = :name AND workspace_id IS :workspace_id
+                ORDER BY last_seen_at DESC
+                LIMIT 1
+            `).get({ room: SHARED_ROOM, name: proposal.agent_name, workspace_id: proposal.workspace_id }) as { id: string } | undefined;
+            recipient = named?.id ?? null;
+        }
+        if(recipient == null) {
+            return "no_session";
+        }
+        try {
+            const sent = this.rooms.sendMessage(personId, {
+                to: recipient, kind: "note", text: text, replyTo: null, requestId: null, proposalId: proposal.id,
+            });
+            if(sent.inactive_recipients != null) {
+                return "session_closed";
+            }
+            return sent.cannot_wake == null ? "sent" : "next_turn";
+        }
+        catch(ex) {
+            $logger.child({ context: "proposal-answer", proposal_id: proposal.id, agent_id: recipient }).error(ex, "answer stored but not sent");
+            return "no_session";
+        }
+    }
+}

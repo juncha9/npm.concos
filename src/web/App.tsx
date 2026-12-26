@@ -16,6 +16,8 @@ import type {
     OverviewData,
     PendingSecretItem,
     PreviewModalState,
+    ProposalDraft,
+    ProposalList,
     RuntimeInfo,
     ServerInfo,
     TabKey,
@@ -28,7 +30,7 @@ import type {
     WsStatus,
 } from "@/_defs/types";
 import { markEnded } from "@/_libs/agents";
-import { apiRequest } from "@/_libs/api";
+import { ApiError, apiRequest } from "@/_libs/api";
 import { describeFailure } from "@/_libs/failures";
 import { projectName } from "@/_libs/format";
 import { describeMessageText, showMessage } from "@/_libs/messages";
@@ -39,6 +41,10 @@ import type { TaskRecordKind } from "@/components/InspectorPane/TaskDetails";
 import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
 import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
 import { AppModals } from "@/components/Modals/AppModals";
+import { ProposalHeader } from "@/components/ProposalsPanel/ProposalHeader";
+import { ProposalsList } from "@/components/ProposalsPanel/ProposalsList";
+import { ProposalView } from "@/components/ProposalsPanel/ProposalView";
+import { useOpenProposal } from "@/components/ProposalsPanel/useOpenProposal";
 import { ResizableInspector } from "@/components/ResizableInspector/ResizableInspector";
 import { PathsPanel } from "@/components/PathsPanel/PathsPanel";
 import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
@@ -127,6 +133,16 @@ export function App() {
     });
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
     const [showNewTaskForm, setShowNewTaskForm] = useState(false);
+
+    const [proposalList, setProposalList] = useState<ProposalList | null>(null);
+    const [proposalsFailure, setProposalsFailure] = useState<string | null>(null);
+    // counts the loads of the list, for the open proposal to follow
+    const [proposalsRevision, setProposalsRevision] = useState(0);
+    const [openProposalId, setOpenProposalId] = useState<number | null>(null);
+    const [proposalDrafts, setProposalDrafts] = useState<Record<string, ProposalDraft>>({});
+    // the rail gives its width to an open proposal until the user unfolds it
+    const [railOpenOnProposal, setRailOpenOnProposal] = useState(false);
+    const openProposal = useOpenProposal(openProposalId, proposalsRevision);
 
     const [isCompactWorkspace, setIsCompactWorkspace] = useState<boolean>(() => {
         return window.matchMedia?.(COMPACT_WORKSPACE_QUERY).matches ?? false;
@@ -263,6 +279,20 @@ export function App() {
         }
     }, []);
 
+    const refreshProposals = useCallback(async () => {
+        if(webUiClosedRef.current) return;
+        try {
+            setProposalList(await apiRequest<ProposalList>("/api/proposals"));
+            setProposalsFailure(null);
+            setProposalsRevision((count) => count + 1);
+        }
+        catch(err) {
+            setProposalsFailure(err instanceof ApiError && err.status === 404
+                ? "실행 중인 concos 서버가 이전 버전입니다. 터미널에서 concos server restart를 실행해 주세요."
+                : describeFailure(err));
+        }
+    }, []);
+
     const refreshData = useCallback(async () => {
         if(webUiClosedRef.current) return;
         try {
@@ -334,6 +364,7 @@ export function App() {
     // Initial load + WebSocket subscription
     useEffect(() => {
         void refreshData();
+        void refreshProposals();
 
         let disposed = false;
         let delayMs = 1000;
@@ -362,6 +393,7 @@ export function App() {
                 if(missedUpdates) {
                     missedUpdates = false;
                     void refreshData();
+                    void refreshProposals();
                 }
             });
 
@@ -370,6 +402,10 @@ export function App() {
                     const payload = JSON.parse(String(event.data)) as { kind?: string };
                     if(payload?.kind === "secrets") {
                         void refreshPendingSecrets();
+                        return;
+                    }
+                    if(payload?.kind === "proposals") {
+                        void refreshProposals();
                         return;
                     }
                     if((payload?.kind === "workspaces" || payload?.kind === "settings") && SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
@@ -407,7 +443,7 @@ export function App() {
             if(refreshTimerRef.current != null) window.clearTimeout(refreshTimerRef.current);
             wsRef.current?.close();
         };
-    }, [refreshData, refreshPendingSecrets, refreshSettingsData, scheduleRefresh]);
+    }, [refreshData, refreshPendingSecrets, refreshProposals, refreshSettingsData, scheduleRefresh]);
 
     // Message server-side search debounce when on messages tab
     useEffect(() => {
@@ -635,6 +671,8 @@ export function App() {
             }
         }
         setActiveTab(tab);
+        // pressed while a proposal is open, 시안 검토 leads back to the list
+        setOpenProposalId(null);
         if(SETTINGS_DATA_TABS.includes(tab)) {
             void refreshSettingsData();
         }
@@ -779,6 +817,12 @@ export function App() {
         void handleSelectMessage(messageId);
     };
 
+    const handleOpenProposal = (proposalId: number) => {
+        setRailOpenOnProposal(false);
+        setOpenProposalId(proposalId);
+        window.scrollTo(0, 0);
+    };
+
     const handleMoveTaskStatus = async (task: TaskSummary, nextStatus: TaskStatus) => {
         if(nextStatus === "waiting") {
             setWaitingModal({ taskId: task.id, title: task.title, currentReason: task.waiting_on || "" });
@@ -812,6 +856,9 @@ export function App() {
                     ? `f:${selectedFile.path}`
                     : null;
 
+    const pendingProposals = (proposalList?.proposals ?? []).filter((proposal) => proposal.state === "pending");
+    const isProposalOpen = openProposalId != null;
+
     let inspectorEmptyState: "none" | "loading" | "missing" = "none";
     if(selectedGraphKey != null) {
         inspectorEmptyState = detailMissing ? "missing" : "loading";
@@ -819,8 +866,12 @@ export function App() {
 
     return (
         <UIMenuPanel.Provider
-            collapsed={railCollapsed}
+            collapsed={isProposalOpen ? railOpenOnProposal === false : railCollapsed}
             onCollapsedChange={(next) => {
+                if(isProposalOpen) {
+                    setRailOpenOnProposal(next === false);
+                    return;
+                }
                 setRailCollapsed(next);
                 window.localStorage.setItem("concos-rail-collapsed", String(next));
             }}
@@ -840,6 +891,7 @@ export function App() {
                         agents: derived.scopedLive.length,
                         agentsBlocked: derived.agentMetrics.blocked,
                         tasks: derived.scopedTasks.filter((t) => t.status !== "done").length,
+                        proposals: pendingProposals.length,
                         messages: overview?.message_count ?? (overview?.messages.length ?? 0),
                         unreadMessages: overview?.unread_for_person ?? 0,
                     }}
@@ -855,6 +907,24 @@ export function App() {
                         <TopBar
                             selectedProject={selectedProject}
                             activeTab={activeTab}
+                            titleRow={isProposalOpen ? (
+                                <ProposalHeader
+                                    open={openProposal}
+                                    summary={proposalList?.proposals.find((proposal) => proposal.id === openProposalId) ?? null}
+                                    onBack={() => setOpenProposalId(null)}
+                                    onDelete={async (proposalId) => {
+                                        try {
+                                            await apiRequest(`/api/proposals/${proposalId}`, { method: "DELETE" });
+                                            setOpenProposalId(null);
+                                            showToast("시안을 삭제했습니다.");
+                                            await refreshProposals();
+                                        }
+                                        catch(err) {
+                                            setActionError(`시안을 삭제하지 못했습니다. ${describeFailure(err)}`);
+                                        }
+                                    }}
+                                />
+                            ) : undefined}
                             messages={overview?.messages ?? null}
                             onOpenMessage={handleOpenTickerMessage}
                             searchQuery={searchQuery}
@@ -960,7 +1030,7 @@ export function App() {
                         <div
                             key={activeTab}
                             ref={measurePageGutter}
-                            className={`${styles.center_body} ${isAgentsGraphView ? styles.center_body_graph : ""}`}
+                            className={`${styles.center_body} ${isAgentsGraphView ? styles.center_body_graph : ""} ${isProposalOpen ? styles.center_body_proposal : ""}`}
                             data-page-scroll="true"
                         >
                             {activeTab === "agents" && isAgentsGraphView === false && (
@@ -1029,6 +1099,27 @@ export function App() {
                                     }}
                                     onSelectTask={(id) => { void handleSelectTask(id); }}
                                     onMoveTaskStatus={(task, next) => { void handleMoveTaskStatus(task, next); }}
+                                />
+                            )}
+
+                            {activeTab === "proposals" && isProposalOpen === false && (
+                                <ProposalsList
+                                    list={proposalList}
+                                    failure={proposalsFailure}
+                                    selectedProject={selectedProject}
+                                    onOpen={handleOpenProposal}
+                                    onShowAllProjects={() => setSelectedProject("all")}
+                                />
+                            )}
+
+                            {isProposalOpen && (
+                                <ProposalView
+                                    open={openProposal}
+                                    poster={(overview?.agents ?? []).find((agent) => agent.agent_id === openProposal.detail?.agent_id) ?? null}
+                                    drafts={proposalDrafts}
+                                    onDraftsChange={setProposalDrafts}
+                                    onAnswered={() => { void refreshProposals(); }}
+                                    onBack={() => setOpenProposalId(null)}
                                 />
                             )}
 

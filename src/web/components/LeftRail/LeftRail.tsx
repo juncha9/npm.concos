@@ -26,6 +26,8 @@ interface LeftRailProps {
         agents: number;
         agentsBlocked: number;
         tasks: number;
+        /** Proposals waiting for an answer, in every project. */
+        proposals: number;
         messages: number;
         unreadMessages: number;
     };
@@ -144,6 +146,24 @@ export function LeftRail({
                         node: <span className={`${styles.row_cnt} tabular`}>{tabCounts.tasks}</span>,
                     }}
                     onClick={() => onSelectTab("tasks")}
+                />
+
+                <UIMenuButton
+                    label={collapsed && tabCounts.proposals > 0 ? `시안 검토 (답할 시안 ${tabCounts.proposals}개)` : "시안 검토"}
+                    startItem={{ icon: ICONS.proposals }}
+                    isSelected={activeTab === "proposals"}
+                    data-tab="proposals"
+                    className={collapsed && tabCounts.proposals > 0 ? styles.pending_dot : undefined}
+                    endItem={tabCounts.proposals > 0
+                        ? {
+                            node: (
+                                <span className={styles.row_end}>
+                                    <span className={`${styles.pending_pill} tabular`} aria-label={`답할 시안 ${tabCounts.proposals}개`}>{tabCounts.proposals}</span>
+                                </span>
+                            ),
+                        }
+                        : undefined}
+                    onClick={() => onSelectTab("proposals")}
                 />
 
                 <UIMenuButton

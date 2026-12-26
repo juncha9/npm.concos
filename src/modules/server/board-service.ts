@@ -29,6 +29,7 @@ import type { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
+import type { AnswerDelivery, AnswerInput, ProposalDetail, ProposalStore, ProposalSummary } from "../proposals/proposal-store";
 import { findAdapter } from "../secrets/format/registry";
 import type { SecretPromptHub } from "../secrets/prompt-hub";
 import { LocalEnvStore } from "../secrets/store";
@@ -117,6 +118,7 @@ export interface BoardServiceControls {
     homeDirectory?: string;
     docsManager?: WorkspaceDocsManager;
     secretPromptHub?: SecretPromptHub;
+    proposals?: ProposalStore;
     reloadSettings?: () => Promise<ServerInfo>;
     restartServer?: () => Promise<void>;
     stopServer?: () => Promise<void>;
@@ -372,6 +374,39 @@ export class BoardService implements WebBoardBackend {
         });
         this.eventBus.emit("tasks");
         return created;
+    }
+
+    private get proposals(): ProposalStore {
+        if(this.controls.proposals == null) {
+            throw new RoomError("Proposals are not available on this server.");
+        }
+        return this.controls.proposals;
+    }
+
+    listProposals(): { proposals: ProposalSummary[]; decided_count: number } {
+        return this.proposals.listForBoard();
+    }
+
+    getProposal(id: number): ProposalDetail {
+        return this.proposals.read(id);
+    }
+
+    answerProposal(id: number, answers: AnswerInput[]): { delivery: AnswerDelivery; to: string; proposal: ProposalDetail } {
+        const personId = this.store.ensureHumanParticipant(SHARED_ROOM, defaultPersonName());
+        const result = this.proposals.answer(personId, id, answers);
+        this.eventBus.emit("proposals");
+        this.eventBus.emit("messages");
+        return { ...result, proposal: this.proposals.read(id) };
+    }
+
+    deleteProposal(id: number): { deleted: number; title: string } {
+        const result = this.proposals.delete(null, id);
+        this.eventBus.emit("proposals");
+        return result;
+    }
+
+    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; read: () => Buffer | null } | null {
+        return this.proposals.pageFile(versionId, filePath);
     }
 
     listClients(): ClientRegistrationStatus[] {

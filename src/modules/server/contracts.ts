@@ -2,6 +2,7 @@ import type { MessageKind, TaskStatus } from "../../_defs";
 import type { RuntimeData } from "../cli/runtime-screen";
 import type { FolderCheck } from "../docs/folder-check";
 import type { HookEventKind } from "../hooks/types";
+import type { AnswerDelivery, AnswerInput, ProposalDetail, ProposalSummary } from "../proposals/proposal-store";
 import type {
     BoardTask,
     DoneTaskPage,
@@ -94,7 +95,7 @@ export interface ServerPidRecord {
     endpoint: string;
 }
 
-export type BoardChangeKind = "agents" | "messages" | "tasks" | "settings" | "secrets" | "workspaces";
+export type BoardChangeKind = "agents" | "messages" | "tasks" | "settings" | "secrets" | "workspaces" | "proposals";
 
 export interface BoardChangeEvent {
     seq: number;
@@ -245,6 +246,13 @@ export interface WebBoardBackend {
     updateTaskStatus(taskId: number, status: TaskStatus, waitingOn?: string | null): TaskSummary;
     deleteTask(taskId: number): { deleted: number; title: string };
     createTask(input: { title: string; instruction: string; waitingOn?: string | null }): TaskSummary;
+    /** Every proposal with something open, and the newest decided ones, newest change first. */
+    listProposals(): { proposals: ProposalSummary[]; decided_count: number };
+    getProposal(id: number): ProposalDetail;
+    /** Answers decisions of the newest version, one or several, and sends them to the session that posted it. */
+    answerProposal(id: number, answers: AnswerInput[]): { delivery: AnswerDelivery; to: string; proposal: ProposalDetail };
+    deleteProposal(id: number): { deleted: number; title: string };
+    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; read: () => Buffer | null } | null;
     wakeAll(): Promise<{ queued: number; noted: number; failed: number }> | { queued: number; noted: number; failed: number };
     listClients(): ClientRegistrationStatus[];
     previewClientSetup(host: string, action: ClientSetupAction): ClientPreviewResult;
@@ -327,6 +335,7 @@ export type IpcRequestType =
     | "wake.wait_agent"
     | "board.subscribe"
     | "board.unsubscribe"
+    | "board.changed"
     | "board.call"
     | "web.issue_ticket";
 
