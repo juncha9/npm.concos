@@ -4,18 +4,16 @@ import {
     GRAPH_DIMS,
     agentNodeId,
     buildAgentsGraph,
-    computeMessageArc,
-    evalCubic,
-    fileNodeId,
     laneNodeId,
-    labelPointOnArc,
     messageEdgeId,
     resolvePositions,
     taskFrameId,
     type AgentNodeData,
+    type MessageEdgeData,
     type ProjectLaneNodeData,
     type TaskFrameNodeData,
 } from "../src/web/components/AgentsGraph/graph-layout.js";
+import { roomShape, routeLines, type RoomShape } from "../src/web/components/AgentsGraph/graph-routes.js";
 
 const noop = () => {};
 
@@ -150,10 +148,11 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         const dev1Data = dev1?.data as unknown as AgentNodeData;
         expect(dev1Data.taskTags.map((t) => t.id)).toEqual([10]);
 
-        // Files sit below agents; overlaps & unread questions stay tracked
-        const appFile = built.nodes.find((n) => n.id === fileNodeId("npm.concos", "src/web/App.tsx"));
-        expect(dev1!.position.y).toBeLessThan(appFile!.position.y);
-        expect(built.problemIds.has(fileNodeId("npm.concos", "src/web/App.tsx"))).toBe(true);
+        // a file shows only as a mark on the cards of the agents that edit it at the same time
+        const shared = (id: string) => (built.nodes.find((n) => n.id === agentNodeId(id))!.data as unknown as AgentNodeData).sharedFile;
+        expect(shared("agt_d1")).toMatchObject({ path: "src/web/App.tsx", editors: [{ agent_id: "agt_m" }, { agent_id: "agt_d1" }] });
+        expect(shared("agt_l1")).toBeNull();
+        expect(built.edges.every((edge) => edge.type === "messageLine")).toBe(true);
         expect(built.messageLinks).toHaveLength(1);
         expect(built.messageLinks[0]?.hot).toBe(true);
         expect(built.edges.some((e) => e.id === messageEdgeId(41, "agt_m"))).toBe(true);
@@ -176,8 +175,6 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
             onSelectFile: noop,
         });
 
-        // No file nodes when nobody is editing files
-        expect(built.nodes.some((n) => n.type === "fileNode")).toBe(false);
 
         // Multi-agent tasks #137 (6) and #72 (3) become TaskGroupFrames enclosing their agents
         const frame137 = built.nodes.find((n) => n.id === taskFrameId(137));
@@ -229,13 +226,6 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         expect((built.nodes.find((n) => n.id === taskFrameId(72))?.data as unknown as TaskFrameNodeData).dimmed).toBe(false);
         expect((built.nodes.find((n) => n.id === agentNodeId("pf_72_0"))?.data as unknown as AgentNodeData).dimmed).toBe(false);
         expect((built.nodes.find((n) => n.id === agentNodeId("pf_137_0"))?.data as unknown as AgentNodeData).dimmed).toBe(true);
-    });
-
-    it("computes overhead corridor message arcs cleanly", () => {
-        const adj = computeMessageArc({ x: 100, y: 200 }, { x: 370, y: 200 }, 0);
-        expect(evalCubic(adj.x0, adj.y0, adj.x1, adj.y1, adj.x2, adj.y2, adj.x3, adj.y3, 0)).toEqual({ x: adj.x0, y: adj.y0 });
-        expect(evalCubic(adj.x0, adj.y0, adj.x1, adj.y1, adj.x2, adj.y2, adj.x3, adj.y3, 1)).toEqual({ x: adj.x3, y: adj.y3 });
-        expect(adj.midY).toBeLessThan(200);
     });
 
     it("leaves room for every row of task chips above the task frames", () => {
@@ -311,7 +301,7 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         const overlaps = (built: Built) => {
             const lanes = rectsOf(built, "projectLane");
             const frames = rectsOf(built, "taskFrame");
-            const cards = [...rectsOf(built, "agentNode"), ...rectsOf(built, "fileNode")];
+            const cards = rectsOf(built, "agentNode");
             const headers = lanes.map((lane) => {
                 const data = built.nodes.find((node) => node.id === lane.id)!.data as unknown as ProjectLaneNodeData;
                 const rows = Math.ceil(data.headerTasks.length / Math.max(1, data.headerCols));
@@ -376,18 +366,80 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         expect(picked.nodes.some((n) => (n.data as { dimmed: boolean }).dimmed)).toBe(true);
     });
 
-    it("moves an arc's label off a card under its middle", () => {
-        const arc = computeMessageArc({ x: 0, y: 0 }, { x: 900, y: 400 }, 0);
-        const card = { x: arc.midX - 60, y: arc.midY - 40, w: 120, h: 80 };
-        expect(labelPointOnArc(arc, [])).toBe(0.5);
-        const t = labelPointOnArc(arc, [card]);
-        const point = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, t);
-        expect(t).not.toBe(0.5);
-        // a second label on the same arc goes beside the first
-        const first = { x: arc.midX - 46, y: arc.midY - 12, w: 92, h: 24 };
-        const beside = labelPointOnArc(arc, [], [first]);
-        const other = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, beside);
-        expect(Math.abs(other.x - arc.midX) >= 92 || Math.abs(other.y - arc.midY) >= 24).toBe(true);
-        expect(Math.abs(point.x - arc.midX) > 60 || Math.abs(point.y - arc.midY) > 40).toBe(true);
+    it("draws only questions waiting for an answer until a card or a message is picked", () => {
+        const { agents, tasks, messages } = sampleSmallRoom();
+        const note = (id: number, from: string, to: string): MessageSummary =>
+            ({ id, from_name: from, to_name: to, kind: "note", text: "", at: "2026-12-21T10:00:00Z" });
+        const talk = [...messages, note(42, "AK:A 마스터", "AK:L 문서"), note(43, "AK:A 개발01", "AK:L 문서")];
+        const drawn = (selectedKey: string | null, spotlight: boolean, list = talk) => buildAgentsGraph({
+            agents, tasks, messages: list, savedPositions: {}, problemsOnly: false,
+            spotlight, animatePulse: false, selectedKey,
+            onSelectAgent: noop, onSelectTask: noop, onSelectMessage: noop, onSelectFile: noop,
+        }).edges.map((edge) => (edge.data as { message: MessageSummary }).message.id).sort();
+
+        expect(drawn(null, false)).toEqual([41]);
+        // the page selects an agent by itself: that alone draws nothing more
+        expect(drawn(agentNodeId("agt_l1"), false)).toEqual([41]);
+        expect(drawn(agentNodeId("agt_l1"), true)).toEqual([41, 42, 43]);
+        expect(drawn("m:43", false)).toEqual([41, 43]);
+
+        // a waiting question is drawn however many newer messages there are
+        const names = agents.map((agent) => agent.name);
+        const newer = ["note", "reply", "notice", "a", "b", "c"].flatMap((kind, k) => names.flatMap((from, i) => names.filter((to) => to !== from)
+            .map((to, j) => ({ ...note(100 + k * 20 + i * 4 + j, from, to), kind }) as MessageSummary)));
+        expect(newer.length).toBeGreaterThan(14);
+        expect(drawn(null, false, [...messages, ...newer])).toEqual([41]);
+    });
+
+    it("draws one line with two arrows between agents that wrote to each other", () => {
+        const { agents, tasks } = sampleSmallRoom();
+        const note = (id: number, from: string, to: string, kind = "note"): MessageSummary =>
+            ({ id, from_name: from, to_name: to, kind, text: "", at: "2026-12-21T10:00:00Z" }) as MessageSummary;
+        const messages = [note(1, "AK:A 마스터", "AK:L 문서"), note(2, "AK:L 문서", "AK:A 마스터"), note(3, "AK:A 마스터", "AK:L 문서", "reply"), note(4, "AK:A 마스터", "AK:A 개발01")];
+        const { edges } = buildAgentsGraph({
+            agents, tasks, messages, savedPositions: {}, problemsOnly: false,
+            spotlight: true, animatePulse: false, selectedKey: agentNodeId("agt_m"),
+            onSelectAgent: noop, onSelectTask: noop, onSelectMessage: noop, onSelectFile: noop,
+        });
+        const found = edges.map((edge) => edge.data as MessageEdgeData).map((data) => [data.message.id, data.both]);
+        expect(found).toEqual([[4, false], [3, true]]);
+    });
+
+    it("runs every line between the cards, wherever they were dragged", () => {
+        const { agents, tasks } = sampleLargeRoom();
+        const links = agents.flatMap((from, i) => [3, 7].map((step) => agents[(i + step) % agents.length]).map((to, j) => ({
+            id: `${i}:${j}`, from: agentNodeId(from.agent_id), to: agentNodeId(to.agent_id), labelled: j === 0,
+        })));
+        const crossed = (room: RoomShape) => {
+            const found: string[] = [];
+            for(const [id, line] of routeLines(links, room)) {
+                line.points.slice(1).forEach((b, index) => {
+                    const a = line.points[index];
+                    for(const [card, rect] of room.cards) {
+                        if(Math.max(a.x, b.x) > rect.x + 0.5 && Math.min(a.x, b.x) < rect.x + rect.w - 0.5
+                            && Math.max(a.y, b.y) > rect.y + 0.5 && Math.min(a.y, b.y) < rect.y + rect.h - 0.5) {
+                            found.push(`${id} over ${card}`);
+                        }
+                    }
+                });
+                expect(line.points.slice(1).every((b, index) => b.x === line.points[index].x || b.y === line.points[index].y), id).toBe(true);
+            }
+            return found;
+        };
+        const roomOf = (savedPositions: Record<string, { x: number; y: number }>) => roomShape(buildAgentsGraph({
+            agents, tasks, messages: [], savedPositions, problemsOnly: false,
+            spotlight: false, animatePulse: false, selectedKey: null,
+            onSelectAgent: noop, onSelectTask: noop, onSelectMessage: noop, onSelectFile: noop,
+        }).nodes);
+
+        expect(routeLines(links, roomOf({})).size).toBe(links.length);
+        expect(crossed(roomOf({}))).toEqual([]);
+        expect(crossed(roomOf({ [agentNodeId("pf_137_0")]: { x: 1300, y: 420 }, [agentNodeId("pf_st_2")]: { x: 40, y: 1500 } }))).toEqual([]);
+    });
+
+    it("still joins two cards when one is held over the other", () => {
+        const card = { x: 0, y: 0, w: 248, h: 128 };
+        const room: RoomShape = { cards: new Map([["a", card], ["b", { ...card, x: 6, y: 6 }], ["c", { ...card, x: -8, y: -8, w: 300, h: 200 }]]), titles: [], frames: [] };
+        expect(routeLines([{ id: "x", from: "a", to: "b", labelled: true }], room).get("x")?.points.length).toBeGreaterThan(1);
     });
 });

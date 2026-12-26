@@ -1,18 +1,16 @@
 import { Icon } from "@iconify/react";
-import { BaseEdge, EdgeLabelRenderer, Handle, Position, useInternalNode, type EdgeProps, type EdgeTypes, type NodeProps, type NodeTypes } from "@xyflow/react";
+import { BaseEdge, EdgeLabelRenderer, Handle, Position, type EdgeProps, type EdgeTypes, type NodeProps, type NodeTypes } from "@xyflow/react";
 import { contextPercent, formatAgo, formatTokens } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { AgentStatusTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
 import {
-    computeMessageArc,
-    evalCubic,
     type AgentNodeData,
-    type FileNodeData,
     type MessageEdgeData,
     type ProjectLaneNodeData,
     type TaskFrameNodeData,
     type TaskToneIndex,
 } from "./graph-layout";
+import type { RoutedLine } from "./graph-routes";
 import styles from "./AgentsGraph.module.scss";
 
 function toneClassOf(tone: TaskToneIndex): string {
@@ -136,7 +134,7 @@ function TaskFrameNode({ data }: NodeProps) {
 
 function AgentNode({ data }: NodeProps) {
     const item = data as unknown as AgentNodeData;
-    const { agent } = item;
+    const { agent, sharedFile } = item;
     const isBlocked = Boolean(agent.blocker);
     const pending = agent.pending_count ?? 0;
     const pct = contextPercent(agent.context);
@@ -155,8 +153,6 @@ function AgentNode({ data }: NodeProps) {
 
     const activityText = agent.next_step?.trim() || "";
     const roleText = agent.role?.trim() || "";
-    const showDualLines = isBlocked == false && roleText !== "" && activityText !== "" && roleText !== activityText;
-    const singleBodyText = activityText || roleText || "진행 중인 작업 없음";
 
     return (
         <div
@@ -184,7 +180,10 @@ function AgentNode({ data }: NodeProps) {
             <Handle id="agent-msg-in" type="target" position={Position.Left} className={styles.handle_hidden} />
 
             <div className={styles.agent_top}>
-                <strong className={styles.agent_name} title={agent.name}>{agent.name}</strong>
+                <div className={styles.agent_title}>
+                    <strong className={styles.agent_name} title={agent.name}>{agent.name}</strong>
+                    {roleText !== "" && <span className={styles.agent_role} title={roleText}>{roleText}</span>}
+                </div>
                 <AgentStatusTag agent={agent} />
             </div>
 
@@ -194,18 +193,10 @@ function AgentNode({ data }: NodeProps) {
                         <Icon icon={ICONS.alert} width={12} height={12} className={styles.agent_blocker_icon} />
                         <span>{agent.blocker}</span>
                     </div>
-                ) : showDualLines ? (
-                    <>
-                        <div className={styles.agent_role} title={roleText}>{roleText}</div>
-                        <div className={styles.agent_activity} title={activityText}>{activityText}</div>
-                    </>
+                ) : activityText !== "" ? (
+                    <div className={styles.agent_activity} title={activityText}>{activityText}</div>
                 ) : (
-                    <div
-                        className={activityText || roleText ? styles.agent_activity : styles.agent_idle_note}
-                        title={singleBodyText}
-                    >
-                        {singleBodyText}
-                    </div>
+                    <div className={styles.agent_idle_note}>진행 중인 작업 없음</div>
                 )}
             </div>
 
@@ -230,10 +221,19 @@ function AgentNode({ data }: NodeProps) {
                     {pending > 0 && (
                         <span className={`${styles.agent_chip} ${styles.agent_chip_accent} tabular`}>메시지 {pending}</span>
                     )}
-                    {item.editingCount > 0 && (
-                        <span className={`${styles.agent_chip} ${item.hasOverlap ? styles.agent_chip_danger : ""} tabular`}>
-                            파일 {item.editingCount}
-                        </span>
+                    {sharedFile != null && (
+                        <button
+                            type="button"
+                            data-graph-file={sharedFile.path}
+                            className={`${styles.agent_chip} ${styles.agent_chip_danger} nodrag nopan`}
+                            title={`${sharedFile.path}\n${sharedFile.editors.map((editor) => editor.name).join(", ")}`}
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                item.onSelectFile(sharedFile);
+                            }}
+                        >
+                            파일 겹침
+                        </button>
                     )}
                 </div>
 
@@ -256,60 +256,16 @@ function AgentNode({ data }: NodeProps) {
                 </div>
             </div>
 
-            <Handle id="agent-file-out" type="source" position={Position.Bottom} className={styles.handle_hidden} />
         </div>
     );
 }
 
-function FileNode({ data }: NodeProps) {
-    const file = data as unknown as FileNodeData;
-    return (
-        <div
-            role="button"
-            tabIndex={0}
-            data-graph-file={file.path}
-            className={[
-                styles.node_file,
-                file.overlap ? styles.node_file_overlap : "",
-                file.selected ? styles.node_selected : "",
-                file.dimmed ? styles.dimmed : "",
-            ].filter(Boolean).join(" ")}
-            title={file.path}
-            onClick={() => file.onSelectFile({ path: file.path, project: file.project, editors: file.editors })}
-            onKeyDown={(e) => {
-                if(e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    file.onSelectFile({ path: file.path, project: file.project, editors: file.editors });
-                }
-            }}
-        >
-            <Handle id="file-in" type="target" position={Position.Top} className={styles.handle_hidden} />
-            <Icon icon={ICONS.fileCode} width={15} height={15} className={file.overlap ? styles.file_icon_danger : styles.file_icon} />
-            <div className={styles.file_text}>
-                <span className={`${styles.file_name} mono`}>{file.basename}</span>
-                {file.dirname && <span className={`${styles.file_dir} mono`}>{file.dirname}</span>}
-            </div>
-            {file.overlap && <span className={styles.file_badge}>겹침 {file.editors.length}</span>}
-        </div>
-    );
-}
-
-function MessageArcEdge({ id, source, target, data }: EdgeProps) {
-    const edgeData = data as unknown as MessageEdgeData | undefined;
-    const sourceNode = useInternalNode(source);
-    const targetNode = useInternalNode(target);
-
-    if(edgeData == null || sourceNode == null || targetNode == null) {
+function MessageLineEdge({ id, data }: EdgeProps) {
+    const edgeData = data as unknown as MessageEdgeData & { line?: RoutedLine } | undefined;
+    if(edgeData?.line == null) {
         return null;
     }
-
-    const arc = computeMessageArc(
-        sourceNode.internals.positionAbsolute,
-        targetNode.internals.positionAbsolute,
-        edgeData.arcIndex,
-    );
-    const label = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, edgeData.labelT);
-    const path = `M ${arc.x0} ${arc.y0} C ${arc.x1} ${arc.y1}, ${arc.x2} ${arc.y2}, ${arc.x3} ${arc.y3}`;
+    const { path, label } = edgeData.line;
     const stroke = edgeData.hot || edgeData.selected ? "var(--accent)" : "var(--muted)";
     const markerId = edgeData.hot || edgeData.selected ? "url(#concos-ah-hot)" : "url(#concos-ah-msg)";
 
@@ -320,14 +276,15 @@ function MessageArcEdge({ id, source, target, data }: EdgeProps) {
                 path={path}
                 interactionWidth={18}
                 markerEnd={markerId}
+                markerStart={edgeData.both ? markerId : undefined}
                 style={{
                     stroke,
                     strokeWidth: edgeData.hot || edgeData.selected ? 2.2 : 1.35,
-                    opacity: edgeData.dimmed ? 0.1 : edgeData.hot || edgeData.selected ? 0.96 : 0.46,
+                    opacity: edgeData.dimmed ? 0.1 : edgeData.hot || edgeData.selected ? 0.96 : 0.7,
                     cursor: "pointer",
                 }}
             />
-            {edgeData.hot && (
+            {label != null && (
                 <EdgeLabelRenderer>
                     <button
                         type="button"
@@ -352,10 +309,9 @@ function MessageArcEdge({ id, source, target, data }: EdgeProps) {
 export const GRAPH_NODE_TYPES: NodeTypes = {
     projectLane: ProjectLaneNode,
     taskFrame: TaskFrameNode,
-    fileNode: FileNode,
     agentNode: AgentNode,
 };
 
 export const GRAPH_EDGE_TYPES: EdgeTypes = {
-    messageArc: MessageArcEdge,
+    messageLine: MessageLineEdge,
 };

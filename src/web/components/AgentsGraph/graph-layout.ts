@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import { overlapArea, type Rect } from "./graph-routes.js";
 import type { AgentSummary, FileSelection, MessageSummary, TaskSummary } from "../../_defs/types.js";
 
 function projectName(workspacePath?: string | null): string {
@@ -23,32 +24,20 @@ export interface TaskTagInfo {
     isWorking: boolean;
 }
 
-export interface FileNodeData {
-    [key: string]: unknown;
-    path: string;
-    basename: string;
-    dirname: string;
-    project: string;
-    editors: AgentSummary[];
-    overlap: boolean;
-    dimmed: boolean;
-    selected: boolean;
-    onSelectFile: (file: FileSelection) => void;
-}
-
 export interface AgentNodeData {
     [key: string]: unknown;
     agent: AgentSummary;
     /** Solo tasks (1 assignee) or secondary tasks outside this agent's primary group frame. */
     taskTags: TaskTagInfo[];
-    editingCount: number;
-    hasOverlap: boolean;
+    /** A file another agent edits at the same time. */
+    sharedFile: FileSelection | null;
     hasUnreadQuestion: boolean;
     animatePulse: boolean;
     dimmed: boolean;
     selected: boolean;
     onSelectAgent: (agentId: string) => void;
     onSelectTask: (taskId: number) => void;
+    onSelectFile: (file: FileSelection) => void;
 }
 
 export interface TaskFrameNodeData {
@@ -90,20 +79,12 @@ export interface MessageEdgeData {
     [key: string]: unknown;
     message: MessageSummary;
     hot: boolean;
-    arcIndex: number;
-    /** Where on the arc its label sits, 0 to 1: off the cards where the arc allows it. */
-    labelT: number;
+    /** The two wrote to each other: one line with an arrow at both ends. */
+    both: boolean;
     dimmed: boolean;
+    /** This message, or the agent at one of its ends, is the one picked. */
     selected: boolean;
     onSelectMessage: (messageId: number) => void;
-}
-
-export interface GraphFileEntry {
-    id: string;
-    path: string;
-    project: string;
-    editors: AgentSummary[];
-    overlap: boolean;
 }
 
 export interface GraphMessageLink {
@@ -112,25 +93,10 @@ export interface GraphMessageLink {
     fromAgentId: string;
     toAgentId: string;
     hot: boolean;
-    arcIndex: number;
-}
-
-export interface CubicArcGeometry {
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-    x3: number;
-    y3: number;
-    midX: number;
-    midY: number;
 }
 
 export const GRAPH_DIMS = {
-    agent: { w: 248, h: 112 },
-    file: { w: 212, h: 48 },
+    agent: { w: 248, h: 128 },
     gapX: 22,
     agentRowGap: 34,
     framePadX: 16,
@@ -138,7 +104,6 @@ export const GRAPH_DIMS = {
     framePadBottom: 16,
     frameGapY: 18,
     frameGapX: 24,
-    agentToFileGap: 50,
     sectionGapY: 40,
     lanePadX: 20,
     lanePadTop: 56,
@@ -207,30 +172,6 @@ export function clearSavedPositions(scope: string): void {
     }
 }
 
-export function fileBasename(filePath: string): string {
-    const normalized = filePath.replace(/\\/g, "/");
-    const parts = normalized.split("/");
-    return parts[parts.length - 1] || filePath;
-}
-
-export function fileDirname(filePath: string): string {
-    const normalized = filePath.replace(/\\/g, "/");
-    const idx = normalized.lastIndexOf("/");
-    if(idx <= 0) {
-        return "";
-    }
-    const dir = normalized.slice(0, idx);
-    const parts = dir.split("/").filter(Boolean);
-    if(parts.length <= 2) {
-        return parts.join("/");
-    }
-    return `…/${parts.slice(-2).join("/")}`;
-}
-
-export function fileNodeId(project: string, filePath: string): string {
-    return `f:${project}:${filePath}`;
-}
-
 export function agentNodeId(agentId: string): string {
     return `a:${agentId}`;
 }
@@ -243,88 +184,8 @@ export function laneNodeId(project: string): string {
     return `lane:${project}`;
 }
 
-export function fileEdgeId(fileId: string, agentId: string): string {
-    return `ef:${fileId}:${agentId}`;
-}
-
 export function messageEdgeId(messageId: number, toAgentId: string): string {
     return `em:${messageId}:${toAgentId}`;
-}
-
-export function evalCubic(
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    x2: number,
-    y2: number,
-    x3: number,
-    y3: number,
-    t: number,
-): { x: number; y: number } {
-    const u = 1 - t;
-    return {
-        x: u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3,
-        y: u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3,
-    };
-}
-
-/**
- * Shared cubic Bezier geometry for agent-to-agent message arcs (used by both edge & live pulse).
- * Arches cleanly through the reserved open corridor above cards so badges never clip.
- */
-export function computeMessageArc(
-    sourcePos: { x: number; y: number },
-    targetPos: { x: number; y: number },
-    arcIndex: number,
-): CubicArcGeometry {
-    const w = GRAPH_DIMS.agent.w;
-    const h = GRAPH_DIMS.agent.h;
-    const dx = targetPos.x - sourcePos.x;
-    const dy = targetPos.y - sourcePos.y;
-    const stagger = (arcIndex % 4) * 14;
-
-    // Case 1: Same horizontal row — overhead arch cleanly above cards and below any frame header
-    if(Math.abs(dy) < 44) {
-        const goingRight = dx >= 0;
-        const gap = Math.abs(dx) - w;
-        const isAdjacent = gap <= 88;
-        const x0 = goingRight ? sourcePos.x + w * (isAdjacent ? 0.82 : 0.78) : sourcePos.x + w * (isAdjacent ? 0.18 : 0.22);
-        const x3 = goingRight ? targetPos.x + w * (isAdjacent ? 0.18 : 0.22) : targetPos.x + w * (isAdjacent ? 0.82 : 0.78);
-        const y0 = sourcePos.y;
-        const y3 = targetPos.y;
-        // the arc rises to 3/4 of the lift: at most 24, inside the free strip between a frame's title and its cards
-        const lift = isAdjacent ? (20 + (arcIndex % 2) * 10) : (24 + (arcIndex % 3) * 4);
-        const cy = Math.min(y0, y3) - lift;
-        const x1 = x0 + (x3 - x0) * 0.24;
-        const x2 = x0 + (x3 - x0) * 0.76;
-        const mid = evalCubic(x0, y0, x1, cy, x2, cy, x3, y3, 0.5);
-        return { x0, y0, x1, y1: cy, x2, y2: cy, x3, y3, midX: mid.x, midY: mid.y };
-    }
-
-    // Case 2: Vertically stacked rows — smooth side-bowed arc
-    if(Math.abs(dx) < w * 0.65) {
-        const x0 = sourcePos.x + w;
-        const y0 = sourcePos.y + h * 0.36;
-        const x3 = targetPos.x + w;
-        const y3 = targetPos.y + h * 0.64;
-        const bx = Math.max(x0, x3) + 42 + stagger;
-        const mid = evalCubic(x0, y0, bx, y0, bx, y3, x3, y3, 0.5);
-        return { x0, y0, x1: bx, y1: y0, x2: bx, y2: y3, x3, y3, midX: mid.x, midY: mid.y };
-    }
-
-    // Case 3: Diagonal / cross-group / cross-project — smooth S-curve
-    const goingRight = dx > 0;
-    const x0 = goingRight ? sourcePos.x + w : sourcePos.x;
-    const y0 = sourcePos.y + h * 0.5;
-    const x3 = goingRight ? targetPos.x : targetPos.x + w;
-    const y3 = targetPos.y + h * 0.5;
-    const midXRaw = (x0 + x3) / 2;
-    const curve = Math.max(44, Math.min(120, Math.abs(x3 - x0) * 0.42)) + stagger * 0.5;
-    const x1 = goingRight ? Math.min(midXRaw + 20, x0 + curve) : Math.max(midXRaw - 20, x0 - curve);
-    const x2 = goingRight ? Math.max(midXRaw - 20, x3 - curve) : Math.min(midXRaw + 20, x3 + curve);
-    const mid = evalCubic(x0, y0, x1, y0, x2, y3, x3, y3, 0.5);
-    return { x0, y0, x1, y1: y0, x2, y2: y3, x3, y3, midX: mid.x, midY: mid.y };
 }
 
 // by name, not by status: a card keeps its place while its agent works, as in the list
@@ -332,22 +193,8 @@ function compareAgents(a: AgentSummary, b: AgentSummary): number {
     return a.name.localeCompare(b.name, "ko", { numeric: true });
 }
 
-interface Rect {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
-
-function overlapArea(a: Rect, b: Rect): number {
-    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
-    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
-    return w > 0 && h > 0 ? w * h : 0;
-}
-
-function nodeRect(id: string, pos: { x: number; y: number }): Rect {
-    const dim = id.startsWith("f:") ? GRAPH_DIMS.file : GRAPH_DIMS.agent;
-    return { x: pos.x, y: pos.y, w: dim.w, h: dim.h };
+function cardRect(pos: { x: number; y: number }): Rect {
+    return { x: pos.x, y: pos.y, w: GRAPH_DIMS.agent.w, h: GRAPH_DIMS.agent.h };
 }
 
 interface LayoutLimits {
@@ -396,9 +243,9 @@ export function resolvePositions(
     }
     const covering = (): string | undefined => {
         const lastMoved = [...moved].reverse();
-        const rects = Object.entries(result).map(([id, pos]) => ({ id, rect: nodeRect(id, pos) }));
+        const rects = Object.entries(result).map(([id, pos]) => ({ id, rect: cardRect(pos) }));
         const card = lastMoved.find((id) => {
-            const rect = nodeRect(id, result[id]);
+            const rect = cardRect(result[id]);
             return rects.some((other) => other.id !== id && overlapArea(rect, other.rect) > 0)
                 || limits.obstacles.some((obstacle) => overlapArea(rect, obstacle) > 0);
         });
@@ -426,33 +273,6 @@ export function resolvePositions(
         moved.delete(id);
     }
     return result;
-}
-
-const LABEL_SIZE = { w: 92, h: 28 };
-/** Middle first, then outward to both ends. */
-const LABEL_STEPS = [0.5, ...Array.from({ length: 10 }, (_, index) => (index + 1) * 0.035).flatMap((away) => [0.5 - away, 0.5 + away])];
-/** A label over another label is unreadable; one over a card's edge is not. */
-const LABEL_ON_LABEL_COST = 8;
-
-function labelRect(arc: CubicArcGeometry, t: number): Rect {
-    const point = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, t);
-    return { x: point.x - LABEL_SIZE.w / 2, y: point.y - LABEL_SIZE.h / 2, ...LABEL_SIZE };
-}
-
-/** The point nearest the middle of an arc where its label covers no card or other label, or covers the least. */
-export function labelPointOnArc(arc: CubicArcGeometry, cards: Rect[], labels: Rect[] = []): number {
-    let best: number = LABEL_STEPS[0];
-    let bestCovered = Infinity;
-    for(const t of LABEL_STEPS) {
-        const label = labelRect(arc, t);
-        const covered = cards.reduce((sum, card) => sum + overlapArea(label, card), 0)
-            + LABEL_ON_LABEL_COST * labels.reduce((sum, other) => sum + overlapArea(label, other), 0);
-        if(covered < bestCovered) {
-            best = t;
-            bestCovered = covered;
-        }
-    }
-    return best;
 }
 
 function resolveTaskAgents(task: TaskSummary, projectAgents: AgentSummary[], allAgents: AgentSummary[]): AgentSummary[] {
@@ -541,7 +361,7 @@ export interface BuiltGraph {
  *  - Multi-agent tasks (2+ agents) render as labeled Task Group Frames wrapping their members (zero Task->Agent wires).
  *  - Solo (1 agent) and unassigned (0 agents) tasks render as interactive color-coded chips in the project header,
  *    with matching `#id` tags on their agent cards.
- *  - Only meaningful live edges remain: Agent<->Agent message arcs and Agent->File editing/overlap lines.
+ *  - The only edges are Agent<->Agent messages: unanswered questions always, the rest once a card or message is picked. A file two agents edit at once is a mark on their cards.
  */
 export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
     const {
@@ -577,33 +397,18 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
         return a.localeCompare(b, "ko", { numeric: true });
     });
 
-    // Collect editing files per project
-    const files: GraphFileEntry[] = [];
-    const fileMap = new Map<string, GraphFileEntry>();
-    const agentOverlapSet = new Set<string>();
+    // Files that two or more agents edit at once; what one agent edits alone is on its panel only
+    const editedFiles = new Map<string, FileSelection>();
     for(const agent of agents) {
-        const proj = projectName(agent.workspace_path);
-        for(const fp of agent.editing ?? []) {
-            const id = fileNodeId(proj, fp);
-            let entry = fileMap.get(id);
-            if(entry == null) {
-                entry = { id, path: fp, project: proj, editors: [], overlap: false };
-                fileMap.set(id, entry);
-                files.push(entry);
-            }
-            if(entry.editors.some((e) => e.agent_id === agent.agent_id) == false) {
-                entry.editors.push(agent);
-            }
+        const project = projectName(agent.workspace_path);
+        for(const path of new Set(agent.editing ?? [])) {
+            const key = `${project}\0${path}`;
+            const file = editedFiles.get(key) ?? { path, project, editors: [] };
+            file.editors.push(agent);
+            editedFiles.set(key, file);
         }
     }
-    for(const f of files) {
-        f.overlap = f.editors.length > 1;
-        if(f.overlap) {
-            for(const ed of f.editors) {
-                agentOverlapSet.add(ed.agent_id);
-            }
-        }
-    }
+    const sharedFiles = [...editedFiles.values()].filter((file) => file.editors.length > 1);
 
     // Build message links between visible agents
     const agentByName = new Map(agents.map((a) => [a.name, a]));
@@ -660,11 +465,8 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 fromAgentId: fromId,
                 toAgentId: toId,
                 hot,
-                arcIndex: messageLinks.length,
             });
-            if(messageLinks.length >= 14) break;
         }
-        if(messageLinks.length >= 14) break;
     }
 
     // Resolve task -> assigned agents and deterministic tone index per project
@@ -736,12 +538,9 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
             directProblemCount += 1;
         }
     }
-    for(const file of files) {
-        if(file.overlap) {
-            problemIds.add(file.id);
-            directProblemCount += 1;
-            for(const ed of file.editors) problemIds.add(agentNodeId(ed.agent_id));
-        }
+    for(const file of sharedFiles) {
+        directProblemCount += 1;
+        for(const editor of file.editors) problemIds.add(agentNodeId(editor.agent_id));
     }
     for(const link of messageLinks) {
         if(link.hot) {
@@ -767,7 +566,6 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
         const projectBlocks: ProjectBlockLayout[] = [];
         for(const proj of projects) {
             const projAgents = agents.filter((a) => projectName(a.workspace_path) === proj).sort(compareAgents);
-            const projFiles = files.filter((f) => f.project === proj);
             const multiFrames = multiTasksByProject.get(proj) ?? [];
             const lightTasks = lightTasksByProject.get(proj) ?? [];
             if(projAgents.length === 0 && multiFrames.length === 0 && lightTasks.length === 0) {
@@ -890,30 +688,6 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 curY += rows * GRAPH_DIMS.agent.h + (rows - 1) * GRAPH_DIMS.agentRowGap;
             }
 
-            // (3) File Row — ONLY rendered when this project has editing files (0px wasted otherwise)
-            if(projFiles.length > 0) {
-                const fileY = curY + GRAPH_DIMS.agentToFileGap;
-                const withDesiredX = projFiles.map((file) => {
-                    const xs = file.editors
-                        .map((ed) => localPos[agentNodeId(ed.agent_id)]?.x)
-                        .filter((x): x is number => x != null)
-                        .map((x) => x + GRAPH_DIMS.agent.w / 2);
-                    const center = xs.length > 0 ? xs.reduce((s, v) => s + v, 0) / xs.length : GRAPH_DIMS.lanePadX + GRAPH_DIMS.file.w / 2;
-                    return { file, desiredX: Math.round(center - GRAPH_DIMS.file.w / 2) };
-                });
-                withDesiredX.sort((a, b) => a.desiredX - b.desiredX);
-
-                let prevRight = GRAPH_DIMS.lanePadX - 18;
-                for(const entry of withDesiredX) {
-                    const x = Math.max(GRAPH_DIMS.lanePadX, entry.desiredX, prevRight + 18);
-                    localPos[entry.file.id] = { x, y: fileY };
-                    nodeKeys.push(entry.file.id);
-                    prevRight = x + GRAPH_DIMS.file.w;
-                    maxContentX = Math.max(maxContentX, prevRight);
-                }
-                curY = fileY + GRAPH_DIMS.file.h;
-            }
-
             // three columns, or as many as the cards below are wide
             const chipStep = GRAPH_DIMS.chipMinW + GRAPH_DIMS.chipGapX;
             const chipCols = Math.min(headerTasks.length, Math.max(3, Math.floor((maxContentX - GRAPH_DIMS.lanePadX + GRAPH_DIMS.chipGapX) / chipStep)));
@@ -957,8 +731,8 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
             // the lane covers its dragged cards, so the next lanes are placed clear of them
             let laneRight = blockW;
             let laneBottom = Math.max(146, curY + GRAPH_DIMS.lanePadBottom);
-            for(const [id, pos] of Object.entries(shownPos)) {
-                const rect = nodeRect(id, pos);
+            for(const pos of Object.values(shownPos)) {
+                const rect = cardRect(pos);
                 laneRight = Math.max(laneRight, rect.x + rect.w + GRAPH_DIMS.lanePadX);
                 laneBottom = Math.max(laneBottom, rect.y + rect.h + GRAPH_DIMS.lanePadBottom);
             }
@@ -1055,7 +829,6 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
     }
     const { projectBlocks, projectOffset, positions, origins, bounds } = arrange(cols, savedPositions);
     const posOf = (id: string) => positions[id] ?? { x: 0, y: 0 };
-    const cardRects = Object.entries(positions).map(([id, pos]) => nodeRect(id, pos));
 
     const selectedTaskId = selectedKey != null && selectedKey.startsWith("t:")
         ? Number(selectedKey.slice(2))
@@ -1066,13 +839,9 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
     if(lit != null) {
         const members = new Set((selectedTaskId == null ? [] : taskAssignedMap.get(selectedTaskId) ?? []).map((a) => agentNodeId(a.agent_id)));
         members.forEach((id) => lit.nodes.add(id));
-        for(const file of files) {
-            for(const editor of file.editors) {
-                const agentKey = agentNodeId(editor.agent_id);
-                if(selectedKey === agentKey || selectedKey === `f:${file.path}` || members.has(agentKey)) {
-                    lit.nodes.add(agentKey).add(file.id);
-                    lit.edges.add(fileEdgeId(file.id, editor.agent_id));
-                }
+        for(const file of sharedFiles) {
+            if(selectedKey === `f:${file.path}`) {
+                file.editors.forEach((editor) => lit.nodes.add(agentNodeId(editor.agent_id)));
             }
         }
         for(const link of messageLinks) {
@@ -1099,76 +868,61 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
     // lines run behind the cards and the frames' titles; those of the selected item come above them, a selected card included
     const edgeZIndex = (edgeId: string): number => lit?.edges.has(edgeId) ? 2000 : -15;
 
-    // Derived edges: ONLY Agent->File and Agent<->Agent messages (ZERO Task->Agent wires!)
+    // Lines on the canvas: questions waiting for an answer, and what belongs to the selected item
     const edges: Edge[] = [];
-
-    for(const file of files) {
-        for(const editor of file.editors) {
-            const sourceId = agentNodeId(editor.agent_id);
-            const id = fileEdgeId(file.id, editor.agent_id);
-            const dimmed = isEdgeDimmed(sourceId, file.id, id);
-            edges.push({
-                id,
-                zIndex: edgeZIndex(id),
-                source: sourceId,
-                target: file.id,
-                sourceHandle: "agent-file-out",
-                targetHandle: "file-in",
-                type: "smoothstep",
-                selectable: false,
-                deletable: false,
-                focusable: false,
-                className: [
-                    "concos-edge-file",
-                    file.overlap ? "concos-edge-overlap" : "",
-                    dimmed ? "concos-edge-dim" : "",
-                ].filter(Boolean).join(" "),
-            });
-        }
-    }
-
-    const labelRects: Rect[] = [];
+    const drawn = new Map<string, Edge>();
     for(const link of messageLinks) {
+        const selected = selectedKey === `m:${link.message.id}`;
+        if(link.hot == false && selected == false && lit?.edges.has(link.id) != true) {
+            continue;
+        }
         const sourceId = agentNodeId(link.fromAgentId);
         const targetId = agentNodeId(link.toAgentId);
         const dimmed = isEdgeDimmed(sourceId, targetId, link.id);
-        let labelT = 0.5;
-        if(link.hot) {
-            const arc = computeMessageArc(posOf(sourceId), posOf(targetId), link.arcIndex);
-            labelT = labelPointOnArc(arc, cardRects, labelRects);
-            labelRects.push(labelRect(arc, labelT));
+        // messages between the same two agents share a line; the newest, or the selected one, opens from it
+        const pair = `${[sourceId, targetId].sort().join(" ")} ${link.hot}`;
+        const line = drawn.get(pair);
+        if(line != null) {
+            const shared = line.data as MessageEdgeData;
+            shared.both ||= line.source === targetId;
+            if(selected) {
+                shared.message = link.message;
+                shared.selected = true;
+            }
+            continue;
         }
         const data: MessageEdgeData = {
             message: link.message,
             hot: link.hot,
-            arcIndex: link.arcIndex,
-            labelT,
+            both: false,
             dimmed,
-            selected: selectedKey === `m:${link.message.id}`,
+            selected: selected || lit?.edges.has(link.id) == true,
             onSelectMessage,
         };
-        edges.push({
+        const edge: Edge = {
             id: link.id,
             zIndex: edgeZIndex(link.id),
             source: sourceId,
             target: targetId,
             sourceHandle: "agent-msg-out",
             targetHandle: "agent-msg-in",
-            type: "messageArc",
+            type: "messageLine",
             selectable: true,
             deletable: false,
             data,
-        });
+        };
+        edges.push(edge);
+        drawn.set(pair, edge);
     }
 
-    // Build nodes: Project Zones (-20) -> Task Group Frames (-10) -> Agent & File nodes (0)
+    // Build nodes: Project Zones (-20) -> Task Group Frames (-10) -> Agent nodes (0)
     const nodes: Node[] = [];
 
     for(const block of projectBlocks) {
         const offset = projectOffset.get(block.project) ?? { x: 28, y: 28 };
 
         const projAgents = agents.filter((a) => projectName(a.workspace_path) === block.project);
-        const projOverlaps = files.filter((f) => f.project === block.project && f.overlap).length;
+        const projOverlaps = sharedFiles.filter((file) => file.project === block.project).length;
         const laneDimmed = problemsOnly && block.nodeKeys.every((k) => problemIds.has(k) == false);
 
         const laneData: ProjectLaneNodeData = {
@@ -1265,14 +1019,14 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
         const data: AgentNodeData = {
             agent,
             taskTags,
-            editingCount: agent.editing?.length ?? 0,
-            hasOverlap: agentOverlapSet.has(agent.agent_id),
+            sharedFile: sharedFiles.find((file) => file.editors.includes(agent)) ?? null,
             hasUnreadQuestion: unreadQuestionRecipients.has(agent.agent_id),
             animatePulse,
             dimmed: isNodeDimmed(id),
             selected: selectedKey === `a:${agent.agent_id}`,
             onSelectAgent,
             onSelectTask,
+            onSelectFile,
         };
 
         nodes.push({
@@ -1281,30 +1035,6 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
             position: posOf(id),
             initialWidth: GRAPH_DIMS.agent.w,
             initialHeight: GRAPH_DIMS.agent.h,
-            data,
-            deletable: false,
-        });
-    }
-
-    // File nodes
-    for(const file of files) {
-        const data: FileNodeData = {
-            path: file.path,
-            basename: fileBasename(file.path),
-            dirname: fileDirname(file.path),
-            project: file.project,
-            editors: file.editors,
-            overlap: file.overlap,
-            dimmed: isNodeDimmed(file.id),
-            selected: selectedKey === `f:${file.path}`,
-            onSelectFile,
-        };
-        nodes.push({
-            id: file.id,
-            type: "fileNode",
-            position: posOf(file.id),
-            initialWidth: GRAPH_DIMS.file.w,
-            initialHeight: GRAPH_DIMS.file.h,
             data,
             deletable: false,
         });

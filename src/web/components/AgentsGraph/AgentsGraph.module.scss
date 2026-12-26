@@ -78,20 +78,7 @@
 
 .lg_line {
     width: rem(16);
-    height: 0;
-    border-top: 2px solid $color-muted;
-}
-
-.lg_line_danger {
-    border-top-style: dashed;
-    border-color: $color-danger;
-}
-
-.lg_arc {
-    width: rem(16);
-    height: rem(8);
-    border-top: 2px solid $color-muted;
-    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    border-top: 2px solid var(--accent);
 }
 
 .toolbar_controls {
@@ -183,21 +170,6 @@
         stroke: $color-muted;
         stroke-width: 1.3;
         transition: opacity 0.15s ease, stroke-width 0.15s ease;
-    }
-
-    :global(.react-flow__edge.concos-edge-file .react-flow__edge-path) {
-        stroke-dasharray: 4 4;
-        opacity: 0.55;
-    }
-
-    :global(.react-flow__edge.concos-edge-overlap .react-flow__edge-path) {
-        stroke: $color-danger;
-        stroke-width: 2;
-        opacity: 0.94;
-    }
-
-    :global(.react-flow__edge.concos-edge-dim) {
-        opacity: 0.1;
     }
 
     :global(.react-flow__edgelabel-renderer) {
@@ -487,7 +459,7 @@
 .node_agent {
     position: relative;
     width: rem(248);
-    height: rem(112);
+    height: rem(128);
     padding: rem(10) rem(12) rem(9) rem(14);
     border-radius: rem(12);
     border: 1px solid $color-border;
@@ -575,7 +547,16 @@
     min-width: 0;
 }
 
+.agent_title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: rem(6);
+}
+
 .agent_name {
+    flex: 0 1 auto;
     font-size: $text-base;
     font-weight: 700;
     color: $color-font;
@@ -593,8 +574,8 @@
 }
 
 .agent_role {
+    flex: 1 1 0;
     font-size: rem(11);
-    font-weight: 600;
     color: $color-font-sub;
     @include truncate(1);
 }
@@ -602,8 +583,9 @@
 .agent_activity {
     font-size: $text-xs;
     color: $color-font;
-    line-height: 1.35;
-    @include truncate(1);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    @include truncate(3);
 }
 
 .agent_idle_note {
@@ -622,10 +604,12 @@
     color: $color-danger-soft-fg;
     font-size: rem(11.5);
     font-weight: 600;
+    line-height: 1.4;
     min-width: 0;
 
     span {
-        @include truncate(1);
+        overflow-wrap: anywhere;
+        @include truncate(2);
     }
 }
 
@@ -688,8 +672,15 @@
 }
 
 .agent_chip_danger {
+    border: 0;
     background: $color-danger-soft;
     color: $color-danger-soft-fg;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: 1px;
+    }
 }
 
 .agent_foot_right {
@@ -730,79 +721,6 @@
 .agent_ago {
     font-size: rem(11);
     color: $color-font-sub;
-}
-
-/* File Artifact Pill */
-.node_file {
-    width: rem(212);
-    height: rem(48);
-    padding: 0 rem(11);
-    border-radius: rem(10);
-    border: 1px solid $color-border;
-    background: $color-surface;
-    color: $color-font;
-    display: flex;
-    align-items: center;
-    gap: rem(8);
-    cursor: pointer;
-    text-align: left;
-    box-shadow: 0 2px 6px color-mix(in oklab, #{$color-fg} 4%, transparent);
-    transition: border-color 0.15s ease, opacity 0.15s ease, box-shadow 0.15s ease;
-
-    &:hover {
-        border-color: color-mix(in oklab, #{$color-primary} 55%, #{$color-border});
-    }
-
-    &:focus-visible {
-        outline: 2px solid $color-primary;
-        outline-offset: 2px;
-    }
-}
-
-.node_file_overlap {
-    border-color: $color-danger;
-    background: color-mix(in oklab, #{$color-danger} 8%, #{$color-surface});
-}
-
-.file_icon {
-    flex-shrink: 0;
-    color: $color-font-sub;
-}
-
-.file_icon_danger {
-    flex-shrink: 0;
-    color: $color-danger;
-}
-
-.file_text {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: rem(1);
-}
-
-.file_name {
-    font-size: $text-xs;
-    font-weight: 700;
-    color: $color-font;
-    @include truncate(1);
-}
-
-.file_dir {
-    font-size: rem(10.5);
-    color: $color-font-sub;
-    @include truncate(1);
-}
-
-.file_badge {
-    font-size: rem(11);
-    font-weight: 700;
-    padding: rem(2) rem(6);
-    border-radius: $radius-pill;
-    background: $color-danger-soft;
-    color: $color-danger-soft-fg;
-    flex-shrink: 0;
 }
 
 /* Shared Selection & Spotlight Dimming */

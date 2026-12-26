@@ -24,11 +24,11 @@ import {
     loadSavedPositions,
     savePositions,
     type AgentNodeData,
-    type FileNodeData,
     type MessageEdgeData,
     type SavedPositions,
 } from "./graph-layout";
 import { GRAPH_EDGE_TYPES, GRAPH_NODE_TYPES } from "./GraphNodes";
+import { roomShape, routeLines, type RouteLink } from "./graph-routes";
 import { LivePulseLayer } from "./LivePulseLayer";
 import styles from "./AgentsGraph.module.scss";
 
@@ -90,10 +90,6 @@ function usePrefersReducedMotion(): boolean {
 
 function minimapNodeColor(node: Node): string {
     if(node.type === "projectLane" || node.type === "taskFrame") return "transparent";
-    if(node.type === "fileNode") {
-        const d = node.data as unknown as FileNodeData;
-        return d.overlap ? "var(--danger)" : "var(--border)";
-    }
     if(node.type === "agentNode") {
         const d = node.data as unknown as AgentNodeData;
         if(d.agent.blocker) return "var(--danger)";
@@ -220,6 +216,28 @@ function AgentsGraphInner({
     colsRef.current = canvasSize == null ? null : built.cols;
 
     const [nodes, setNodes] = useState<Node[]>(built.nodes);
+    // from the cards on screen, so the lines follow a card while it is dragged
+    const room = useMemo(() => roomShape(nodes), [nodes]);
+    const lines = useMemo(() => routeLines(built.edges.map((edge): RouteLink => ({
+        id: edge.id,
+        from: edge.source,
+        to: edge.target,
+        labelled: (edge.data as MessageEdgeData).hot,
+    })), room), [built.edges, room]);
+    const edges = useMemo(
+        () => built.edges.map((edge) => ({ ...edge, data: { ...edge.data, line: lines.get(edge.id) } })),
+        [built.edges, lines],
+    );
+    /** The way a message travels: along the line between the two when there is one. */
+    const pathBetween = useCallback((from: string, to: string): { path: string; backwards: boolean } | null => {
+        const shown = built.edges.find((edge) => (edge.source === from && edge.target === to) || (edge.source === to && edge.target === from));
+        if(shown != null) {
+            const line = lines.get(shown.id);
+            return line == null ? null : { path: line.path, backwards: shown.source !== from };
+        }
+        const line = routeLines([{ id: "message", from, to, labelled: false }], room).get("message");
+        return line == null ? null : { path: line.path, backwards: false };
+    }, [built.edges, lines, room]);
     const [nodesScope, setNodesScope] = useState<string>(selectedProject);
     useEffect(() => {
         setNodes((prev) => {
@@ -320,7 +338,7 @@ function AgentsGraphInner({
     }, [selectedProject, fitRoom]);
 
     const handleEdgeClick = useCallback((_event: React.MouseEvent, edge: Edge) => {
-        if(edge.type !== "messageArc" || edge.data == null) return;
+        if(edge.type !== "messageLine" || edge.data == null) return;
         const d = edge.data as unknown as MessageEdgeData;
         d.onSelectMessage(d.message.id);
     }, []);
@@ -336,12 +354,8 @@ function AgentsGraphInner({
                         공동 작업 영역
                     </span>
                     <span className={styles.lg_item}>
-                        <i className={`${styles.lg_line} ${styles.lg_line_danger}`} />
-                        편집 겹침
-                    </span>
-                    <span className={styles.lg_item}>
-                        <i className={styles.lg_arc} />
-                        메시지 흐름
+                        <i className={styles.lg_line} />
+                        답을 기다리는 질문
                     </span>
                 </div>
 
@@ -454,7 +468,7 @@ function AgentsGraphInner({
             <div ref={canvasRef} className={styles.canvas_wrap}>
                 <ReactFlow
                     nodes={nodes}
-                    edges={built.edges}
+                    edges={edges}
                     nodeTypes={GRAPH_NODE_TYPES}
                     edgeTypes={GRAPH_EDGE_TYPES}
                     forceColorMode={colorMode}
@@ -482,7 +496,7 @@ function AgentsGraphInner({
                             <marker id="concos-ah-msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
                                 <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted)" />
                             </marker>
-                            <marker id="concos-ah-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                            <marker id="concos-ah-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                                 <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)" />
                             </marker>
                         </defs>
@@ -504,6 +518,7 @@ function AgentsGraphInner({
                         agents={agents}
                         messages={messages}
                         messageLinks={built.messageLinks}
+                        pathBetween={pathBetween}
                         playing={playing}
                         reducedMotion={reducedMotion}
                         problemsOnly={problemsOnly}

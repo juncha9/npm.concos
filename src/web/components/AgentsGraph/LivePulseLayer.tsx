@@ -4,7 +4,7 @@ import { useNodes, useViewport } from "@xyflow/react";
 import type { AgentSummary, MessageSummary } from "@/_defs/types";
 import { formatAgo } from "@/_libs/format";
 import { useTick } from "@/_libs/use-tick";
-import { agentNodeId, computeMessageArc, evalCubic, GRAPH_DIMS, type GraphMessageLink } from "./graph-layout";
+import { agentNodeId, GRAPH_DIMS, type GraphMessageLink } from "./graph-layout";
 import styles from "./AgentsGraph.module.scss";
 
 export interface LiveEventItem {
@@ -22,12 +22,16 @@ interface ActivePulse {
     id: string;
     fromAgentId: string;
     toAgentId: string;
-    arcIndex: number;
     hot: boolean;
     tone: string;
     t0: number | null;
     dur: number;
+    arrived: boolean;
+    /** The line it runs on, and the way it was asked for: asked again once the cards or lines moved. */
+    line?: { element: SVGPathElement; path: string; length: number; backwards: boolean; from: PathBetween };
 }
+
+type PathBetween = (from: string, to: string) => { path: string; backwards: boolean } | null;
 
 interface ActiveRipple {
     id: string;
@@ -41,6 +45,7 @@ interface LivePulseLayerProps {
     agents: AgentSummary[];
     messages: MessageSummary[];
     messageLinks: GraphMessageLink[];
+    pathBetween: PathBetween;
     playing: boolean;
     reducedMotion: boolean;
     problemsOnly: boolean;
@@ -56,6 +61,9 @@ const KIND_LABELS: Record<string, string> = {
     note: "메모",
     notice: "공지",
 };
+
+/** How long a new message's line stays after the message has arrived. */
+const LINE_FADE_MS = 1000;
 
 function shortName(name: string): string {
     const parts = name.trim().split(/\s+/);
@@ -76,6 +84,7 @@ export function LivePulseLayer({
     agents,
     messages,
     messageLinks,
+    pathBetween,
     playing,
     reducedMotion,
     problemsOnly,
@@ -117,6 +126,9 @@ export function LivePulseLayer({
     const problemIdsRef = useRef(problemIds);
     problemIdsRef.current = problemIds;
 
+    const pathBetweenRef = useRef(pathBetween);
+    pathBetweenRef.current = pathBetween;
+
     const kickLoop = useRef<() => void>(() => {});
     kickLoop.current = () => {
         if(rafRef.current !== 0) return;
@@ -145,7 +157,10 @@ export function LivePulseLayer({
             pulsesRef.current = pulsesRef.current.filter((p) => {
                 if(p.t0 == null) p.t0 = now;
                 const t = Math.max(0, (now - p.t0) / p.dur);
-                if(t >= 1) {
+                const fade = Math.max(0, (now - p.t0 - p.dur) / LINE_FADE_MS);
+                if(fade >= 1) return false;
+                if(t >= 1 && p.arrived == false) {
+                    p.arrived = true;
                     ripplesRef.current.push({
                         id: `arr:${p.id}:${now}`,
                         agentId: p.toAgentId,
@@ -153,24 +168,26 @@ export function LivePulseLayer({
                         t0: now,
                         dur: 900,
                     });
-                    return false;
                 }
-                const sp = rectMap.get(agentNodeId(p.fromAgentId));
-                const tp = rectMap.get(agentNodeId(p.toAgentId));
-                if(sp == null || tp == null) return false;
-
-                const arc = computeMessageArc(sp, tp, p.arcIndex);
+                if(p.line?.from !== pathBetweenRef.current) {
+                    const way = pathBetweenRef.current(agentNodeId(p.fromAgentId), agentNodeId(p.toAgentId));
+                    if(way == null) return false;
+                    const element = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                    element.setAttribute("d", way.path);
+                    p.line = { element, path: way.path, length: element.getTotalLength(), backwards: way.backwards, from: pathBetweenRef.current };
+                }
+                const { element, path, length, backwards } = p.line;
                 const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
                 const op = onlyProb && p.hot == false ? 0.18 : 0.94;
-                const t0 = Math.max(0, eased - 0.18);
-                let d = "";
-                for(let step = 0; step <= 10; step++) {
-                    const pt = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, t0 + (eased - t0) * (step / 10));
-                    d += `${step === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
-                }
-                const head = evalCubic(arc.x0, arc.y0, arc.x1, arc.y1, arc.x2, arc.y2, arc.x3, arc.y3, eased);
+                // the message's own line, which is on the canvas only while it arrives
+                html += `<path d="${path}" fill="none" stroke="${p.tone}" stroke-width="1.6" opacity="${(op * 0.55 * (1 - fade)).toFixed(2)}"/>`;
+                if(t >= 1) return true;
+                const tail = Math.min(eased, 0.18) * length;
+                const headAt = (backwards ? 1 - eased : eased) * length;
+                const tailFrom = backwards ? headAt : headAt - tail;
+                const head = element.getPointAtLength(headAt);
                 if(eased > 0.01) {
-                    html += `<path d="${d}" fill="none" stroke="${p.tone}" stroke-width="3.2" stroke-linecap="round" opacity="${(op * 0.72).toFixed(2)}"/>`;
+                    html += `<path d="${path}" fill="none" stroke="${p.tone}" stroke-width="3.2" stroke-dasharray="${tail.toFixed(1)} ${(length * 2).toFixed(1)}" stroke-dashoffset="${(-tailFrom).toFixed(1)}" opacity="${(op * 0.72).toFixed(2)}"/>`;
                 }
                 html += `<circle cx="${head.x.toFixed(1)}" cy="${head.y.toFixed(1)}" r="5" fill="${p.tone}" opacity="${op.toFixed(2)}"/>`;
                 return true;
@@ -224,17 +241,17 @@ export function LivePulseLayer({
                 }));
             setEvents(seeded);
 
-            const hotLink = messageLinks.find((l) => l.hot) ?? messageLinks[0];
+            const hotLink = messageLinks.find((l) => l.hot);
             if(hotLink != null && canAnimateRef.current) {
                 pulsesRef.current.push({
                     id: `init:${hotLink.id}`,
                     fromAgentId: hotLink.fromAgentId,
                     toAgentId: hotLink.toAgentId,
-                    arcIndex: hotLink.arcIndex,
                     hot: hotLink.hot,
                     tone: messageTone(hotLink.message.kind),
                     t0: null,
                     dur: 1550,
+                    arrived: false,
                 });
                 kickLoop.current();
             }
@@ -259,11 +276,11 @@ export function LivePulseLayer({
                         id: `live:${link.id}:${Date.now()}`,
                         fromAgentId: link.fromAgentId,
                         toAgentId: link.toAgentId,
-                        arcIndex: link.arcIndex,
                         hot: link.hot,
                         tone: messageTone(m.kind),
                         t0: null,
                         dur: 1450,
+                        arrived: false,
                     });
                 }
             }

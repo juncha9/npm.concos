@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.10.0] - 2026-12-27
+
+### Added
+
+- **자료: explanations beside mockups.** `시안 검토` is now `자료`. A page posted through `proposal` without decisions is an explanation: the user reads it, asks about it beside the page, and presses `확인` when done.
+  - A question reaches the agent as a message and wakes it. Its answer, given with the new `reply` action, shows right under the question.
+  - An explanation without styles of its own gets the console's font and document look.
+  - The list has four groups: to answer, being revised, to read, and past. A read explanation comes back when a new version or an answer arrives.
+- **`선택 해제` on a decision.** Pressing the picked choice again already took the pick back, but nothing on screen said so.
+
+### Changed
+
+- Answers sent one after another reach an agent that has not read the earlier ones as one message, with the last answer to each decision.
+- **관계도: agent cards show the work.** The role moved beside the name in small text, and the space it held shows up to three lines of what the agent is doing now.
+- **관계도: no file cards.** Files being edited, and the lines to them, no longer take room on the canvas. A `파일 겹침` button appears on a card only when two or more agents edit the same file, and opens that file's details.
+- **관계도: only the lines that matter.** Questions waiting for an answer are always drawn, all of them. Pick a card to see that agent's conversations; a new message shows its line while it arrives, then fades.
+  - Lines turn at right angles and run between the cards, around cards and titles, instead of passing behind them. They follow a card while it is dragged.
+  - Two agents that wrote to each other share one line with an arrow at both ends.
+
+### Fixed
+
+- Sessions open through `concos-shim` learn of new tools and instructions after the server is updated. They kept the ones they started with until they were reopened.
+
 ## [1.9.0] - 2026-12-27
 
 ### Added

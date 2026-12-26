@@ -21,7 +21,7 @@ All proposals read only `GET /api/overview` (`OverviewData`) and the existing We
 | Field | Used for |
 |---|---|
 | `agents[].status`, `blocker`, `workspace_path` | node state, project grouping |
-| `agents[].editing[]` | file nodes; a file with 2+ editors is an overlap |
+| `agents[].editing[]` | overlap: a file with 2+ editors (`파일 겹침` on their cards) |
 | `agents[].pending_count`, `messages[].from_id/to_ids/kind` | message edges, unread question emphasis |
 | `tasks[].on[]`, `working[]`, `waiting_on` | agent-to-task edges, waiting tasks |
 | `activity.events_per_minute[]` | activity strip (option B) |
@@ -63,4 +63,9 @@ All proposals read only `GET /api/overview` (`OverviewData`) and the existing We
   - **Unobstructed canvas chrome**: docked a single-row 42px toolbar at the top and a 34px live-flow footer outside `<ReactFlow>` (removing the duplicate 30-min sparkline already in `LeftRail`), and made MiniMap opt-in via toolbar toggle so zero chrome ever covers a card.
   - **Position persistence**: dragged node positions persist per project scope in `localStorage` (`concos-graph-pos-v3:<scope>`); `자동 정렬` clears saved positions and snaps back to the deterministic layout.
   - **Single-project message scoping fix (`App.tsx`)**: matched `from_name`, `to_agent_id`, `to_name`, and `recipients[].name` in addition to `from_id`/`to_ids` so message arcs and unread badges remain visible when focusing a single project in the Left Rail.
+- **Files leave the canvas (2026-12-27, user: 「관계도 화면에서, 에이전트가 어떤 파일을 접근하는지 볼수있는건 실효성이 별로인거같아」)**: no file nodes, file row or `Agent → File` lines, which replaces what the 2026-12-23 entry says about them. Only an overlap is shown: `파일 겹침` on the cards of the agents editing the same file, opening the file's details.
+- **Card tiers (2026-12-27, user: 「역할은 이름 옆에 서브텍스트 느낌으로 들어가고, 현재 작업중인 내용 나오는 영역을 확보하자」)**: name with the role beside it in small text, then up to three lines of `next_step` (or two of the blocker), then client and tags. Card height 128.
+- **Lines (2026-12-27, user: 「관계도 화면에서 줄을 깔끔하게 볼수있는 방안」, answered on mockup #21: 「답을 기다리는 질문만」, 「카드 사이로」)**: replaces the overhead arcs of 2026-12-23.
+  - Always drawn: questions waiting for an answer, without a limit on their number. The other messages are drawn for the picked card, task or message; a new one shows its line for about 2.5 seconds.
+  - `graph-routes.ts` finds each line's way over a grid laid in the gaps between cards: never over a card, over a title only when the way around is much longer, not along a frame's border. Lines sharing a gap run side by side. It works from the cards on screen, so a drag moves the lines; 16 lines among 40 cards take about 7 ms.
 - **View mode**: `목록` remains the default view of `에이전트 현황`; a `[목록] [관계도]` button row in `TopBar` switches to the canvas view (`localStorage` key `concos-agents-view`).
