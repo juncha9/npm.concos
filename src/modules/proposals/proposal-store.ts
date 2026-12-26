@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { SHARED_ROOM } from "../../_defs";
@@ -5,13 +6,22 @@ import { $logger } from "../../_libs/logger";
 import { runInTransaction } from "../store/database";
 import { RoomError } from "../store/room-error";
 import type { RoomStore } from "../store/room-store";
-import { collectPage, PAGE_FILE_TYPES } from "./collect";
+import { collectPage, PAGE_FILE_TYPES, withDocumentStyles } from "./collect";
 import type { CollectedPage } from "./collect";
 import { ProposalFileStore } from "./file-store";
-import { DECIDED_PROPOSALS_SHOWN, MAX_ANSWER_COMMENT_LENGTH, PROPOSAL_LIST_LIMIT } from "./limits";
+import { DECIDED_PROPOSALS_SHOWN, MAX_ANSWER_COMMENT_LENGTH, MAX_QUESTION_LENGTH, MAX_REPLY_LENGTH, PROPOSAL_LIST_LIMIT } from "./limits";
 
-/** pending: something to answer; revising: every answer is in and some are opinions only, so a new version is due; decided: every decision has a choice. */
-export type ProposalState = "pending" | "revising" | "decided";
+/** By the newest version: with decisions it is a mockup to decide on, without any an explanation to read. */
+export type ProposalKind = "mockup" | "explanation";
+
+/**
+ * Mockup: pending has something to answer; revising has every answer in and some are opinions only,
+ * so a new version is due; decided has a choice for every decision.
+ * Explanation: unread until the user confirms the newest version, and again once an answer comes after that.
+ */
+export type ProposalState = "pending" | "revising" | "decided" | "unread" | "read";
+
+const FINISHED_STATES: readonly ProposalState[] = ["decided", "read"];
 
 export interface DecisionInput {
     title: string;
@@ -50,8 +60,20 @@ export interface ProposalVersion {
     decisions: ProposalDecision[];
 }
 
+/** What the user asked while reading an explanation. */
+export interface ProposalQuestion {
+    /** Its place among the proposal's questions, 1 first: what the agent names to answer it. */
+    number: number;
+    /** The number of the version it was asked on. */
+    version: number;
+    body: string;
+    asked_at: string;
+    answer: { text: string; by: string; at: string } | null;
+}
+
 export interface ProposalSummary {
     id: number;
+    kind: ProposalKind;
     title: string;
     state: ProposalState;
     /** The newest version's number. */
@@ -62,6 +84,11 @@ export interface ProposalSummary {
     opinions: number;
     /** The words chosen, without repeats. */
     chosen: string[];
+    /** Questions about an explanation, and those without an answer yet. */
+    questions: number;
+    unanswered: number;
+    /** Answers the user has not seen: later than the newest version and than their last reading. */
+    new_answers: number;
     agent_id: string;
     by: string;
     task: number | null;
@@ -70,9 +97,11 @@ export interface ProposalSummary {
     updated_at: string;
 }
 
-export interface ProposalDetail extends ProposalSummary {
+export interface ProposalDetail extends Omit<ProposalSummary, "questions"> {
     /** Newest first. */
     versions: ProposalVersion[];
+    /** Oldest first. */
+    questions: ProposalQuestion[];
 }
 
 export interface AnswerInput {
@@ -113,9 +142,11 @@ interface VersionRow {
     source_path: string;
     page: string;
     created_at: string;
+    read_at: string | null;
 }
 
-const ANSWERS_NOTE = "The user answers in the concos console under 시안 검토, one decision at a time or several at once; each answer reaches you as a message. End your turn or go on with work it does not decide. An answer settles the design only, never a deployment, a change to live data or a cost.";
+const EXPLANATION_NOTE = "Posted as an explanation, since it has no decisions. The user reads it in the concos console under 자료 and may ask about it; each question reaches you as a message, answered with action reply. Nothing waits on it: go on with your work.";
+const ANSWERS_NOTE = "The user answers in the concos console under 자료, one decision at a time or several at once; each answer reaches you as a message. End your turn or go on with work it does not decide. An answer settles the design only, never a deployment, a change to live data or a cost.";
 const SCOPE_NOTE = "이 답은 시안을 정하는 데만 쓰입니다. 실서버 배포, 실서버 DB 변경, 비용이 드는 일은 따로 승인받아야 합니다.";
 
 function sameChoices(left: string[], right: string[]): boolean {
@@ -123,12 +154,18 @@ function sameChoices(left: string[], right: string[]): boolean {
 }
 
 /**
- * Mockup pages put to the user, their versions and the answers. Everything here is a record: it
- * stays until someone deletes it. Files are copied in when posted, so a page edited or moved
+ * Pages put to the user, mockups to decide on and explanations to read, with their versions, the
+ * answers and the questions. Everything here is a record: it stays until someone deletes it. Files are copied in when posted, so a page edited or moved
  * afterwards still shows as it was when it was answered.
  */
 export class ProposalStore {
     private readonly files: ProposalFileStore;
+    /**
+     * Per proposal, the last message of answers and what each decision in it stood at before. While
+     * its session has not been given that message, the next answer replaces it with one that holds
+     * both. Lost with the server; answers then go out as separate messages.
+     */
+    private readonly lastAnswers = new Map<number, { messageId: number; versionId: number; before: Map<number, number | null> }>();
 
     constructor(
         private readonly database: DatabaseSync,
@@ -138,13 +175,13 @@ export class ProposalStore {
         this.files = new ProposalFileStore(dataDirectory);
     }
 
-    /** Puts a page to the user as the first version of a new proposal. */
-    post(agentId: string, input: { title: string; page: string; decisions: DecisionInput[]; files?: string[]; taskId?: number | null }): PostResult {
+    /** Puts a page to the user as the first version of a new proposal: to decide on, or without decisions to read. */
+    post(agentId: string, input: { title: string; page: string; decisions?: DecisionInput[]; files?: string[]; taskId?: number | null }): PostResult {
         const title = input.title.trim();
         if(title == "") {
             throw new RoomError("a proposal needs a title: what the page is about, in a few words the user knows");
         }
-        const decisions = this.checkDecisions(input.decisions);
+        const decisions = this.checkDecisions(input.decisions ?? []);
         const collected = collectPage(input.page, input.files);
         return runInTransaction(this.database, () => {
             const agent = this.requireAgent(agentId);
@@ -219,7 +256,7 @@ export class ProposalStore {
         const mine = this.rows()
             .filter((row) => row.workspace_id == agent.workspace_id || row.agent_id == agentId)
             .map((row) => this.summaryOf(row))
-            .filter((proposal) => includeDecided == true || proposal.state != "decided");
+            .filter((proposal) => includeDecided == true || FINISHED_STATES.includes(proposal.state) == false);
         const result: { proposals: ProposalSummary[]; has_more?: true } = { proposals: mine.slice(0, PROPOSAL_LIST_LIMIT) };
         if(mine.length > PROPOSAL_LIST_LIMIT) {
             result.has_more = true;
@@ -227,13 +264,13 @@ export class ProposalStore {
         return result;
     }
 
-    /** For the console: every proposal still open, and the newest decided ones, newest change first. */
+    /** For the console: every proposal still open, and the newest decided or read ones, newest change first. */
     listForBoard(): { proposals: ProposalSummary[]; decided_count: number } {
         const all = this.rows().map((row) => this.summaryOf(row));
-        const decided = all.filter((proposal) => proposal.state == "decided");
+        const decided = all.filter((proposal) => FINISHED_STATES.includes(proposal.state) == true);
         const shown = new Set(decided.slice(0, DECIDED_PROPOSALS_SHOWN));
         return {
-            proposals: all.filter((proposal) => proposal.state != "decided" || shown.has(proposal) == true),
+            proposals: all.filter((proposal) => FINISHED_STATES.includes(proposal.state) == false || shown.has(proposal) == true),
             decided_count: decided.length,
         };
     }
@@ -248,12 +285,13 @@ export class ProposalStore {
             created_at: version.created_at,
             decisions: this.decisionsOf(id, version),
         }));
-        return { ...this.summaryOf(row), versions: versions };
+        return { ...this.summaryOf(row), versions: versions, questions: this.questionsOf(id) };
     }
 
     /**
      * Stores the user's answers to decisions of the newest version, one or several, and sends them
-     * to its poster as one message. The answers stand even when no session can take the message.
+     * to its poster as one message, together with those of the message before if the poster has not
+     * been given it yet. The answers stand even when no session can take the message.
      */
     answer(personId: string, id: number, answers: AnswerInput[]): { delivery: AnswerDelivery; to: string } {
         if(answers.length == 0) {
@@ -264,10 +302,9 @@ export class ProposalStore {
             const version = this.latestVersion(id);
             const decisions = this.decisionsOf(id, version);
             const now = new Date().toISOString();
-            const lines: string[] = [];
+            const before = new Map<number, number | null>();
             for(const answer of answers) {
-                const position = decisions.findIndex((decision) => decision.id == answer.decisionId);
-                const decision = decisions[position];
+                const decision = decisions.find((candidate) => candidate.id == answer.decisionId);
                 if(decision == null) {
                     throw new RoomError("this decision is not in the newest version");
                 }
@@ -282,32 +319,129 @@ export class ProposalStore {
                     throw new RoomError(`an opinion has at most ${MAX_ANSWER_COMMENT_LENGTH} characters`);
                 }
                 this.addAnswer(decision.id, answer.choice, comment, now);
-                let line = `${position + 1}. ${decision.title}: `;
-                if(answer.choice == null) {
-                    line += "고르지 않고 의견만 남겼습니다. 의견을 반영한 새 버전을 올려 주세요.";
-                }
-                else {
-                    line += decision.choices[answer.choice];
-                    if(decision.answer?.choice != null && decision.answer.choice != answer.choice) {
-                        line += ` (앞서 고른 '${decision.choices[decision.answer.choice]}'에서 바꿈)`;
-                    }
-                }
-                if(comment != "") {
-                    line += `\n   의견: ${comment}`;
-                }
-                lines.push(line);
+                before.set(decision.id, decision.answer?.choice ?? null);
             }
-            this.database.prepare("UPDATE proposal SET updated_at = :now WHERE id = :id").run({ now: now, id: id });
-            const left = this.decisionsOf(id, version).filter((decision) => decision.answer == null).length;
-            const text = [
-                `시안 #${id} 「${proposal.title}」 버전 ${version.number}에 대한 사용자의 답입니다.`,
-                ...lines,
-                left == 0 ? "정할 것에 모두 답했습니다." : `아직 답하지 않은 것이 ${left}개 있습니다. 답이 오면 따로 전달됩니다.`,
-                SCOPE_NOTE,
-            ].join("\n");
-            return { proposal: proposal, text: text };
+            this.touch(id, now);
+            return { proposal: proposal, version: version, before: before };
         });
-        return { delivery: this.deliver(personId, written.proposal, written.text), to: written.proposal.agent_name };
+
+        const last = this.lastAnswers.get(id);
+        let before = written.before;
+        if(last?.versionId == written.version.id && this.rooms.withdrawUnseen(personId, last.messageId) == true) {
+            // what the session was last told, not what an answer it never saw said
+            before = new Map([...before, ...last.before]);
+        }
+        const sent = this.deliver(personId, written.proposal, this.answersText(written.proposal, written.version, before));
+        if(sent.messageId != null) {
+            this.lastAnswers.set(id, { messageId: sent.messageId, versionId: written.version.id, before: before });
+        }
+        return { delivery: sent.delivery, to: written.proposal.agent_name };
+    }
+
+    /** The answers now standing on the decisions in `before`, which holds the choice each had earlier. */
+    private answersText(proposal: ProposalRow, version: VersionRow, before: Map<number, number | null>): string {
+        const decisions = this.plainDecisions(version.id);
+        const lines: string[] = [];
+        decisions.forEach((decision, position) => {
+            if(before.has(decision.id) == false || decision.answer == null) {
+                return;
+            }
+            const { choice, comment } = decision.answer;
+            const earlier = before.get(decision.id) ?? null;
+            let line = `${position + 1}. ${decision.title}: `;
+            if(choice == null) {
+                line += "고르지 않고 의견만 남겼습니다. 의견을 반영한 새 버전을 올려 주세요.";
+                if(earlier != null) {
+                    line += ` (앞서 고른 '${decision.choices[earlier]}' 선택은 해제함)`;
+                }
+            }
+            else {
+                line += decision.choices[choice];
+                if(earlier != null && earlier != choice) {
+                    line += ` (앞서 고른 '${decision.choices[earlier]}'에서 바꿈)`;
+                }
+            }
+            if(comment != "") {
+                line += `\n   의견: ${comment}`;
+            }
+            lines.push(line);
+        });
+        const left = decisions.filter((decision) => decision.answer == null).length;
+        return [
+            `시안 #${proposal.id} 「${proposal.title}」 버전 ${version.number}에 대한 사용자의 답입니다.`,
+            ...lines,
+            left == 0 ? "정할 것에 모두 답했습니다." : `아직 답하지 않은 것이 ${left}개 있습니다. 답이 오면 따로 전달됩니다.`,
+            SCOPE_NOTE,
+        ].join("\n");
+    }
+
+    /** Stores the user's question about an explanation and sends it to its poster. */
+    ask(personId: string, id: number, question: string): { delivery: AnswerDelivery; to: string } {
+        const body = question.trim();
+        if(body == "") {
+            throw new RoomError("a question needs text");
+        }
+        if(body.length > MAX_QUESTION_LENGTH) {
+            throw new RoomError(`a question has at most ${MAX_QUESTION_LENGTH} characters`);
+        }
+        const written = runInTransaction(this.database, () => {
+            const proposal = this.requireProposal(id);
+            const version = this.latestVersion(id);
+            this.requireExplanation(version);
+            const now = new Date().toISOString();
+            this.database.prepare(`
+                INSERT INTO proposal_question (version_id, body, asked_at) VALUES (:version_id, :body, :now)
+            `).run({ version_id: version.id, body: body, now: now });
+            this.touch(id, now);
+            return { proposal: proposal, version: version, number: this.questionsOf(id).length };
+        });
+        const text = [
+            `설명 #${id} 「${written.proposal.title}」 버전 ${written.version.number}을 읽던 사용자의 질문입니다.`,
+            `질문 ${written.number}: ${body}`,
+            `proposal 도구의 reply로 답해 주세요 (id ${id}, question ${written.number}). 답은 화면에서 질문 바로 아래에 표시됩니다. 메시지로 보낸 답은 표시되지 않습니다.`,
+            "본문을 고쳐야 하는 질문이면 update로 새 버전도 올려 주세요.",
+        ].join("\n");
+        return { delivery: this.deliver(personId, written.proposal, text).delivery, to: written.proposal.agent_name };
+    }
+
+    /** Puts an agent's answer under a question; answered again, the new text replaces the old. */
+    reply(agentId: string, id: number, number: number, text: string): { proposal: number; question: number; answered: true } {
+        const answer = text.trim();
+        if(answer == "") {
+            throw new RoomError("reply needs text: the answer the user reads under the question");
+        }
+        if(answer.length > MAX_REPLY_LENGTH) {
+            throw new RoomError(`an answer has at most ${MAX_REPLY_LENGTH} characters; put more into the page with update`);
+        }
+        return runInTransaction(this.database, () => {
+            const agent = this.requireAgent(agentId);
+            this.requireProposal(id);
+            const question = this.questionRows(id)[number - 1];
+            if(question == null) {
+                throw new RoomError(`proposal #${id} has no question ${number}`);
+            }
+            const now = new Date().toISOString();
+            this.database.prepare(`
+                UPDATE proposal_question SET answer = :answer, answered_at = :now, answered_by = :by WHERE id = :id
+            `).run({ answer: answer, now: now, by: agent.display_name, id: question.id });
+            this.touch(id, now);
+            return { proposal: id, question: number, answered: true };
+        });
+    }
+
+    /** The user has read this version of an explanation. */
+    confirmRead(id: number, versionId: number): void {
+        runInTransaction(this.database, () => {
+            this.requireProposal(id);
+            const version = this.latestVersion(id);
+            this.requireExplanation(version);
+            if(version.id != versionId) {
+                throw new RoomError("this version is not the newest one");
+            }
+            const now = new Date().toISOString();
+            this.database.prepare("UPDATE proposal_version SET read_at = :now WHERE id = :id").run({ now: now, id: versionId });
+            this.touch(id, now);
+        });
     }
 
     /** With `agentId`, only by an agent of the poster's name; null is the person at the console. */
@@ -325,6 +459,7 @@ export class ProposalStore {
                 WHERE V.proposal_id = :id
             `).all({ id: id }) as { sha256: string }[];
             this.database.prepare("DELETE FROM proposal WHERE id = :id").run({ id: id });
+            this.lastAnswers.delete(id);
             // inside the transaction: a post that keeps the same content waits for this lock first
             const used = this.database.prepare("SELECT 1 AS found FROM proposal_file WHERE sha256 = :sha256 LIMIT 1");
             for(const content of contents) {
@@ -349,9 +484,6 @@ export class ProposalStore {
     }
 
     private checkDecisions(decisions: DecisionInput[]): { title: string; reason: string; choices: string[]; recommended: number | null; anchor: string }[] {
-        if(decisions.length == 0) {
-            throw new RoomError("a proposal needs at least one decision for the user");
-        }
         const checked = decisions.map((decision) => {
             const title = decision.title.trim();
             const choices = decision.choices.map((choice) => choice.trim());
@@ -385,6 +517,16 @@ export class ProposalStore {
         return row as { workspace_id: string | null; display_name: string; task_id: number | null };
     }
 
+    private requireExplanation(version: VersionRow): void {
+        if(this.plainDecisions(version.id).length > 0) {
+            throw new RoomError("this proposal has decisions to answer; only an explanation is read and asked about");
+        }
+    }
+
+    private touch(id: number, now: string): void {
+        this.database.prepare("UPDATE proposal SET updated_at = :now WHERE id = :id").run({ now: now, id: id });
+    }
+
     /** Newest change first. */
     private rows(): ProposalRow[] {
         return this.database.prepare(`
@@ -412,7 +554,7 @@ export class ProposalStore {
 
     private versionRows(proposalId: number): VersionRow[] {
         return this.database.prepare(`
-            SELECT id, number, source_path, page, created_at FROM proposal_version WHERE proposal_id = :id ORDER BY number DESC
+            SELECT id, number, source_path, page, created_at, read_at FROM proposal_version WHERE proposal_id = :id ORDER BY number DESC
         `).all({ id: proposalId }) as unknown as VersionRow[];
     }
 
@@ -460,14 +602,44 @@ export class ProposalStore {
         });
     }
 
+    /** Oldest first, over all versions: a question's number is its place here. */
+    private questionRows(proposalId: number): { id: number; version: number; body: string; asked_at: string; answer: string | null; answered_at: string | null; answered_by: string | null }[] {
+        return this.database.prepare(`
+            SELECT Q.id, V.number AS version, Q.body, Q.asked_at, Q.answer, Q.answered_at, Q.answered_by
+            FROM proposal_question AS Q
+            JOIN proposal_version AS V
+                ON V.id = Q.version_id
+            WHERE V.proposal_id = :id
+            ORDER BY Q.id
+        `).all({ id: proposalId }) as never;
+    }
+
+    private questionsOf(proposalId: number): ProposalQuestion[] {
+        return this.questionRows(proposalId).map((row, index) => ({
+            number: index + 1,
+            version: row.version,
+            body: row.body,
+            asked_at: row.asked_at,
+            answer: row.answer == null ? null : { text: row.answer, by: row.answered_by ?? "", at: row.answered_at ?? "" },
+        }));
+    }
+
     private summaryOf(row: ProposalRow): ProposalSummary {
         const version = this.latestVersion(row.id);
         const decisions = this.plainDecisions(version.id);
         const pending = decisions.filter((decision) => decision.answer == null).length;
         const opinions = decisions.filter((decision) => decision.answer != null && decision.answer.choice == null).length;
         const chosen = decisions.flatMap((decision) => decision.answer?.choice == null ? [] : [decision.choices[decision.answer.choice]]);
+        const questions = this.questionsOf(row.id);
+        const seenAt = version.read_at != null && version.read_at > version.created_at ? version.read_at : version.created_at;
+        const newAnswers = questions.filter((question) => question.answer != null && question.answer.at > seenAt).length;
+        let kind: ProposalKind = "mockup";
         let state: ProposalState = "decided";
-        if(pending > 0) {
+        if(decisions.length == 0) {
+            kind = "explanation";
+            state = version.read_at != null && newAnswers == 0 ? "read" : "unread";
+        }
+        else if(pending > 0) {
             state = "pending";
         }
         else if(opinions > 0) {
@@ -475,6 +647,7 @@ export class ProposalStore {
         }
         return {
             id: row.id,
+            kind: kind,
             title: row.title,
             state: state,
             version: version.number,
@@ -482,6 +655,9 @@ export class ProposalStore {
             decided: chosen.length,
             opinions: opinions,
             chosen: [...new Set(chosen)],
+            questions: questions.length,
+            unanswered: questions.filter((question) => question.answer == null).length,
+            new_answers: newAnswers,
             agent_id: row.agent_id,
             by: row.agent_name,
             task: row.task_id,
@@ -504,7 +680,14 @@ export class ProposalStore {
             INSERT INTO proposal_file (version_id, path, sha256, bytes) VALUES (:version_id, :path, :sha256, :bytes)
         `);
         for(const file of collected.files) {
-            const kept = this.files.keep(file.source);
+            let content = fs.readFileSync(file.source);
+            if(decisions.length == 0 && file.path == collected.page) {
+                const styled = withDocumentStyles(content.toString("utf8"));
+                if(styled != null) {
+                    content = Buffer.from(styled);
+                }
+            }
+            const kept = this.files.keep(content);
             insertFile.run({ version_id: versionId, path: file.path, sha256: kept.sha256, bytes: kept.bytes });
         }
         const insertDecision = this.database.prepare(`
@@ -527,8 +710,14 @@ export class ProposalStore {
     }
 
     private postResult(proposalId: number, number: number, collected: CollectedPage, carried: string[]): PostResult {
-        const waiting = this.plainDecisions(this.latestVersion(proposalId).id).filter((decision) => decision.answer == null).length;
-        const result: PostResult = { proposal: proposalId, version: number, waiting_for: waiting, files: collected.files.length, answers: ANSWERS_NOTE };
+        const decisions = this.plainDecisions(this.latestVersion(proposalId).id);
+        const result: PostResult = {
+            proposal: proposalId,
+            version: number,
+            waiting_for: decisions.filter((decision) => decision.answer == null).length,
+            files: collected.files.length,
+            answers: decisions.length == 0 ? EXPLANATION_NOTE : ANSWERS_NOTE,
+        };
         if(collected.missing.length > 0) {
             result.missing = collected.missing;
         }
@@ -541,7 +730,7 @@ export class ProposalStore {
         return result;
     }
 
-    private deliver(personId: string, proposal: ProposalRow, text: string): AnswerDelivery {
+    private deliver(personId: string, proposal: ProposalRow, text: string): { delivery: AnswerDelivery; messageId: number | null } {
         let recipient: string | null = proposal.agent_id;
         if(this.database.prepare("SELECT 1 AS found FROM agent WHERE id = :id").get({ id: recipient }) == null) {
             // the poster's card was cleaned up; a session of its name in the project goes on with the work
@@ -554,20 +743,24 @@ export class ProposalStore {
             recipient = named?.id ?? null;
         }
         if(recipient == null) {
-            return "no_session";
+            return { delivery: "no_session", messageId: null };
         }
         try {
             const sent = this.rooms.sendMessage(personId, {
                 to: recipient, kind: "note", text: text, replyTo: null, requestId: null, proposalId: proposal.id,
             });
+            let delivery: AnswerDelivery = "sent";
             if(sent.inactive_recipients != null) {
-                return "session_closed";
+                delivery = "session_closed";
             }
-            return sent.cannot_wake == null ? "sent" : "next_turn";
+            else if(sent.cannot_wake != null) {
+                delivery = "next_turn";
+            }
+            return { delivery: delivery, messageId: sent.message_id };
         }
         catch(ex) {
-            $logger.child({ context: "proposal-answer", proposal_id: proposal.id, agent_id: recipient }).error(ex, "answer stored but not sent");
-            return "no_session";
+            $logger.child({ context: "proposal-answer", proposal_id: proposal.id, agent_id: recipient }).error(ex, "stored but not sent");
+            return { delivery: "no_session", messageId: null };
         }
     }
 }

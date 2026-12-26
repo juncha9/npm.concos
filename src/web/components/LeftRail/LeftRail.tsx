@@ -149,7 +149,7 @@ export function LeftRail({
                 />
 
                 <UIMenuButton
-                    label={collapsed && tabCounts.proposals > 0 ? `시안 검토 (답할 시안 ${tabCounts.proposals}개)` : "시안 검토"}
+                    label={collapsed && tabCounts.proposals > 0 ? `자료 (볼 것 ${tabCounts.proposals}개)` : "자료"}
                     startItem={{ icon: ICONS.proposals }}
                     isSelected={activeTab === "proposals"}
                     data-tab="proposals"
@@ -158,7 +158,7 @@ export function LeftRail({
                         ? {
                             node: (
                                 <span className={styles.row_end}>
-                                    <span className={`${styles.pending_pill} tabular`} aria-label={`답할 시안 ${tabCounts.proposals}개`}>{tabCounts.proposals}</span>
+                                    <span className={`${styles.pending_pill} tabular`} aria-label={`볼 것 ${tabCounts.proposals}개`}>{tabCounts.proposals}</span>
                                 </span>
                             ),
                         }

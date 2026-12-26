@@ -16,7 +16,7 @@ export interface OpenProposal {
     reload: () => void;
 }
 
-/** The proposal open in 시안 검토, loaded again whenever `revision` changes. */
+/** The proposal open in 자료, loaded again whenever `revision` changes. */
 export function useOpenProposal(proposalId: number | null, revision: number): OpenProposal {
     const [detail, setDetail] = useState<ProposalDetail | null>(null);
     const [failure, setFailure] = useState<string | null>(null);

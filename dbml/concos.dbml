@@ -1,6 +1,6 @@
 // concos local SQLite schema — mirror of the resulting shape.
 // The record is the migration code in src/modules/store/schema.ts; edit both in the same change.
-// Schema version 23. Every table is a record, not a cache.
+// Schema version 24. Every table is a record, not a cache.
 
 Table meta {
   key varchar [pk, note: 'last_seq, last_message_id (schema 9; message numbers are never given twice), created_by_version, created_at, last_opened_by_version, last_migrated_by_version, last_migrated_at, hook_handle_secret (private HMAC key)']
@@ -217,7 +217,7 @@ Table proposal {
     task_id [name: 'idx_proposal_task_id']
   }
 
-  Note: 'Schema 23. A mockup page put to the user with the decisions it needs, kept until deleted by hand.'
+  Note: 'Schema 23. A page put to the user, kept until deleted by hand: a mockup with the decisions it needs or, from schema 24, an explanation, whose newest version has no decisions.'
 }
 
 Table proposal_version {
@@ -227,6 +227,7 @@ Table proposal_version {
   source_path varchar [not null, note: 'where the page was when posted; what is shown is the copy']
   page varchar [not null, note: 'path of the page in proposal_file']
   created_at varchar [not null]
+  read_at varchar [note: 'schema 24: when the user confirmed having read this version of an explanation; an answer that comes later makes it unread again']
 
   indexes {
     (proposal_id, number) [unique, name: 'uk_proposal_version_proposal_id_number']
@@ -278,4 +279,20 @@ Table proposal_answer {
   }
 
   Note: 'Schema 23. A changed answer is a new row; the newest one counts. choice or comment is always there.'
+}
+
+Table proposal_question {
+  id integer [pk, increment]
+  version_id integer [not null, ref: > proposal_version.id, note: 'the version on screen when it was asked']
+  body varchar [not null]
+  asked_at varchar [not null]
+  answer varchar [note: 'null until answered; answered again, the last answer stays']
+  answered_at varchar [note: 'set together with answer: ck_proposal_question_answer']
+  answered_by varchar [note: 'name of the agent that answered']
+
+  indexes {
+    version_id [name: 'idx_proposal_question_version_id']
+  }
+
+  Note: 'Schema 24. What the user asked while reading an explanation. Goes with its version.'
 }

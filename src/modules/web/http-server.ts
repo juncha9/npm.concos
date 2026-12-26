@@ -52,7 +52,7 @@ export async function createWebUiServer(options: WebUiServerOptions): Promise<We
         sessionHashes: options.sessionHashes,
     });
     const wsHub = new WebSocketHub();
-    const proposalPages = new ProposalPages();
+    const proposalPages = new ProposalPages(staticDirectory);
     const activeSockets = new Set<Duplex>();
     let boundPort = requestedPort;
     let baseUrl = `http://${LOOPBACK_HOST}:${boundPort}`;

@@ -16,6 +16,15 @@ const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "
 const METHOD_NOT_FOUND = -32601;
 const INTERNAL_ERROR = -32603;
 
+/**
+ * What a session was opened with, kept in its id: concos-shim hands back the id it was given but not
+ * the server it had, so without this a new server cannot tell that the client holds an older tool
+ * list and older instructions.
+ */
+function sessionMark(instructions: string): string {
+    return `${CONCOS_VERSION}~${crypto.createHash("sha256").update(instructions).digest("hex").slice(0, 8)}`;
+}
+
 export interface McpSessionSnapshot {
     lastHandle: string | null;
     joinedAgentIds: string[];
@@ -68,6 +77,8 @@ interface McpSessionEntry {
     readonly context: McpSessionContext;
     readonly roomTools: ToolDefinition[];
     readonly roomRunners: Map<string, McpToolRunner>;
+    /** The client holds the tool list of an older server; it is told once, with its next answer. */
+    toolsChanged: boolean;
 }
 
 /** What an open console loads again after a call of this tool. */
@@ -129,11 +140,29 @@ export class McpRouter {
         return { tools: tools, runners: runners };
     }
 
+    /** The id in the answer is the one to use from then on: a session older than this server gets a new one. */
     openSession(input: McpOpenInput = {}): { sessionId: string; version: string; instructions: string } {
-        const sessionId = input.resumeSessionId != null && input.resumeSessionId != ""
-            ? input.resumeSessionId
-            : `mcp_${crypto.randomBytes(8).toString("hex")}`;
+        const mark = sessionMark(this.buildInstructions());
+        const resumed = input.resumeSessionId ?? "";
+        if(resumed == "") {
+            return this.openAs(`mcp_${crypto.randomBytes(8).toString("hex")}~${mark}`, input);
+        }
+        const [, base, heldVersion, heldInstructions] = /^(mcp_[0-9a-f]{16})(?:~([^~]+)~([0-9a-f]{8}))?$/.exec(resumed) ?? [];
+        // a client that hands its instructions over (the Node bridge) announces the change itself
+        if(base == null || this.sessions.has(resumed) == true || resumed == `${base}~${mark}`
+            || input.seenInstructions !== undefined || input.initializeParams == null) {
+            return this.openAs(resumed, input);
+        }
+        const opened = this.openAs(`${base}~${mark}`, {
+            ...input,
+            fromVersion: heldVersion ?? null,
+            seenInstructions: mark.endsWith(`~${heldInstructions}`) == true ? undefined : null,
+        });
+        this.sessions.get(opened.sessionId)!.toolsChanged = true;
+        return opened;
+    }
 
+    private openAs(sessionId: string, input: McpOpenInput): { sessionId: string; version: string; instructions: string } {
         const existing = this.sessions.get(sessionId);
         if(existing != null) {
             if(input.initializeParams != null) {
@@ -176,6 +205,7 @@ export class McpRouter {
             context: null as unknown as McpSessionContext,
             roomTools: tools,
             roomRunners: runners,
+            toolsChanged: false,
         };
         const context: McpSessionContext = {
             sessionId: sessionId,
@@ -245,7 +275,7 @@ export class McpRouter {
     async handleRequest(input: McpRequestInput): Promise<McpRequestResult> {
         let entry = this.sessions.get(input.sessionId);
         if(entry == null) {
-            this.openSession({ resumeSessionId: input.sessionId });
+            this.openAs(input.sessionId, {});
             entry = this.sessions.get(input.sessionId)!;
         }
 
@@ -286,6 +316,10 @@ export class McpRouter {
         catch(ex) {
             entry.session.logger.error(ex, `request ${fields.method} failed`);
             pushResponse(fields.id, { error: { code: INTERNAL_ERROR, message: "Internal error" } });
+        }
+        if(entry.toolsChanged == true) {
+            entry.toolsChanged = false;
+            responses.push(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
         }
 
         return { responses: responses, state: this.snapshotOf(entry) };
@@ -363,6 +397,11 @@ export class McpRouter {
     ): Promise<void> {
         if(method == "initialize") {
             entry.initializeParams = params;
+            // the client starts over: it gets the instructions here and asks for the tools itself
+            if(entry.toolsChanged == true) {
+                entry.toolsChanged = false;
+                entry.session.takeInstructionsUpdate();
+            }
             let protocolVersion = SUPPORTED_PROTOCOL_VERSIONS[0];
             if(typeof params.protocolVersion == "string" && SUPPORTED_PROTOCOL_VERSIONS.includes(params.protocolVersion) == true) {
                 protocolVersion = params.protocolVersion;

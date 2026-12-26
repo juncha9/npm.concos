@@ -27,7 +27,7 @@ export function ProposalHeader({ open, summary, onBack, onDelete }: ProposalHead
                 <Icon icon={ICONS.chevronLeft} width={16} height={16} />
                 목록
             </Button>
-            <h1 className={styles.title}>{detail?.title ?? summary?.title ?? "시안 검토"}</h1>
+            <h1 className={styles.title}>{detail?.title ?? summary?.title ?? "자료"}</h1>
             {shown != null && (
                 <Chip variant="soft" size="sm" className={styles.version}>
                     <Chip.Label>버전 {shown.number}</Chip.Label>
@@ -51,8 +51,10 @@ export function ProposalHeader({ open, summary, onBack, onDelete }: ProposalHead
                         triggerLabel="삭제"
                         triggerVariant="ghost"
                         triggerIcon={ICONS.trash}
-                        title="시안 삭제"
-                        description="이 시안의 모든 버전과 남긴 답을 삭제합니다. 되돌릴 수 없습니다."
+                        title={detail.kind === "mockup" ? "시안 삭제" : "설명 삭제"}
+                        description={detail.kind === "mockup"
+                            ? "이 시안의 모든 버전과 남긴 답을 삭제합니다. 되돌릴 수 없습니다."
+                            : "이 설명의 모든 버전과 주고받은 질문을 삭제합니다. 되돌릴 수 없습니다."}
                         confirmLabel="삭제"
                         danger
                         onConfirm={() => onDelete(detail.id)}

@@ -3,7 +3,7 @@ import type { TabKey, TaskStatus } from "./types";
 export const TAB_TITLES: Record<TabKey, string> = {
     agents: "에이전트 현황",
     tasks: "작업 칸반",
-    proposals: "시안 검토",
+    proposals: "자료",
     messages: "메시지 기록",
     paths: "문서 · env 경로",
     settings: "설정",

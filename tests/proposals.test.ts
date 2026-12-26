@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { collectPage } from "../src/modules/proposals/collect";
+import { collectPage, withDocumentStyles } from "../src/modules/proposals/collect";
 import { ProposalStore } from "../src/modules/proposals/proposal-store";
 import type { DecisionInput } from "../src/modules/proposals/proposal-store";
 import { startServerDaemon } from "../src/modules/server/daemon";
@@ -124,10 +124,30 @@ describe("proposals", () => {
             { decisionId: decisionId(1, "Menu place"), choice: 0, comment: "" },
             { decisionId: decisionId(1, "Color"), choice: null, comment: "Softer" },
         ]);
-        expect(inboxOf(designer).messages).toHaveLength(1);
+        const { messages } = inboxOf(designer);
+        expect(messages).toHaveLength(1);
+        rooms.markDelivered(designer, [messages[0].id]);
         expect(proposals.read(1)).toMatchObject({ state: "revising", pending: 0, opinions: 1 });
         choose(1, "Menu place", 1);
         expect(inboxOf(designer).messages.some((message) => message.text.includes("앞서 고른 'Left'에서 바꿈"))).toBe(true);
+    });
+
+    it("joins an answer to the message before while the poster has not been given that one", () => {
+        proposals.post(designer, { title: "Settings", page, decisions: [MENU, COLOR] });
+        choose(1, "Menu place", 0);
+        choose(1, "Color", 1);
+        choose(1, "Menu place", 1);
+        const [only, ...more] = inboxOf(designer).messages;
+        expect(more).toEqual([]);
+        expect(only.text).toContain("1. Menu place: Right\n2. Color: Green\n정할 것에 모두 답했습니다.");
+        // it never saw Left
+        expect(only.text).not.toContain("앞서");
+
+        rooms.markDelivered(designer, [only.id]);
+        choose(1, "Menu place", null, "Neither fits");
+        const next = inboxOf(designer).messages.find((message) => message.id != only.id)!;
+        expect(next.text).toContain("고르지 않고 의견만 남겼습니다. 의견을 반영한 새 버전을 올려 주세요. (앞서 고른 'Right' 선택은 해제함)\n   의견: Neither fits");
+        expect(next.text).not.toContain("Color");
     });
 
     it("refuses an answer that says nothing or points at nothing, and stores none of its call", () => {
@@ -196,6 +216,71 @@ describe("proposals", () => {
     });
 });
 
+describe("explanations", () => {
+    const explain = () => proposals.post(designer, { title: "Why it is slow", page });
+    const newestId = () => proposals.read(1).versions[0].id;
+
+    it("stays unread until its newest version is confirmed", () => {
+        expect(explain()).toMatchObject({ proposal: 1, waiting_for: 0, answers: expect.stringContaining("explanation") });
+        expect(proposals.read(1)).toMatchObject({ kind: "explanation", state: "unread", questions: [] });
+        const first = newestId();
+        proposals.confirmRead(1, first);
+        expect(proposals.read(1).state).toBe("read");
+        expect(proposals.list(designer, false).proposals).toEqual([]);
+        expect(proposals.listForBoard()).toMatchObject({ proposals: [{ id: 1, state: "read" }], decided_count: 1 });
+
+        proposals.update(designer, { id: 1 });
+        expect(proposals.read(1).state).toBe("unread");
+        expect(() => proposals.confirmRead(1, first)).toThrow(/not the newest/);
+    });
+
+    it("brings a question to the poster and its answer back under it", () => {
+        explain();
+        expect(proposals.ask(person, 1, " Which part? ").to).toBe("Designer");
+        const [message] = inboxOf(designer).messages;
+        expect(message.text).toContain("질문 1: Which part?");
+        expect(message.text).toContain("id 1, question 1");
+        expect(rooms.hookNotices(designer)).toHaveLength(1);
+        expect(proposals.listForBoard().proposals[0]).toMatchObject({ questions: 1, unanswered: 1 });
+
+        // confirmed before the answer came: the answer makes it something to read again
+        proposals.confirmRead(1, newestId());
+        const readAt = Date.now();
+        while(Date.now() <= readAt) { /* the next millisecond */ }
+        expect(proposals.reply(designer, 1, 1, "The second one.")).toEqual({ proposal: 1, question: 1, answered: true });
+        expect(proposals.read(1)).toMatchObject({
+            state: "unread", unanswered: 0, new_answers: 1,
+            questions: [{ number: 1, version: 1, body: "Which part?", answer: { text: "The second one.", by: "Designer" } }],
+        });
+        // a new version leaves nothing unseen but itself
+        while(Date.now() <= Date.parse(proposals.read(1).updated_at)) { /* the next millisecond */ }
+        proposals.update(designer, { id: 1 });
+        expect(proposals.read(1)).toMatchObject({ state: "unread", new_answers: 0 });
+        expect(() => proposals.reply(designer, 1, 2, "x")).toThrow(/no question 2/);
+        expect(() => proposals.ask(person, 1, " ")).toThrow(/needs text/);
+    });
+
+    it("takes no questions or confirmation for a mockup", () => {
+        proposals.post(designer, { title: "Settings", page, decisions: [MENU] });
+        expect(() => proposals.ask(person, 1, "Why?")).toThrow(/has decisions to answer/);
+        expect(() => proposals.confirmRead(1, newestId())).toThrow(/has decisions to answer/);
+    });
+
+    it("gives the document look only to an explanation without styles of its own", () => {
+        const plain = write("mock/plain.html", "<!DOCTYPE html><h1>Why</h1><p>Because.</p>");
+        proposals.post(designer, { title: "Why", page: plain });
+        const kept = proposals.pageFile(newestId(), "mock/plain.html")!.read()!.toString();
+        expect(kept).toContain("/proposals/document.css");
+        expect(kept.match(/<!doctype/gi)).toHaveLength(1);
+        expect(kept).toContain("<h1>Why</h1><p>Because.</p>");
+        expect(withDocumentStyles("<style>p{color:red}</style><p>x</p>")).toBeNull();
+        expect(withDocumentStyles("<p style='color:red'>x</p>")).toBeNull();
+        expect(withDocumentStyles(fs.readFileSync(page, "utf8"))).toBeNull();
+        proposals.post(designer, { title: "Same page to decide on", page: plain, decisions: [MENU] });
+        expect(proposals.pageFile(proposals.read(2).versions[0].id, "mock/plain.html")!.read()!.toString()).not.toContain("document.css");
+    });
+});
+
 describe("proposal pages in the console", () => {
     let daemon: ServerDaemon | null = null;
     afterEach(async () => {
@@ -238,6 +323,21 @@ describe("proposal pages in the console", () => {
         const answered = await answer(good);
         expect(answered.status).toBe(200);
         expect(await answered.json()).toMatchObject({ to: "Designer", proposal: { state: "decided", chosen: ["Right"] } });
+
+        // the document look and its typeface open without a key, and nothing else does
+        const look = await fetch(`${base}/proposals/document.css`);
+        expect(look.headers.get("content-type")).toContain("text/css");
+        const font = /url\((\/proposals\/fonts\/[^)]+)\)/.exec(await look.text())![1];
+        expect((await fetch(`${base}${font}`)).headers.get("content-type")).toBe("font/woff2");
+        expect((await fetch(`${base}/proposals/fonts/app.js`)).status).toBe(404);
+
+        proposals.post(designer, { title: "Why", page });
+        const send = (route: string, body: unknown) => fetch(`${base}/api/proposals/2/${route}`, { method: "POST", headers, body: JSON.stringify(body) });
+        expect((await send("questions", {})).status).toBe(400);
+        const asked = await (await send("questions", { question: "Which part?" })).json() as { proposal: { versions: { id: number; url: string }[] } };
+        expect(asked).toMatchObject({ to: "Designer", proposal: { questions: [{ number: 1, answer: null }] } });
+        expect(asked.proposal.versions[0].url).toMatch(/^\/proposals\//);
+        expect(await (await send("read", { versionId: asked.proposal.versions[0].id })).json()).toMatchObject({ state: "read" });
 
         expect((await fetch(`${base}/api/proposals/1`, { method: "DELETE", headers })).status).toBe(200);
         expect((await fetch(address)).status).toBe(404);

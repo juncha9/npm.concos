@@ -18,6 +18,15 @@ interface ProposalsListProps {
     onShowAllProjects: () => void;
 }
 
+/** Something the user has yet to answer or read: what the menu counts. */
+export function isWaitingForUser(proposal: ProposalSummary): boolean {
+    return proposal.state === "pending" || proposal.state === "unread";
+}
+
+function isPast(proposal: ProposalSummary): boolean {
+    return proposal.state === "decided" || proposal.state === "read";
+}
+
 export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAllProjects }: ProposalsListProps) {
     useTick();
 
@@ -25,8 +34,8 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
         return (
             <div className={styles.proposals_list}>
                 {failure != null
-                    ? <InlineNotice tone="danger" title="시안을 불러오지 못했습니다">{failure}</InlineNotice>
-                    : <div className={styles.loading}><Spinner size="sm" color="accent" /> 시안을 불러오는 중입니다.</div>}
+                    ? <InlineNotice tone="danger" title="자료를 불러오지 못했습니다">{failure}</InlineNotice>
+                    : <div className={styles.loading}><Spinner size="sm" color="accent" /> 자료를 불러오는 중입니다.</div>}
             </div>
         );
     }
@@ -34,23 +43,18 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
     const scoped = list.proposals.filter((proposal) => selectedProject === "all" || projectName(proposal.workspace_path) === selectedProject);
     const pending = scoped.filter((proposal) => proposal.state === "pending");
     const revising = scoped.filter((proposal) => proposal.state === "revising");
-    const decided = scoped.filter((proposal) => proposal.state === "decided");
-    const pendingElsewhere = list.proposals.filter((proposal) => proposal.state === "pending").length - pending.length;
-    const decidedShown = list.proposals.filter((proposal) => proposal.state === "decided").length;
+    const unread = scoped.filter((proposal) => proposal.state === "unread");
+    const past = scoped.filter(isPast);
+    const waitingElsewhere = list.proposals.filter(isWaitingForUser).length - pending.length - unread.length;
+    const pastShown = list.proposals.filter(isPast).length;
 
     return (
         <div className={styles.proposals_list}>
-            {failure != null && <InlineNotice tone="danger" title="시안을 새로 불러오지 못했습니다">{failure}</InlineNotice>}
+            {failure != null && <InlineNotice tone="danger" title="자료를 새로 불러오지 못했습니다">{failure}</InlineNotice>}
 
-            <Group title="답할 시안" count={pending.length}>
+            <Group title="답할 것" count={pending.length}>
                 {pending.length === 0 && <p className={styles.empty}>답을 기다리는 시안이 없습니다.</p>}
                 {pending.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
-                {pendingElsewhere > 0 && (
-                    <div className={styles.elsewhere}>
-                        <span>다른 프로젝트에 답할 시안이 {pendingElsewhere}개 있습니다.</span>
-                        <Button variant="ghost" size="sm" onPress={onShowAllProjects}>모두 보기</Button>
-                    </div>
-                )}
             </Group>
 
             {revising.length > 0 && (
@@ -59,11 +63,23 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
                 </Group>
             )}
 
-            {decided.length > 0 && (
-                <Group title="정한 시안" count={selectedProject === "all" ? list.decided_count : decided.length}>
-                    {decided.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
-                    {list.decided_count > decidedShown && (
-                        <p className={styles.more}>정한 시안은 최근 {decidedShown}개까지 표시합니다.</p>
+            <Group title="읽을 것" count={unread.length}>
+                {unread.length === 0 && <p className={styles.empty}>읽을 설명이 없습니다.</p>}
+                {unread.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
+            </Group>
+
+            {waitingElsewhere > 0 && (
+                <div className={styles.elsewhere}>
+                    <span>다른 프로젝트에 답하거나 읽을 것이 {waitingElsewhere}개 있습니다.</span>
+                    <Button variant="ghost" size="sm" onPress={onShowAllProjects}>모두 보기</Button>
+                </div>
+            )}
+
+            {past.length > 0 && (
+                <Group title="지난 것" count={selectedProject === "all" ? list.decided_count : past.length}>
+                    {past.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
+                    {list.decided_count > pastShown && (
+                        <p className={styles.more}>지난 것은 최근 {pastShown}개까지 표시합니다.</p>
                     )}
                 </Group>
             )}
@@ -100,7 +116,22 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
         state = "고치는 중";
         detail = "새 버전을 기다립니다";
     }
-    const meta = [proposal.by, proposal.task == null ? null : `#${proposal.task}`, formatAgo(proposal.updated_at)].filter(Boolean).join(" · ");
+    else if(proposal.kind === "explanation") {
+        detail = proposal.questions > 0 ? `질문 ${proposal.questions}개` : "";
+        if(proposal.state === "read") {
+            state = "읽음";
+        }
+        else if(proposal.unanswered > 0) {
+            state = "답을 기다리는 중";
+        }
+        else if(proposal.new_answers > 0) {
+            state = "답이 옴";
+        }
+        else {
+            state = proposal.version > 1 ? "새 버전" : "새 설명";
+        }
+    }
+    const meta = [proposal.kind === "mockup" ? "시안" : "설명", proposal.by, proposal.task == null ? null : `#${proposal.task}`, formatAgo(proposal.updated_at)].filter(Boolean).join(" · ");
 
     return (
         <button
@@ -109,13 +140,16 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
             data-proposal={proposal.id}
             onClick={() => onOpen(proposal.id)}
         >
+            <span className={styles.kind}>
+                <Icon icon={proposal.kind === "mockup" ? ICONS.mockup : ICONS.explanation} width={18} height={18} />
+            </span>
             <span className={styles.main}>
                 <span className={styles.title}>{proposal.title}</span>
                 <span className={styles.meta}>{meta}</span>
             </span>
             <span className={styles.side}>
                 <b className={styles.state}>{state}</b>
-                <span className={styles.detail}>{detail}</span>
+                {detail !== "" && <span className={styles.detail}>{detail}</span>}
             </span>
             <Icon icon={ICONS.chevronRight} width={16} height={16} className={styles.arrow} />
         </button>

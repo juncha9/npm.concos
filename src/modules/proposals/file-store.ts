@@ -14,9 +14,8 @@ export class ProposalFileStore {
         return path.join(this.directory, sha256.slice(0, 2), sha256);
     }
 
-    /** Copies a file in, unless its content is already here. */
-    keep(source: string): { sha256: string; bytes: number } {
-        const content = fs.readFileSync(source);
+    /** Keeps a copy of the content, unless it is already here. */
+    keep(content: Buffer): { sha256: string; bytes: number } {
         const sha256 = createHash("sha256").update(content).digest("hex");
         const target = this.pathOf(sha256);
         // an incomplete copy from a stopped process has another size

@@ -399,6 +399,20 @@ export class BoardService implements WebBoardBackend {
         return { ...result, proposal: this.proposals.read(id) };
     }
 
+    askProposal(id: number, question: string): { delivery: AnswerDelivery; to: string; proposal: ProposalDetail } {
+        const personId = this.store.ensureHumanParticipant(SHARED_ROOM, defaultPersonName());
+        const result = this.proposals.ask(personId, id, question);
+        this.eventBus.emit("proposals");
+        this.eventBus.emit("messages");
+        return { ...result, proposal: this.proposals.read(id) };
+    }
+
+    confirmProposal(id: number, versionId: number): ProposalDetail {
+        this.proposals.confirmRead(id, versionId);
+        this.eventBus.emit("proposals");
+        return this.proposals.read(id);
+    }
+
     deleteProposal(id: number): { deleted: number; title: string } {
         const result = this.proposals.delete(null, id);
         this.eventBus.emit("proposals");

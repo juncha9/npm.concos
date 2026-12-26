@@ -2575,7 +2575,7 @@ export class RoomStore {
         wake?: boolean;
         /** What the recipients should read, or where the sender recorded what this settles. */
         references?: string[];
-        /** The proposal of the recipient this brings the user's answer to. */
+        /** The proposal of the recipient this brings the user's answer or question to. */
         proposalId?: number;
     }): SendResult {
         // (1) Input
@@ -2903,6 +2903,25 @@ export class RoomStore {
             this.prepare(`DELETE FROM message WHERE id IN (SELECT value FROM json_each(:ids))`).run({ ids: json });
             return { removed: ids.sort((left, right) => left - right) };
         });
+    }
+
+    /** Takes back a message no recipient has been given yet; false when someone has it or it is gone. */
+    withdrawUnseen(senderId: string, messageId: number): boolean {
+        const unseen = this.prepare(`
+            SELECT 1 AS found
+            FROM message AS M
+            WHERE M.id = :id
+                AND M.sender_agent_id = :sender_agent_id
+                AND NOT EXISTS (
+                    SELECT 1 FROM message_receipt AS MR
+                    WHERE MR.message_id = M.id AND (MR.delivered_at IS NOT NULL OR MR.received_at IS NOT NULL)
+                )
+        `).get({ id: messageId, sender_agent_id: senderId });
+        if(unseen == null) {
+            return false;
+        }
+        this.removeMessages(senderId, [messageId]);
+        return true;
     }
 
     /** Ids of the messages to agents that every recipient has read: what the board deletes in one go. Posts are not among them. */

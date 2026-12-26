@@ -250,11 +250,15 @@ export interface RuntimeInfo {
     };
 }
 
-export type ProposalState = "pending" | "revising" | "decided";
+/** A mockup asks for decisions; an explanation is there to read. */
+export type ProposalKind = "mockup" | "explanation";
+/** The first three of a mockup, the last two of an explanation. */
+export type ProposalState = "pending" | "revising" | "decided" | "unread" | "read";
 
-/** A mockup page put to the user (ProposalSummary on the server). */
+/** A page put to the user (ProposalSummary on the server). */
 export interface ProposalSummary {
     id: number;
+    kind: ProposalKind;
     title: string;
     state: ProposalState;
     /** The newest version's number. */
@@ -264,6 +268,11 @@ export interface ProposalSummary {
     decided: number;
     opinions: number;
     chosen: string[];
+    /** Questions about an explanation, and those without an answer yet. */
+    questions: number;
+    unanswered: number;
+    /** Answers the user has not seen yet. */
+    new_answers: number;
     agent_id: string;
     by: string;
     task: number | null;
@@ -295,14 +304,25 @@ export interface ProposalVersion {
     decisions: ProposalDecision[];
 }
 
-export interface ProposalDetail extends ProposalSummary {
+export interface ProposalQuestion {
+    number: number;
+    /** The number of the version it was asked on. */
+    version: number;
+    body: string;
+    asked_at: string;
+    answer: { text: string; by: string; at: string } | null;
+}
+
+export interface ProposalDetail extends Omit<ProposalSummary, "questions"> {
     /** Newest first. */
     versions: ProposalVersion[];
+    /** Oldest first. */
+    questions: ProposalQuestion[];
 }
 
 export interface ProposalList {
     proposals: ProposalSummary[];
-    /** Every decided one; the list carries only the newest of them. */
+    /** Every decided or read one; the list carries only the newest of them. */
     decided_count: number;
 }
 

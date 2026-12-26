@@ -177,6 +177,13 @@
     line-height: 1.5;
 }
 
+// at the start of the row, away from the button that sends
+.unpick {
+    margin-right: auto;
+    margin-left: -$space-2;
+    color: $color-font-sub;
+}
+
 .actions {
     display: flex;
     justify-content: flex-end;

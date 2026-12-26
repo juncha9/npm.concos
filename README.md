@@ -45,8 +45,9 @@ default terminal interface, and the opt-in local Web Console (`concos web`).
   in use), requires a one-time ticket exchange for an `HttpOnly; SameSite=Strict`
   session cookie, and blocks agent message sending (`POST /api/messages` → `403`)
   so the browser stays safe while offering live agent inspection, a 3-column
-  drag-and-drop Tasks Kanban, mockup review, settings, and secret input. The only
-  words it sends to an agent are answers to the decisions a proposal asks for.
+  drag-and-drop Tasks Kanban, mockups and explanations from agents, settings, and
+  secret input. The only words it sends to an agent are answers to the decisions a
+  mockup asks for and questions about an explanation.
 
 ## Workspace conventions, Docs, and Secrets modules
 
@@ -725,16 +726,23 @@ names tasks opened since the session's last such line.
 
 ### Proposals
 
-A design question asked in words makes the user imagine the screen. A proposal
-puts the mockup itself in the console, under **시안 검토**, with what is to be
-decided beside it. The `proposal` tool has five actions.
+Some things read badly in a chat: a design question asked in words, a comparison,
+a figure. The `proposal` tool puts an HTML page in the console under **자료**, and
+the page is one of two kinds.
+
+- With `decisions` it is a **mockup**: what is to be decided stands beside the page.
+- Without them it is an **explanation**: the user reads it, asks about it beside the
+  page, and presses `확인` when done.
+
+The tool has six actions.
 
 | Action | What it does |
 |---|---|
-| `post` | Puts up an HTML `page` (an absolute path) with a `title` and 1 to 20 `decisions`. Each decision has a `title`, 2 to 6 `choices`, and if useful a `reason`, the `recommended` choice and the `anchor`: the id of the element in the page it is about. |
+| `post` | Puts up an HTML `page` (an absolute path) with a `title` and, for a mockup, 1 to 20 `decisions`. Each decision has a `title`, 2 to 6 `choices`, and if useful a `reason`, the `recommended` choice and the `anchor`: the id of the element in the page it is about. |
 | `update` | A new version of `id`, after an opinion or a change. `page`, `title` and `decisions` stay as they were when left out. It becomes the caller's, who gets the answers from then on. |
-| `list` | The project's proposals with something open; `include_decided` adds the others. |
-| `read` | One whole, with every version, answer and opinion. |
+| `reply` | The answer to a `question` about an explanation, as `text`. It shows under the question in the console; a later reply replaces it. |
+| `list` | The project's proposals with something open; `include_decided` adds the decided and read ones. |
+| `read` | One whole, with every version, answer, opinion and question. |
 | `delete` | One the caller posted by mistake, with its answers. |
 
 ```json
@@ -753,14 +761,22 @@ folder or one beside it, up to 64 MB. Name in `files` what its scripts load by
 names built at run time. The answer lists what is `missing` and what is
 `external`: nothing on another host loads.
 
+An explanation needs no styles. Without any of its own, plain headings, paragraphs,
+tables, figures and inline SVG get the console's font and document look.
+
 The user sends one decision at a time or several at once. Each sending is one
 message to the agent, which wakes it like an answer to its own question, also
-with `wake_for: questions`. An opinion without a choice asks for a new version.
+with `wake_for: questions`. While the agent has not read it, the next one joins it,
+so a changed answer arrives once, as it stands. An opinion without a choice asks for a new version.
 A decision the new version keeps word for word, with the same choices, keeps its
 answer; one with only the same title shows the earlier opinion under it.
 
 An answer settles the design only. A deployment, a change to live data or a cost
 still needs its own approval, and the message repeats that.
+
+A question about an explanation reaches the agent the same way. An explanation the
+user confirmed moves to the past ones, and comes back when a new version or an
+answer arrives.
 
 Proposals stay until deleted in the console, also after their task or project
 goes. They are kept in the data folder: the texts in the database, the files in

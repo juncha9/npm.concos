@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Button, Spinner, toast } from "@heroui/react";
+import { Button, Spinner } from "@heroui/react";
 import type { AgentSummary, AnswerDelivery, ProposalDecision, ProposalDetail, ProposalDraft } from "@/_defs/types";
 import { apiRequest } from "@/_libs/api";
 import { describeFailure } from "@/_libs/failures";
@@ -9,6 +9,8 @@ import { useTick } from "@/_libs/use-tick";
 import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { AgentStatusTag, HelpPopover } from "@/components/StatusTag/StatusTag";
 import { DecisionCard } from "./DecisionCard";
+import { notifyDelivery } from "./delivery";
+import { ExplanationView } from "./ExplanationView";
 import type { OpenProposal } from "./useOpenProposal";
 import styles from "./ProposalView.module.scss";
 
@@ -28,20 +30,6 @@ const NO_DRAFT: ProposalDraft = { choice: null, comment: "" };
 /** By title, as versions match their decisions: a draft survives a new version. */
 function draftKey(proposalId: number, decision: ProposalDecision): string {
     return `${proposalId}\0${decision.title}`;
-}
-
-function describeDelivery(delivery: AnswerDelivery, to: string, count: number): string {
-    const answers = count > 1 ? `답 ${count}개를` : "답을";
-    if(delivery === "sent") {
-        return `${answers} ${to}에 전달했습니다.`;
-    }
-    if(delivery === "next_turn") {
-        return `${answers} 저장했습니다. 올린 세션은 스스로 깨어나지 않습니다. 그 세션에 아무 말이나 입력하면 답을 읽습니다.`;
-    }
-    if(delivery === "session_closed") {
-        return `${answers} 저장했습니다. 올린 세션이 닫혀 있어, 다시 열면 읽습니다.`;
-    }
-    return `${answers} 저장했습니다. 올린 세션이 없어 전달하지는 못했습니다.`;
 }
 
 export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered, onBack }: ProposalViewProps) {
@@ -68,12 +56,29 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                 {open.failure != null
                     ? (
                         <>
-                            <InlineNotice tone="danger" title="시안을 열지 못했습니다">{open.failure}</InlineNotice>
+                            <InlineNotice tone="danger" title="자료를 열지 못했습니다">{open.failure}</InlineNotice>
                             <Button variant="secondary" size="sm" onPress={onBack}>목록으로</Button>
                         </>
                     )
-                    : <><Spinner size="sm" color="accent" /> 시안을 불러오는 중입니다.</>}
+                    : <><Spinner size="sm" color="accent" /> 자료를 불러오는 중입니다.</>}
             </div>
+        );
+    }
+
+    if(detail.kind === "explanation") {
+        // no decision has an empty title, so this key is the question's own
+        const questionKey = `${detail.id}\0`;
+        return (
+            <ExplanationView
+                key={detail.id}
+                open={open}
+                detail={detail}
+                poster={poster}
+                question={drafts[questionKey]?.comment ?? ""}
+                onQuestionChange={(comment) => onDraftsChange((all) => ({ ...all, [questionKey]: { choice: null, comment } }))}
+                onChanged={onAnswered}
+                onBack={onBack}
+            />
         );
     }
 
@@ -118,13 +123,7 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
             });
             open.replace(result.proposal);
             dropDrafts(keys);
-            const text = describeDelivery(result.delivery, result.to, chosen.length);
-            if(result.delivery === "sent") {
-                toast.success(text);
-            }
-            else {
-                toast.warning(text);
-            }
+            notifyDelivery(result.delivery, result.to, chosen.length > 1 ? `답 ${chosen.length}개를` : "답을");
             // the pressed button is gone with its card
             window.requestAnimationFrame(() => {
                 (cardsRef.current?.querySelector<HTMLElement>("[data-open-decision]") ?? cardsRef.current)?.focus({ preventScroll: true });

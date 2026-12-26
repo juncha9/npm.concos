@@ -1,8 +1,13 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { DOCUMENT_STYLES } from "../proposals/collect";
+import { DOCUMENT_CSS } from "./document-styles";
+import { readStaticAsset } from "./static-assets";
 import type { WebBoardBackend } from "./types";
 
 const ROUTE = "/proposals/";
+/** The console's own typeface, under this route since a proposal page may load from nowhere else. */
+const FONT_ROUTE = "/proposals/fonts/";
 
 /**
  * Serves the copied files of proposal pages. A page runs scripts an agent wrote, so it is shown
@@ -13,6 +18,36 @@ const ROUTE = "/proposals/";
  */
 export class ProposalPages {
     private readonly secret = randomBytes(32);
+    private documentCss: string | null = null;
+
+    constructor(private readonly staticDirectory: string) {}
+
+    /** Answers with the document look or a file of its typeface: the same for everyone, so without a key. */
+    private handleDocumentAsset(request: IncomingMessage, response: ServerResponse, url: URL): boolean {
+        let content: { type: string; body: string | Buffer } | null = null;
+        if(url.pathname == DOCUMENT_STYLES) {
+            if(this.documentCss == null) {
+                // the build names the font files by content; its style sheet is where the names are
+                const built = readStaticAsset(this.staticDirectory, "/assets/styles.css")?.body.toString("utf8") ?? "";
+                const faces = (built.match(/@font-face\s*\{[^}]*\}/g) ?? []).join("").replaceAll("url(/assets/", `url(${FONT_ROUTE}`);
+                this.documentCss = `${faces}${DOCUMENT_CSS}`;
+            }
+            content = { type: "text/css; charset=utf-8", body: this.documentCss };
+        }
+        else if(/^\/proposals\/fonts\/[\w.-]+\.woff2$/.test(url.pathname) == true) {
+            const font = readStaticAsset(this.staticDirectory, url.pathname.replace(FONT_ROUTE, "/assets/"));
+            content = font == null ? null : { type: font.contentType, body: font.body };
+        }
+        if(content == null || request.method != "GET") {
+            return false;
+        }
+        response.statusCode = 200;
+        response.setHeader("Content-Type", content.type);
+        response.setHeader("Access-Control-Allow-Origin", "*");
+        response.setHeader("Cache-Control", url.pathname == DOCUMENT_STYLES ? "no-cache" : "public, max-age=31536000, immutable");
+        response.end(content.body);
+        return true;
+    }
 
     private keyFor(versionId: number): string {
         return createHmac("sha256", this.secret).update(String(versionId)).digest("base64url");
@@ -26,6 +61,9 @@ export class ProposalPages {
     handle(request: IncomingMessage, response: ServerResponse, url: URL, backend: WebBoardBackend): boolean {
         if(url.pathname.startsWith(ROUTE) == false) {
             return false;
+        }
+        if(this.handleDocumentAsset(request, response, url) == true) {
+            return true;
         }
         const match = /^\/proposals\/(\d{1,15})\/([\w-]{43})\/(.+)$/.exec(url.pathname);
         let filePath: string | null = null;

@@ -392,13 +392,33 @@ export async function handleApiRequest(
             return true;
         }
 
-        // The one way words reach an agent from the browser: only as an answer to a decision its proposal asks for.
+        // The two ways words reach an agent from the browser: as an answer to a decision its proposal
+        // asks for, and as a question about an explanation it posted.
         const proposalAnswersMatch = /^\/api\/proposals\/([^/]+)\/answers$/.exec(pathname);
         if(method === "POST" && proposalAnswersMatch != null) {
             const proposalId = parsePositiveInteger(decodeSegment(proposalAnswersMatch[1]), "proposalId");
             const body = await readJsonBody(request);
             const answered = backend.answerProposal(proposalId, parseAnswers(body.answers));
             sendJson(response, 200, { ...answered, proposal: withPageAddresses(answered.proposal) });
+            return true;
+        }
+
+        const proposalReadingMatch = /^\/api\/proposals\/([^/]+)\/(questions|read)$/.exec(pathname);
+        if(method === "POST" && proposalReadingMatch != null) {
+            const proposalId = parsePositiveInteger(decodeSegment(proposalReadingMatch[1]), "proposalId");
+            const body = await readJsonBody(request);
+            if(proposalReadingMatch[2] === "questions") {
+                if(typeof body.question !== "string") {
+                    throw new BadRequestError("question must be a string.");
+                }
+                const asked = backend.askProposal(proposalId, body.question);
+                sendJson(response, 200, { ...asked, proposal: withPageAddresses(asked.proposal) });
+                return true;
+            }
+            if(Number.isSafeInteger(body.versionId) == false) {
+                throw new BadRequestError("versionId must be an integer.");
+            }
+            sendJson(response, 200, withPageAddresses(backend.confirmProposal(proposalId, body.versionId as number)));
             return true;
         }
 

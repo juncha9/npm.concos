@@ -120,6 +120,12 @@ export function DecisionCard({
             />
 
             <div className={styles.actions}>
+                {choice != null && (
+                    <Button variant="ghost" size="sm" className={styles.unpick} isDisabled={isLocked} data-action="unpick" onPress={() => onChoose(null)}>
+                        <Icon icon={ICONS.x} width={14} height={14} />
+                        선택 해제
+                    </Button>
+                )}
                 {answer != null && (
                     <Button variant="secondary" size="sm" isDisabled={isLocked} onPress={onCancelEdit}>취소</Button>
                 )}

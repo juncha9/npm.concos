@@ -9,6 +9,7 @@ import {
     MAX_PROPOSAL_DECISIONS,
     MAX_PROPOSAL_EXTRA_FILES,
     MAX_PROPOSAL_TITLE_LENGTH,
+    MAX_REPLY_LENGTH,
     MIN_DECISION_CHOICES,
 } from "./limits";
 import type { DecisionInput, ProposalStore } from "./proposal-store";
@@ -16,18 +17,18 @@ import type { DecisionInput, ProposalStore } from "./proposal-store";
 const PATH_LENGTH = 1000;
 const NUMBER: ValueSchema = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
 
-export const PROPOSAL_DESCRIPTION = "Mockup pages the user decides on. post: an HTML page with title and decisions; the user sees it in the concos console under 시안 검토, picks beside it and each answer reaches you as a message. update: a new version of id, after opinions or a change; it becomes yours, and a decision kept word for word keeps the user's choice. list: your project's with something open. read: one whole, with every version, answer and opinion. delete: one you posted by mistake, with its answers.";
+export const PROPOSAL_DESCRIPTION = "HTML pages the user sees in the concos console under 자료. post with decisions: a mockup the user decides on, picking beside it; each answer reaches you as a message. post without decisions: an explanation the user reads and may ask about, for what figures, tables or a comparison show better than chat, or when the user asks for one; a short answer belongs in chat. update: a new version of id, after opinions, a question or a change; it becomes yours, and a decision kept word for word keeps the user's choice. reply: your answer to a question, shown under it. list: your project's with something open. read: one whole, with every version, answer, opinion and question. delete: one you posted by mistake, with all of it.";
 
 export const PROPOSAL_PROPERTIES: Record<string, ValueSchema> = {
-    action: { type: "string", enum: ["post", "update", "list", "read", "delete"] },
-    id: { ...NUMBER, description: "The proposal, for update, read and delete." },
+    action: { type: "string", enum: ["post", "update", "reply", "list", "read", "delete"] },
+    id: { ...NUMBER, description: "The proposal, for every action but post and list." },
     title: { type: "string", maxLength: MAX_PROPOSAL_TITLE_LENGTH, description: "What the page is about, in a few words the user knows, in their language. Required to post." },
-    page: { type: "string", maxLength: PATH_LENGTH, description: "Absolute path of the HTML file. It is copied with the images, styles and scripts it names, from its folder or one beside it; nothing on other hosts loads. Required to post; with update, the same path when left out." },
+    page: { type: "string", maxLength: PATH_LENGTH, description: "Absolute path of the HTML file. It is copied with the images, styles and scripts it names, from its folder or one beside it; nothing on other hosts loads. An explanation needs no styles: without any, plain headings, paragraphs, tables, figures and inline SVG get the console's document look. Required to post; with update, the same path when left out." },
     decisions: {
         type: "array",
         minItems: 1,
         maxItems: MAX_PROPOSAL_DECISIONS,
-        description: "What the user is to decide, in the user's language. Required to post; with update, the same ones when left out, else the whole new list.",
+        description: "What the user is to decide, in the user's language. Leave out to post an explanation; with update, the same ones when left out, else the whole new list.",
         items: {
             type: "object",
             required: ["title", "choices"],
@@ -43,14 +44,16 @@ export const PROPOSAL_PROPERTIES: Record<string, ValueSchema> = {
     },
     files: { type: "array", maxItems: MAX_PROPOSAL_EXTRA_FILES, items: { type: "string", maxLength: PATH_LENGTH }, description: "Files or folders the page's scripts load by names built at run time, relative to the page. The rest is found by itself; the answer lists what is missing." },
     task: { ...NUMBER, description: "The task it belongs to; the one your card is on when left out." },
-    include_decided: { type: "boolean", description: "With list: decided ones too." },
+    question: { ...NUMBER, description: "With reply: the question's number, as its message names it." },
+    text: { type: "string", maxLength: MAX_REPLY_LENGTH, description: "With reply: the answer, plain text in the user's language. A later reply replaces it." },
+    include_decided: { type: "boolean", description: "With list: decided and read ones too." },
 };
 
 /** Runs one call of the `proposal` tool; `consoleOpen` tells whether the user can reach the console now. */
 export function runProposalTool(store: ProposalStore, agentId: string, values: Record<string, unknown>, consoleOpen: () => boolean): unknown {
     const args = values as {
-        action: "post" | "update" | "list" | "read" | "delete"; id?: number; title?: string; page?: string;
-        decisions?: DecisionInput[]; files?: string[]; task?: number; include_decided?: boolean;
+        action: "post" | "update" | "reply" | "list" | "read" | "delete"; id?: number; title?: string; page?: string;
+        decisions?: DecisionInput[]; files?: string[]; task?: number; question?: number; text?: string; include_decided?: boolean;
     };
     if(args.action == "list") {
         return store.list(agentId, args.include_decided == true);
@@ -80,13 +83,19 @@ export function runProposalTool(store: ProposalStore, agentId: string, values: R
             })),
         };
     }
+    if(args.action == "reply") {
+        if(args.question == null || args.text == null) {
+            throw new RoomError("reply needs id, question and text");
+        }
+        return store.reply(agentId, args.id!, args.question, args.text);
+    }
     if(args.action == "delete") {
         return store.delete(agentId, args.id!);
     }
     let result;
     if(args.action == "post") {
-        if(args.title == null || args.page == null || args.decisions == null) {
-            throw new RoomError("post needs title, page and decisions");
+        if(args.title == null || args.page == null) {
+            throw new RoomError("post needs title and page, and decisions when the user is to decide something");
         }
         result = store.post(agentId, { title: args.title, page: args.page, decisions: args.decisions, files: args.files, taskId: args.task ?? null });
     }

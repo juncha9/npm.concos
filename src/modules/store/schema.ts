@@ -516,4 +516,28 @@ export const SCHEMA_STEPS: readonly string[] = [
     -- like an answer to its own question. Null for every other message; older writers never name it.
     ALTER TABLE message ADD COLUMN proposal_id INTEGER;
     `,
+    `
+    -- A version without decisions is an explanation to read. When the user confirmed having read
+    -- this version; null until then. An answer that comes later makes it unread again.
+    ALTER TABLE proposal_version ADD COLUMN read_at TEXT;
+
+    -- What the user asked while reading an explanation, each with the agent's answer under it.
+    CREATE TABLE proposal_question (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        -- the version on screen when it was asked
+        version_id   INTEGER NOT NULL,
+        body         TEXT    NOT NULL,
+        asked_at     TEXT    NOT NULL,
+        -- null until answered; answered again, the last answer stays
+        answer       TEXT,
+        answered_at  TEXT,
+        answered_by  TEXT,
+
+        CONSTRAINT fk_proposal_question_version_id
+            FOREIGN KEY (version_id) REFERENCES proposal_version (id) ON DELETE CASCADE,
+        CONSTRAINT ck_proposal_question_answer CHECK ((answer IS NULL) = (answered_at IS NULL))
+    );
+
+    CREATE INDEX idx_proposal_question_version_id ON proposal_question (version_id);
+    `,
 ];

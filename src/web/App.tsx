@@ -42,7 +42,7 @@ import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
 import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
 import { AppModals } from "@/components/Modals/AppModals";
 import { ProposalHeader } from "@/components/ProposalsPanel/ProposalHeader";
-import { ProposalsList } from "@/components/ProposalsPanel/ProposalsList";
+import { isWaitingForUser, ProposalsList } from "@/components/ProposalsPanel/ProposalsList";
 import { ProposalView } from "@/components/ProposalsPanel/ProposalView";
 import { useOpenProposal } from "@/components/ProposalsPanel/useOpenProposal";
 import { ResizableInspector } from "@/components/ResizableInspector/ResizableInspector";
@@ -671,7 +671,7 @@ export function App() {
             }
         }
         setActiveTab(tab);
-        // pressed while a proposal is open, 시안 검토 leads back to the list
+        // pressed while a proposal is open, 자료 leads back to the list
         setOpenProposalId(null);
         if(SETTINGS_DATA_TABS.includes(tab)) {
             void refreshSettingsData();
@@ -856,7 +856,7 @@ export function App() {
                     ? `f:${selectedFile.path}`
                     : null;
 
-    const pendingProposals = (proposalList?.proposals ?? []).filter((proposal) => proposal.state === "pending");
+    const waitingProposals = (proposalList?.proposals ?? []).filter(isWaitingForUser);
     const isProposalOpen = openProposalId != null;
 
     let inspectorEmptyState: "none" | "loading" | "missing" = "none";
@@ -891,7 +891,7 @@ export function App() {
                         agents: derived.scopedLive.length,
                         agentsBlocked: derived.agentMetrics.blocked,
                         tasks: derived.scopedTasks.filter((t) => t.status !== "done").length,
-                        proposals: pendingProposals.length,
+                        proposals: waitingProposals.length,
                         messages: overview?.message_count ?? (overview?.messages.length ?? 0),
                         unreadMessages: overview?.unread_for_person ?? 0,
                     }}
@@ -916,11 +916,11 @@ export function App() {
                                         try {
                                             await apiRequest(`/api/proposals/${proposalId}`, { method: "DELETE" });
                                             setOpenProposalId(null);
-                                            showToast("시안을 삭제했습니다.");
+                                            showToast("자료를 삭제했습니다.");
                                             await refreshProposals();
                                         }
                                         catch(err) {
-                                            setActionError(`시안을 삭제하지 못했습니다. ${describeFailure(err)}`);
+                                            setActionError(`자료를 삭제하지 못했습니다. ${describeFailure(err)}`);
                                         }
                                     }}
                                 />
