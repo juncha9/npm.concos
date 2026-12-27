@@ -42,7 +42,7 @@ export const PROPOSAL_PROPERTIES: Record<string, ValueSchema> = {
             },
         },
     },
-    files: { type: "array", maxItems: MAX_PROPOSAL_EXTRA_FILES, items: { type: "string", maxLength: PATH_LENGTH }, description: "Files or folders the page's scripts load by names built at run time, relative to the page. The rest is found by itself; the answer lists what is missing." },
+    files: { type: "array", maxItems: MAX_PROPOSAL_EXTRA_FILES, items: { type: "string", maxLength: PATH_LENGTH }, description: "Files or folders to bring besides, relative to the page. Most are found by themselves, also images whose names scripts put together from a folder and a value. The answer lists what is missing, * standing for the value: name the folder here and update, or the user sees broken images." },
     task: { ...NUMBER, description: "The task it belongs to; the one your card is on when left out." },
     question: { ...NUMBER, description: "With reply: the question's number, as its message names it." },
     text: { type: "string", maxLength: MAX_REPLY_LENGTH, description: "With reply: the answer, plain text in the user's language. A later reply replaces it." },

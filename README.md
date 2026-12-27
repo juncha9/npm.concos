@@ -757,8 +757,9 @@ The tool has six actions.
 ```
 
 The page is copied with the images, styles, scripts and pages it names, from its
-folder or one beside it, up to 64 MB. Name in `files` what its scripts load by
-names built at run time. The answer lists what is `missing` and what is
+folder or one beside it, up to 64 MB. Images whose names a script puts together
+(`'shots/k' + number + '.webp'`) are found by the fixed part of the name. Name
+anything else in `files`. The answer lists what is `missing` and what is
 `external`: nothing on another host loads.
 
 An explanation needs no styles. Without any of its own, plain headings, paragraphs,

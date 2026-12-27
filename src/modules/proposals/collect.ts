@@ -29,6 +29,11 @@ export const PAGE_FILE_TYPES: Record<string, string> = {
     ".wav": "audio/wav",
 };
 
+/** Extensions of the images, video and sound among them, without the dot. */
+const MEDIA_EXTENSIONS = Object.entries(PAGE_FILE_TYPES)
+    .filter(([, type]) => /^(?:image|video|audio)\//.test(type) == true)
+    .map(([extension]) => extension.slice(1));
+
 export interface CollectedFile {
     /** Path under the collected root with `/`, as the page's own relative links reach it. */
     path: string;
@@ -40,7 +45,7 @@ export interface CollectedPage {
     /** The page itself, one of `files`. */
     page: string;
     files: CollectedFile[];
-    /** References as written that lead to no file that can be copied: they will not show. */
+    /** References as written that lead to no file that can be copied: they will not show. A `*` stands for what a script fills in. */
     missing: string[];
     /** Addresses on other hosts the page loads from; the console's page view reaches none. */
     external: string[];
@@ -51,6 +56,15 @@ interface References {
     asked: string[];
     /** File names in script text: taken when the file is there, ignored otherwise. */
     mentioned: string[];
+    /** The fixed parts of names scripts put together at run time. */
+    built: BuiltName[];
+}
+
+interface BuiltName {
+    /** The part before the first value, e.g. `shots/k`; empty when the name starts with a value. */
+    start: string;
+    /** The ending after the values, e.g. `.webp`; empty when none follows. */
+    extension: string;
 }
 
 /** Where the console serves the look of a page that brings no styles, under the one path such a page may load from. */
@@ -59,6 +73,12 @@ export const DOCUMENT_STYLES = "/proposals/document.css";
 const REMOTE = /^(?:https?:)?\/\//i;
 const OTHER_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const SCRIPT_FILE_NAME = /["'`]([^"'`\s<>${}]{1,300}\.(?:css|js|mjs|json|svg|png|jpe?g|webp|gif|avif|woff2?|ttf|otf|mp4|webm|mp3|wav))(?:[?#][^"'`]*)?["'`]/gi;
+
+const MEDIA = MEDIA_EXTENSIONS.join("|");
+/** `'shots/k' + number + '.webp'` or `shots/${name}.webp`: a path cut off by a quote or a value, and the ending it gets. */
+const BUILT_PATH = new RegExp(`(?:^|["'\`(=\\s])([^\\s"'\`<>(){}$=:;,?#]{0,300}/[^\\s"'\`<>(){}$=:;,?#/]{0,100})(?:["'\`](?=(?:\\s*\\+[^;\\n]{0,120}?\\.(${MEDIA})\\b)?)|\\$\\{(?=(?:[^;\\n]{0,120}?\\.(${MEDIA})\\b)?))`, "gi");
+/** `name + '.webp'` or `${name}.webp`: an ending that follows a value. */
+const BUILT_ENDING = new RegExp(`(?:\\+\\s*["'\`][\\w.-]{0,100}|\\$\\{[^}]{0,200}\\}[\\w.-]{0,100}|["'\`])\\.(${MEDIA})\\b`, "gi");
 
 function cssReferences(text: string): string[] {
     const found: string[] = [];
@@ -75,13 +95,37 @@ function scriptReferences(text: string): string[] {
     return [...text.matchAll(SCRIPT_FILE_NAME)].map((match) => match[1]);
 }
 
+/**
+ * What can be known of the names a script puts together at run time. Once it does, every word in
+ * quotes may be the folder it joins in (`const FOLDER = "shots"`), so those count as starts too.
+ */
+function builtNames(text: string): BuiltName[] {
+    const found: BuiltName[] = [];
+    for(const match of text.matchAll(BUILT_PATH)) {
+        const extension = match[2] ?? match[3];
+        found.push({ start: match[1], extension: extension == null ? "" : `.${extension}` });
+    }
+    const endings = new Set([...text.matchAll(BUILT_ENDING)].map((match) => `.${match[1].toLowerCase()}`));
+    if(endings.size > 0) {
+        for(const match of text.matchAll(/["'`]([\w./-]{0,99}[\w.-])(?=["'`])/g)) {
+            found.push({ start: `${match[1]}/`, extension: "" });
+        }
+    }
+    for(const extension of endings) {
+        found.push({ start: "", extension: extension });
+    }
+    return found;
+}
+
 function htmlReferences(html: string): References {
     const mentioned: string[] = [];
+    const built: BuiltName[] = [];
     // a script's own text can hold markup with names still to be filled in; read it as script
     const markup = html
         .replace(/<!--[\s\S]*?-->/g, "")
         .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi, (_whole, open: string, body: string, close: string) => {
             mentioned.push(...scriptReferences(body));
+            built.push(...builtNames(body));
             return `${open}${close}`;
         });
     const asked = cssReferences(markup.replaceAll("&quot;", "\""));
@@ -96,9 +140,14 @@ function htmlReferences(html: string): References {
             else if(key == "srcset") {
                 asked.push(...value.split(/,\s+/).map((part) => part.trim().split(/\s+/)[0]));
             }
+            else if(/^(?:on|data-)/.test(key) == true) {
+                // an event's script, or a name a script reads from the element
+                mentioned.push(...scriptReferences(`"${value}"`));
+                built.push(...builtNames(value));
+            }
         }
     }
-    return { asked: asked, mentioned: mentioned };
+    return { asked: asked, mentioned: mentioned, built: built };
 }
 
 function referencesOf(file: string, text: string): References {
@@ -107,12 +156,12 @@ function referencesOf(file: string, text: string): References {
         return htmlReferences(text);
     }
     if(extension == ".css") {
-        return { asked: cssReferences(text), mentioned: [] };
+        return { asked: cssReferences(text), mentioned: [], built: [] };
     }
     if(extension == ".js" || extension == ".mjs") {
-        return { asked: [], mentioned: scriptReferences(text) };
+        return { asked: [], mentioned: scriptReferences(text), built: builtNames(text) };
     }
-    return { asked: [], mentioned: [] };
+    return { asked: [], mentioned: [], built: [] };
 }
 
 /**
@@ -148,6 +197,29 @@ function allowedFile(root: string, file: string): string | null {
     }
 }
 
+/** Images, video and sound in the folder whose path from it begins with `start`; in folders below only when `deep`. */
+function mediaIn(folder: string, start: string, deep: boolean): string[] {
+    const found: string[] = [];
+    const walk = (inside: string): void => {
+        for(const entry of fs.readdirSync(path.join(folder, inside), { withFileTypes: true })) {
+            const name = `${inside}${entry.name}`;
+            if(found.length > MAX_VERSION_FILES || entry.name.startsWith(".") == true || name.toLowerCase().startsWith(start.toLowerCase()) == false) {
+                continue;
+            }
+            if(entry.isDirectory() == true) {
+                if(deep == true) {
+                    walk(`${name}/`);
+                }
+            }
+            else if(MEDIA_EXTENSIONS.includes(path.extname(entry.name).slice(1).toLowerCase()) == true) {
+                found.push(path.join(folder, name));
+            }
+        }
+    };
+    walk("");
+    return found;
+}
+
 /**
  * The page and every file it needs to look as it does on disk. Files may lie in the page's folder
  * or beside it, one folder up at most, so a page cannot pull in the rest of the disk.
@@ -156,6 +228,7 @@ function allowedFile(root: string, file: string): string | null {
  *  1) Resolve the page and the root its files may lie under
  *  2) Follow references from the page through its style sheets, scripts and framed pages
  *  3) Add the files and folders named beside it
+ *  4) Add the images whose names scripts put together, found by the parts that are fixed
  */
 export function collectPage(pagePath: string, extraPaths: string[] = []): CollectedPage {
     // (1) Page and root
@@ -179,6 +252,7 @@ export function collectPage(pagePath: string, extraPaths: string[] = []): Collec
     const external = new Set<string>();
     let totalBytes = 0;
     const queue: string[] = [];
+    const built = new Map<string, BuiltName & { from: string }>();
 
     const add = (real: string): void => {
         const key = path.relative(root, real).replaceAll(path.sep, "/");
@@ -235,6 +309,9 @@ export function collectPage(pagePath: string, extraPaths: string[] = []): Collec
         for(const reference of references.mentioned) {
             follow(from, reference, false);
         }
+        for(const name of references.built) {
+            built.set(`${from}|${name.start}|${name.extension}`, { ...name, from: from });
+        }
     }
 
     // (3) Named beside it
@@ -262,6 +339,36 @@ export function collectPage(pagePath: string, extraPaths: string[] = []): Collec
         addNamed(target);
         if(files.size == before && allowedFile(root, target) == null) {
             missing.add(extra);
+        }
+    }
+
+    // (4) Names put together at run time
+    for(const name of built.values()) {
+        const cut = name.start.lastIndexOf("/") + 1;
+        const folder = path.resolve(name.from, name.start.slice(0, cut));
+        const inside = path.relative(root, folder);
+        let found: string[] = [];
+        if(name.start.startsWith("/") == false && inside.startsWith("..") == false && path.isAbsolute(inside) == false
+            && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() == true) {
+            // the page's own folder and the one above can hold a whole project: only what lies directly there
+            const deep = folder != root && folder != pageFolder;
+            found = mediaIn(folder, name.start.slice(cut), deep)
+                .filter((file) => cut > 0 || path.extname(file).toLowerCase() == name.extension)
+                .map((file) => allowedFile(root, file))
+                .filter((file) => file != null);
+        }
+        const fresh = found.filter((file) => files.has(path.relative(root, file).replaceAll(path.sep, "/")) == false);
+        const bytes = fresh.reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        const pattern = `${name.start}*${name.extension}`;
+        if(totalBytes + bytes > MAX_VERSION_BYTES || files.size + fresh.length > MAX_VERSION_FILES) {
+            // a guess must not refuse a page that may not need all of them
+            missing.add(`${pattern} (too many to copy by guess; name the ones it shows in files)`);
+            continue;
+        }
+        fresh.forEach(add);
+        const shown = cut > 0 ? found.length > 0 : [...files.keys()].some((file) => file.toLowerCase().endsWith(name.extension));
+        if(shown == false && name.extension != "" && PAGE_FILE_TYPES[path.extname(name.start).toLowerCase()] == null) {
+            missing.add(pattern);
         }
     }
 

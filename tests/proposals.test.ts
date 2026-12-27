@@ -82,6 +82,43 @@ describe("collecting a page", () => {
         expect(collected.external).toEqual(["https://cdn.example.com/x.js"]);
     });
 
+    it("takes the images whose names a script puts together", () => {
+        for(const name of ["shots/k01.webp", "shots/k02.webp", "shots/ko/one.png", "shots/k.txt", "shots/other.webp", "thumbs/a.png", "faces/b.png", "alone.gif"]) {
+            write(`mock/${name}`, name);
+        }
+        write("mock/index.html", `<button data-full="faces/b.png">Open</button><script>
+            const FOLDER = "thumbs";
+            show('shots/k' + two(number) + '.webp');
+            show(\`\${FOLDER}/\${name}.png\`);
+            show(name + ".gif");
+        </script>`);
+        const collected = collectPage(page);
+        expect(collected.files.map((file) => file.path).sort()).toEqual([
+            "mock/alone.gif", "mock/faces/b.png", "mock/index.html", "mock/late.png",
+            "mock/shots/k01.webp", "mock/shots/k02.webp", "mock/shots/ko/one.png", "mock/thumbs/a.png",
+        ]);
+        expect(collected.missing).toEqual([]);
+    });
+
+    it("tells of names put together that lead to no image, and takes none from further away", () => {
+        fs.mkdirSync(path.join(directory, "far"));
+        fs.writeFileSync(path.join(directory, "far", "k1.webp"), "x");
+        write("mock/index.html", `<script>show('gone/k' + number + '.webp'); show('../../far/k' + number + '.webp'); load('text/html');</script>`);
+        const collected = collectPage(page);
+        expect(collected.files.map((file) => file.path)).toEqual(["mock/index.html"]);
+        expect(collected.missing.sort()).toEqual(["*.webp", "../../far/k*.webp", "gone/k*.webp"]);
+    });
+
+    it("leaves guessed images out rather than refuse a page over the limit", () => {
+        write("mock/index.html", `<script>show('shots/' + name + '.png')</script>`);
+        write("mock/shots/huge.png", "x");
+        fs.truncateSync(path.join(project, "mock", "shots", "huge.png"), 65 * 1024 * 1024);
+        const collected = collectPage(page);
+        expect(collected.files.map((file) => file.path)).toEqual(["mock/index.html", "mock/late.png"]);
+        expect(collected.missing[0]).toContain("shots/*.png (too many");
+        expect(() => collectPage(page, ["shots"])).toThrow(/more than 64 MB/);
+    });
+
     it("refuses a page that is not an HTML file named by its full path", () => {
         expect(() => collectPage("mock/index.html")).toThrow(/absolute path/);
         expect(() => collectPage(path.join(project, "none.html"))).toThrow(/no file at/);

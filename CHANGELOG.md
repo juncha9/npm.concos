@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.10.1] - 2026-12-27
+
+### Fixed
+
+- **자료: images no longer come up broken when a script puts their names together.** A page that builds a name like `'shots/k' + number + '.webp'` was copied without those images, and nobody was told. They are now found by the fixed part of the name and copied with the page.
+  - File names in `data-` attributes and in event attributes are found too.
+  - A name that leads to no image is listed as `missing` in the answer to the agent, so it can post the page again.
+
 ## [1.10.0] - 2026-12-27
 
 ### Added
