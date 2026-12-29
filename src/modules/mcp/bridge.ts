@@ -1,4 +1,4 @@
-import { HEARTBEAT_INTERVAL_MS } from "../../_defs";
+import { HEARTBEAT_INTERVAL_MS, SHARED_FLAG } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { compareVersions, CONCOS_VERSION } from "../../_libs/version";
@@ -44,6 +44,9 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
         }
     }
 
+    // read from the command line, which a newer bridge taking over in this process still sees
+    const shared = process.argv.slice(2).includes(SHARED_FLAG);
+
     let ipcClient: IpcClient | null = null;
     let sessionId: string | null = null;
     let connectPromise: Promise<void> | null = null;
@@ -68,6 +71,7 @@ export async function runBridge(options: { takeover?: TakeoverInput; dataDirecto
                 cwd: process.cwd(),
                 initializeParams: initializeParams,
                 resumeSessionId: sessionId ?? undefined,
+                shared: shared,
                 lastHandle: lastHandle,
                 joinedAgentIds: joinedAgentIds,
                 toldToRecord: toldToRecord,

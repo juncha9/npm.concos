@@ -11,6 +11,7 @@ import { AgentStatusTag, HelpPopover } from "@/components/StatusTag/StatusTag";
 import { DecisionCard } from "./DecisionCard";
 import { notifyDelivery } from "./delivery";
 import { ExplanationView } from "./ExplanationView";
+import { PageFrame } from "./PageFrame";
 import type { OpenProposal } from "./useOpenProposal";
 import styles from "./ProposalView.module.scss";
 
@@ -157,13 +158,13 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                 {shown !== newest && (
                     <p className={styles.old_band}>지난 버전입니다. 답은 새 버전에 남습니다.</p>
                 )}
-                <iframe
-                    key={shown.id}
-                    ref={frameRef}
-                    className={styles.frame}
+                <PageFrame
+                    key={shown.url}
+                    url={shown.url}
+                    anchor={shown === newest ? anchor : ""}
                     title={`시안: ${detail.title} (버전 ${shown.number})`}
-                    sandbox="allow-scripts"
-                    src={shown === newest && anchor !== "" ? `${shown.url}#${encodeURIComponent(anchor)}` : shown.url}
+                    frameRef={frameRef}
+                    onRetry={open.reload}
                 />
             </div>
 

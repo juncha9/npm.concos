@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { SHARED_HOME_NAME } from "../../_defs";
 import { $logger } from "../../_libs/logger";
+import { resolveDataDirectory } from "../../_libs/paths";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { codexThreadOf } from "../hooks/adapters/codex";
 import { isRunning } from "../hooks/watch";
 import { InstructionsUpdate } from "../mcp/instructions-update";
-import { createRoomTools, SERVER_INSTRUCTIONS } from "../mcp/room-tools";
+import { createRoomTools, SERVER_INSTRUCTIONS, SHARED_INSTRUCTIONS } from "../mcp/room-tools";
 import type { ProposalToolContext, ToolSession } from "../mcp/room-tools";
 import type { ToolDefinition, ToolResult } from "../mcp/stdio-server";
 import { checkArguments } from "../mcp/tool-schema";
@@ -51,6 +55,8 @@ export interface McpOpenInput {
     cwd?: string | null;
     initializeParams?: Record<string, unknown> | null;
     resumeSessionId?: string;
+    /** One connection serves all conversations of an app (`concos mcp --shared`). */
+    shared?: boolean;
     lastHandle?: string | null;
     joinedAgentIds?: string[];
     toldToRecord?: string[];
@@ -114,9 +120,14 @@ export class McpRouter {
         private readonly eventBus: EventBus,
         private readonly extraModules: McpExtraModuleProvider | null = null,
         private readonly proposals: ProposalToolContext | null = null,
+        /** The project folder of conversations that have none, on a shared connection. */
+        private readonly sharedHome: string = path.join(resolveDataDirectory(), SHARED_HOME_NAME),
     ) {}
 
-    private buildInstructions(): string {
+    private buildInstructions(shared = false): string {
+        if(shared == true) {
+            return [SERVER_INSTRUCTIONS, SHARED_INSTRUCTIONS].join("\n\n");
+        }
         const extra = this.extraModules?.getInstructions() ?? [];
         if(extra.length == 0) {
             return SERVER_INSTRUCTIONS;
@@ -125,7 +136,8 @@ export class McpRouter {
     }
 
     private resolveSessionTools(entry: McpSessionEntry): { tools: ToolDefinition[]; runners: Map<string, McpToolRunner> } {
-        if(this.extraModules == null) {
+        // docs and env tools find their project from the connection, which a shared one does not tell
+        if(this.extraModules == null || entry.session.shared != null) {
             return { tools: entry.roomTools, runners: entry.roomRunners };
         }
         const extra = this.extraModules.getTools(entry.context);
@@ -171,11 +183,15 @@ export class McpRouter {
             if(input.cwd != null && input.cwd.trim() != "") {
                 existing.cwd = input.cwd.trim();
             }
-            return { sessionId: existing.sessionId, version: CONCOS_VERSION, instructions: this.buildInstructions() };
+            return { sessionId: existing.sessionId, version: CONCOS_VERSION, instructions: this.buildInstructions(existing.session.shared != null) };
         }
 
         const logger = $logger.child({ context: "mcp-router", session_id: sessionId });
-        const instructions = this.buildInstructions();
+        const shared = input.shared == true;
+        if(shared == true) {
+            fs.mkdirSync(this.sharedHome, { recursive: true });
+        }
+        const instructions = this.buildInstructions(shared);
         const seenInstructions = input.seenInstructions !== undefined ? input.seenInstructions : instructions;
         const instructionsUpdate = new InstructionsUpdate({
             current: instructions,
@@ -187,7 +203,8 @@ export class McpRouter {
         const joinedAgentIds = new Set<string>(input.joinedAgentIds ?? []);
         const agentsToldToRecord = new Set<string>(input.toldToRecord ?? []);
         const session: ToolSession = {
-            lastHandle: input.lastHandle ?? null,
+            shared: shared == true ? { homeDirectory: this.sharedHome } : undefined,
+            lastHandle: shared == true ? null : input.lastHandle ?? null,
             callThread: null,
             joinedAgentIds: joinedAgentIds,
             agentsToldToRecord: agentsToldToRecord,
@@ -198,7 +215,7 @@ export class McpRouter {
         const normalizedCwd = typeof input.cwd == "string" && input.cwd.trim() != "" ? input.cwd.trim() : null;
         const entry: McpSessionEntry = {
             sessionId: sessionId,
-            clientPid: input.clientPid ?? null,
+            clientPid: shared == true ? null : input.clientPid ?? null,
             cwd: normalizedCwd,
             initializeParams: input.initializeParams ?? null,
             session: session,
@@ -260,7 +277,7 @@ export class McpRouter {
         (entry as { context: McpSessionContext }).context = context;
         this.sessions.set(sessionId, entry);
 
-        if(joinedAgentIds.size > 0) {
+        if(joinedAgentIds.size > 0 && shared == false) {
             try {
                 this.store.heartbeat([...joinedAgentIds], CONCOS_VERSION);
             }
@@ -353,6 +370,10 @@ export class McpRouter {
         const allJoined = new Set<string>();
         const liveClientPids = new Set<number>();
         for(const entry of this.sessions.values()) {
+            // an app stays open for days after a conversation is over: there only its own calls keep a card live
+            if(entry.session.shared != null) {
+                continue;
+            }
             for(const agentId of entry.session.joinedAgentIds) {
                 allJoined.add(agentId);
             }
@@ -411,7 +432,7 @@ export class McpRouter {
                     protocolVersion: protocolVersion,
                     capabilities: { tools: { listChanged: true } },
                     serverInfo: { name: "concos", version: CONCOS_VERSION },
-                    instructions: this.buildInstructions(),
+                    instructions: this.buildInstructions(entry.session.shared != null),
                 },
             });
             return;

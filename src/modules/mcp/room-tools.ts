@@ -107,6 +107,19 @@ export const SERVER_INSTRUCTIONS = [
     "Messages expire within 48 hours; read ones can expire after an hour. Record settled decisions, contracts, and plans in their owning project docs and cite the path in references. Call leave when your task is done.",
 ].join("\n");
 
+/**
+ * Goes after the instructions of a shared connection. The join description repeats the part a
+ * conversation cannot do without, since an app may not pass a server's instructions on.
+ */
+export const SHARED_INSTRUCTIONS = [
+    "This app runs all its conversations over one concos connection, so concos cannot tell them apart by itself. Join once in each conversation, named after what it is about, and pass the handle join returned on every later call. When this conversation already has a handle, use it instead of joining again; never use one from another conversation.",
+    "working_directory may be left out when the conversation has no project folder. Nothing wakes this conversation: messages to it wait until the user writes here again, so read them then.",
+].join("\n");
+
+const SHARED_JOIN_NOTE = "All conversations of this app share one connection: join once per conversation, name the card after what the conversation is about, and pass the returned handle on every later call here.";
+const SHARED_HANDLE_PROPERTY: ValueSchema = { type: "string", description: "Handle join returned in this conversation. Join first if it has none." };
+const SHARED_DIRECTORY_PROPERTY: ValueSchema = { type: "string", minLength: 1, maxLength: MAX_PATH_LENGTH, description: "Absolute path of the project folder this conversation is about. Leave out when there is none." };
+
 const HANDLE_PROPERTY: ValueSchema = { type: "string", description: "Handle from join. Omit to use the last one joined in this session." };
 
 /** Carried by an agent's first answer in a session: the thread goes, so what it settled belongs in the docs. */
@@ -122,7 +135,13 @@ const POSITIVE_INTEGER = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE
  * a `concos tool` run holds one for its single call, so there the handle comes with every call.
  */
 export interface ToolSession {
-    /** The handle of the last join here; a call that names none uses it. */
+    /**
+     * Set when one connection serves all conversations of an app (Claude Desktop). A call must then
+     * name its handle: the last join may be another conversation's. `homeDirectory` stands in for
+     * the folder a conversation does not have.
+     */
+    shared?: { homeDirectory: string };
+    /** The handle of the last join here; a call that names none uses it. Always null when `shared`. */
     lastHandle: string | null;
     /** The Codex thread the current tool call named. */
     callThread: string | null;
@@ -138,6 +157,33 @@ export interface ToolSession {
 export interface ProposalToolContext {
     store: ProposalStore;
     consoleOpen: () => boolean;
+}
+
+/** A tool as a shared connection offers it: the handle is required, and join asks for one card per conversation. */
+function forSharedConnection(definition: ToolDefinition): ToolDefinition {
+    const schema = definition.inputSchema;
+    if(definition.name == "join") {
+        return {
+            ...definition,
+            description: `${SHARED_JOIN_NOTE} ${definition.description}`,
+            inputSchema: {
+                ...schema,
+                properties: { ...schema.properties, working_directory: SHARED_DIRECTORY_PROPERTY },
+                required: (schema.required ?? []).filter((name) => name != "working_directory"),
+            },
+        };
+    }
+    if(Object.hasOwn(schema.properties, "handle") == false) {
+        return definition;
+    }
+    return {
+        ...definition,
+        inputSchema: {
+            ...schema,
+            properties: { ...schema.properties, handle: SHARED_HANDLE_PROPERTY },
+            required: ["handle", ...(schema.required ?? [])],
+        },
+    };
 }
 
 /** The room's tools and what runs each: the same set whether a call comes over MCP or from the command line. */
@@ -194,7 +240,7 @@ export function createRoomTools(store: RoomStore, session: ToolSession, proposal
     const tools: ToolDefinition[] = [];
     const runners = new Map<string, (values: Record<string, unknown>) => ToolResult>();
     const registerTool = (definition: ToolDefinition, run: (values: Record<string, unknown>) => ToolResult): void => {
-        tools.push(definition);
+        tools.push(session.shared == null ? definition : forSharedConnection(definition));
         runners.set(definition.name, run);
     };
 
@@ -236,16 +282,20 @@ export function createRoomTools(store: RoomStore, session: ToolSession, proposal
             resume_handle: { type: "string", description: "Handle from an earlier join, to come back as the same agent." },
         }, ["display_name", "client", "working_directory"]),
     }, (values) => runTool("join", () => {
-        const args = values as { display_name: string; client: string; working_directory: string; workspace_root?: string; resume_handle?: string };
+        const args = values as { display_name: string; client: string; working_directory?: string; workspace_root?: string; resume_handle?: string };
+        // only a shared connection's schema lets the folder be left out
+        const workingDirectory = args.working_directory ?? session.shared?.homeDirectory ?? "";
         const result = store.join({
             displayName: args.display_name,
             client: args.client,
-            workingDirectory: args.working_directory,
+            workingDirectory: workingDirectory,
             workspaceRoot: args.workspace_root ?? null,
             resumeHandle: args.resume_handle ?? null,
             concosVersion: CONCOS_VERSION,
         });
-        session.lastHandle = result.handle;
+        if(session.shared == null) {
+            session.lastHandle = result.handle;
+        }
         toolAgentId = result.agent_id;
         session.joinedAgentIds.add(result.agent_id);
         const idleWake = buildIdleWakeHint(result.agent_id);

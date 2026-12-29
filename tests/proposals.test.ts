@@ -352,6 +352,14 @@ describe("proposal pages in the console", () => {
         expect((await fetch(address.replace(key, wrongKey))).status).toBe(404);
         expect((await fetch(address.replace(`/${version}/`, `/${Number(version) + 1}/`))).status).toBe(404);
 
+        // the console asks with HEAD, and tells an address that is wrong from a copy that is gone
+        expect((await fetch(address, { method: "HEAD" })).status).toBe(200);
+        expect((await fetch(address.replace(key, wrongKey), { method: "HEAD" })).status).toBe(404);
+        const copies = path.join(dataDirectory, "proposals", "files");
+        fs.renameSync(copies, `${copies}-away`);
+        expect((await fetch(address, { method: "HEAD" })).status).toBe(410);
+        fs.renameSync(`${copies}-away`, copies);
+
         const answer = (answers: unknown, extra: Record<string, string> = {}) =>
             fetch(`${base}/api/proposals/1/answers`, { method: "POST", headers: { ...headers, ...extra }, body: JSON.stringify({ answers }) });
         const good = [{ decisionId: detail.versions[0].decisions[0].id, choice: 1, comment: "" }];

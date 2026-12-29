@@ -6,7 +6,7 @@ import { parseArgs } from "node:util";
 import { applyEdits, getNodeValue, modify, parseTree } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
-import { NODE_FLAGS, SETTINGS_BACKUP_RETENTION_MS, SHARED_ROOM, WAKE_IDLE_MS, WAKE_WATCH_MS } from "../../_defs";
+import { NODE_FLAGS, SETTINGS_BACKUP_RETENTION_MS, SHARED_FLAG, SHARED_ROOM, WAKE_IDLE_MS, WAKE_WATCH_MS } from "../../_defs";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { getHostAdapter } from "../hooks/adapters";
 import { OPENCODE_PLUGIN_VERSION, parseOpenCodePluginHeader, renderOpenCodePlugin } from "../hooks/opencode-plugin";
@@ -40,6 +40,8 @@ const ANTIGRAVITY_HOOK_NAME = "concos";
 const SETTINGS_RENAME_RETRY_LIMIT_MS = 2000;
 const SETTINGS_RENAME_RETRY_DELAY_MS = 25;
 const CODEX_HOOK_TRUST_NOTE = "Codex runs new or changed hooks only after you trust them: open /hooks in Codex.";
+/** Claude Desktop reads its servers only when it starts, and closing its window leaves it running. */
+export const DESKTOP_RESTART_NOTE = "Claude Desktop reads this when it starts: quit it completely (closing the window is not enough), then open it again.";
 export const UPDATED_MESSAGE = "Registration updated. Sessions started from now on use it; restart running sessions to switch.";
 
 /** What a client runs to start concos: the program, and what goes before concos's own arguments. */
@@ -74,6 +76,26 @@ function currentLaunch(): Launch {
     }
     return { command: process.execPath, args: [...NODE_FLAGS, path.resolve(script)] };
 }
+
+/**
+ * What Claude Desktop runs: node itself, by full path, since an app opened from the desktop does
+ * not have a terminal's PATH, and since `--shared` is the Node bridge's option. The app starts one
+ * server for all its conversations, so the native shim's smaller size would not matter here.
+ */
+function desktopLaunch(): Launch {
+    let script = process.argv[1] ?? "";
+    if(isConcosScript(script) == false) {
+        // the link npm makes on macOS and Linux
+        try { script = fs.realpathSync(script); }
+        catch { /* not a file: the command below */ }
+    }
+    if(isConcosScript(script) == false || fs.existsSync(script) == false || script.split(/[\\/]/).includes("_npx")) {
+        return { command: "concos", args: [] };
+    }
+    return { command: process.execPath, args: [...NODE_FLAGS, path.resolve(script)] };
+}
+
+const launchFor = (host: string) => host == "claude-desktop" ? desktopLaunch() : currentLaunch();
 
 const isConcosScript = (file: string) => path.basename(file) == "cli.js" && path.basename(path.dirname(file)) == "dist" && /concos/i.test(file);
 
@@ -172,6 +194,46 @@ function opencodeFileHasConcos(file: string): boolean {
     }
 }
 
+/**
+ * The folder Claude Desktop keeps its settings in. On Windows it depends on how and when the app
+ * was installed: `Claude-Data\\<package>` for the packaged app (seen in 20.3155), `Claude` under
+ * roaming data for the classic installer, or the package's own copy of that for earlier packaged
+ * versions. A folder the app moved out of carries a `.user-data-left` mark. When several are left,
+ * the settings written last are the ones in use.
+ */
+function claudeDesktopDirectory(home?: string): string {
+    const base = home ?? os.homedir();
+    if(process.platform == "darwin") {
+        return path.join(base, "Library", "Application Support", "Claude");
+    }
+    if(process.platform != "win32") {
+        const xdg = home == null ? process.env.XDG_CONFIG_HOME?.trim() : undefined;
+        return path.join(xdg ? path.resolve(xdg) : path.join(base, ".config"), "Claude");
+    }
+    const local = (home == null ? process.env.LOCALAPPDATA : undefined) ?? path.join(base, "AppData", "Local");
+    const roaming = (home == null ? process.env.APPDATA : undefined) ?? path.join(base, "AppData", "Roaming");
+    const entriesOf = (directory: string): string[] => {
+        try { return fs.readdirSync(directory); }
+        catch { return []; }
+    };
+    const packages = (directory: string) => entriesOf(directory).filter((name) => /^claude_[0-9a-z]+$/i.test(name));
+    const classic = path.join(roaming, "Claude");
+    const inUse = [
+        ...packages(path.join(local, "Claude-Data")).map((name) => path.join(local, "Claude-Data", name)),
+        classic,
+        ...packages(path.join(local, "Packages")).map((name) => path.join(local, "Packages", name, "LocalCache", "Roaming", "Claude")),
+    ].filter((directory) => {
+        const entries = entriesOf(directory);
+        return entries.length > 0 && entries.some((name) => name.startsWith(".user-data-left")) == false;
+    });
+    const writtenMs = (directory: string): number => {
+        try { return fs.statSync(path.join(directory, getMcpClient("claude-desktop").userMcp)).mtimeMs; }
+        catch { return 0; }
+    };
+    // the sort keeps the order above among folders without settings yet
+    return inUse.sort((left, right) => writtenMs(right) - writtenMs(left))[0] ?? classic;
+}
+
 /** A settings path under the user's home; Codex, Copilot and OpenCode honor their own config overrides. */
 function userPath(input: SetupTarget, relative: string): string {
     if(input.scope == "project") throw new RoomError("concos uses user-wide registration. Remove --scope project and register once for this user.");
@@ -198,6 +260,9 @@ export function resolveMcpPath(input: SetupTarget): string {
             return jsonPath;
         }
         return jsoncPath;
+    }
+    if(input.host == "claude-desktop") {
+        return path.join(claudeDesktopDirectory(input.home), getMcpClient(input.host).userMcp);
     }
     return userPath(input, getMcpClient(input.host).userMcp);
 }
@@ -309,10 +374,11 @@ function compatibleServer(entry: unknown, format: "json" | "toml" | "opencode" =
     if(Object.hasOwn(server, "url") || (Object.hasOwn(server, "type") && server.type != "stdio")) return false;
     // node started on a concos cli.js directly, as registration writes it since 2026-10-26
     if(server.command != "concos") {
-        return JSON.stringify(directArguments(server.command, server.args)) == JSON.stringify(["mcp"]);
+        const words = JSON.stringify(directArguments(server.command, server.args));
+        return words == JSON.stringify(["mcp"]) || words == JSON.stringify(["mcp", SHARED_FLAG]);
     }
     if(!Array.isArray(server.args) || server.args[0] != "mcp") return false;
-    return server.args.length == 1 || (server.args.length == 3 && server.args[1] == "--room" && typeof server.args[2] == "string");
+    return server.args.length == 1 || (server.args.length == 2 && server.args[1] == SHARED_FLAG) || (server.args.length == 3 && server.args[1] == "--room" && typeof server.args[2] == "string");
 }
 
 function mcpServersKey(format: "json" | "toml" | "opencode"): string {
@@ -325,9 +391,13 @@ function mcpServersKey(format: "json" | "toml" | "opencode"): string {
     return "mcpServers";
 }
 
-/** The server entry for `launch`. */
-function serverEntry(launch: Launch): { command: string; args: string[] } {
-    return { command: launch.command, args: [...launch.args, "mcp"] };
+/** The server entry for `launch`; Claude Desktop's says that its conversations share the connection. */
+function serverEntry(launch: Launch, host: string): { command: string; args: string[] } {
+    const args = [...launch.args, "mcp"];
+    if(host == "claude-desktop") {
+        args.push(SHARED_FLAG);
+    }
+    return { command: launch.command, args: args };
 }
 
 function opencodeServerEntry(launch: Launch): Record<string, unknown> {
@@ -532,9 +602,9 @@ export function planSetup(input: SetupTarget & { room?: string }): SetupChange[]
     const config = adapter;
     const mcpFile = loadChange(resolveMcpPath(input));
     if(hasRegistration(mcpFile, config.mcpFormat)) return [];
-    const launch = currentLaunch();
+    const launch = launchFor(config.id);
     if(config.mcpFormat == "toml") {
-        const server: Record<string, unknown> = serverEntry(launch);
+        const server: Record<string, unknown> = serverEntry(launch, config.id);
         // Codex does not pass CONCOS_HOME to MCP servers, while its hooks receive it: a moved data
         // folder has to be named here, or MCP and hooks would use different databases
         if(config.id == "codex" && process.env.CONCOS_HOME) {
@@ -546,7 +616,14 @@ export function planSetup(input: SetupTarget & { room?: string }): SetupChange[]
         setJson(mcpFile, ["mcp", "concos"], opencodeServerEntry(launch));
     }
     else {
-        const server: Record<string, unknown> = serverEntry(launch);
+        const server: Record<string, unknown> = serverEntry(launch, config.id);
+        if(config.id == "claude-desktop") {
+            // the app is opened from the desktop, without this terminal's variables
+            if(process.env.CONCOS_HOME) {
+                server.env = { CONCOS_HOME: path.resolve(process.env.CONCOS_HOME) };
+            }
+            mcpFile.notes.push(DESKTOP_RESTART_NOTE);
+        }
         setJson(mcpFile, ["mcpServers", "concos"], adapter.id == "copilot" ? { ...server, tools: ["*"] }
             : adapter.id == "cursor" ? { type: "stdio", ...server } : server);
     }
@@ -641,6 +718,9 @@ export function planUnregister(input: SetupTarget): SetupChange[] {
         }
         if(adapter.mcpFormat == "toml") removeTomlTable(mcpFile, servers.concos);
         else removeJson(mcpFile, [key, "concos"], servers.concos);
+        if(adapter.id == "claude-desktop") {
+            mcpFile.notes.push(DESKTOP_RESTART_NOTE);
+        }
         changes.push(mcpFile);
     }
     if((HOOK_CLIENTS as readonly string[]).includes(input.host) == false) {
@@ -1175,7 +1255,7 @@ export function planRegistration(input: SetupTarget, options: { wake: boolean })
  */
 export function planUpdate(input: SetupTarget): SetupChange[] {
     const adapter = getMcpClient(input.host);
-    const launch = currentLaunch();
+    const launch = launchFor(adapter.id);
     const changes: SetupChange[] = [];
     const mcpFile = loadChange(resolveMcpPath(input));
     if(hasRegistration(mcpFile, adapter.mcpFormat) == false) {
@@ -1184,7 +1264,7 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
     const key = mcpServersKey(adapter.mcpFormat);
     const data = adapter.mcpFormat == "toml" ? parseToml(mcpFile.after) as Record<string, any> : json(mcpFile);
     const server = data[key].concos as Record<string, unknown>;
-    const expected = adapter.mcpFormat == "opencode" ? opencodeServerEntry(launch) : serverEntry(launch);
+    const expected = adapter.mcpFormat == "opencode" ? opencodeServerEntry(launch) : serverEntry(launch, adapter.id);
     if(startOutdated(server, expected, launch, adapter.mcpFormat)) {
         // the entry keeps what else it has (env, environment, tools, type, enabled)
         const updated = adapter.mcpFormat == "opencode"
@@ -1197,6 +1277,9 @@ export function planUpdate(input: SetupTarget): SetupChange[] {
         else {
             mcpFile.removals.push({ key: `${key}.concos`, value: server });
             setJson(mcpFile, [key, "concos"], updated);
+        }
+        if(adapter.id == "claude-desktop") {
+            mcpFile.notes.push(DESKTOP_RESTART_NOTE);
         }
         changes.push(mcpFile);
     }
@@ -1598,7 +1681,8 @@ export async function runSetup(args: string[]): Promise<void> {
     writeChanges(changes);
     if(values.apply) {
         applySetup(changes);
-        process.stdout.write("MCP registered. Existing files were saved as .concos-mcp-backup-*. Enable concos MCP in your client, then open a new session.\n");
+        const next = values.host == "claude-desktop" ? DESKTOP_RESTART_NOTE : "Enable concos MCP in your client, then open a new session.";
+        process.stdout.write(`MCP registered. Existing files were saved as .concos-mcp-backup-*. ${next}\n`);
     }
     else if(currentLaunch().command == "concos") process.stdout.write("Preview only. Add --apply to register MCP. The installed concos command must be on PATH.\n");
     else process.stdout.write("Preview only. Add --apply to register MCP.\n");

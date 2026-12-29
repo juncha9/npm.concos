@@ -1438,7 +1438,8 @@ export function App() {
                                 method: "POST",
                                 body: { action },
                             });
-                            showToast(`${label} 설정을 변경했습니다 (${ACTION_LABELS[action] || action}, 파일 ${res.applied}개).`);
+                            const restart = host == "claude-desktop" ? " 앱을 완전히 종료한 뒤 다시 열어 주세요." : "";
+                            showToast(`${label} 설정을 변경했습니다 (${ACTION_LABELS[action] || action}, 파일 ${res.applied}개).${restart}`);
                             await refreshSettingsData();
                         }
                         catch(err) {

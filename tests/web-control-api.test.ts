@@ -98,7 +98,7 @@ afterEach(async () => {
 });
 
 describe("web control APIs (Task #123 2A)", () => {
-    it("lists all 5 clients, masks secrets in preview without writing, and applies setup to temp home", async () => {
+    it("lists every client, masks secrets in preview without writing, and applies setup to temp home", async () => {
         // Seed a Cursor MCP config with another server holding a secret token
         const cursorDir = path.join(homeDirectory, ".cursor");
         fs.mkdirSync(cursorDir, { recursive: true });
@@ -125,7 +125,7 @@ describe("web control APIs (Task #123 2A)", () => {
         const clientsRes = await sendHttp(webServer, "GET", "/api/clients", { Cookie: cookie });
         expect(clientsRes.status, clientsRes.body).toBe(200);
         const clientsJson = JSON.parse(clientsRes.body) as { clients: { id: string; registered: boolean }[] };
-        expect(clientsJson.clients.map((c) => c.id)).toEqual(["claude", "codex", "antigravity", "cursor", "copilot", "opencode"]);
+        expect(clientsJson.clients.map((c) => c.id)).toEqual(["claude", "claude-desktop", "codex", "antigravity", "cursor", "copilot", "opencode"]);
         expect(clientsJson.clients.find((c) => c.id == "cursor")?.registered).toBe(false);
 
         // 2. POST /api/clients/cursor/preview -> must mask secret and NOT modify disk

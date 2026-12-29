@@ -1,4 +1,5 @@
-import { HEARTBEAT_INTERVAL_MS } from "../../_defs";
+import path from "node:path";
+import { HEARTBEAT_INTERVAL_MS, SHARED_HOME_NAME } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { resolveDataDirectory } from "../../_libs/paths";
 import { CONCOS_VERSION } from "../../_libs/version";
@@ -250,7 +251,7 @@ export async function startServerDaemon(options: ServerDaemonOptions = {}): Prom
     const mcpRouter = new McpRouter(store, eventBus, extraModules, {
         store: proposals,
         consoleOpen: () => webUiHandle != null,
-    });
+    }, path.join(dataDirectory, SHARED_HOME_NAME));
     let closeDaemon: (restarting?: boolean) => Promise<void> = async () => undefined;
     let reloadSettingsFn: () => Promise<ServerInfo> = async () => getServerInfo();
 

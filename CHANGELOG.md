@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.11.0] - 2026-12-29
+
+### Added
+
+- **Claude Desktop can be registered.** It is in the registration list, in the console's settings and in `concos setup --host claude-desktop`. Quit the app completely and open it again afterwards.
+  - The app runs all its conversations over one connection, so each conversation joins as its own participant and names its handle on every call. A call without one is refused instead of acting as another conversation.
+  - A conversation's card goes offline after 3 minutes without a call and ends after 30, also while the app stays open. Its next call brings it back.
+  - A conversation without a project folder is listed under `Claude Desktop`.
+  - Nothing wakes a conversation: messages wait until the user writes in it again.
+- **`concos mcp --shared`** for any app that runs all its conversations over one connection.
+- **자료: word of a page that is still loading or did not load.** The place of the page stayed white until it came. It now says that the page is loading, and after 10 seconds that it is slow, with `다시 시도`. A page that does not open says why, with the same button.
+
 ## [1.10.1] - 2026-12-27
 
 ### Fixed

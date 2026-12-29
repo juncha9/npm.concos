@@ -67,7 +67,8 @@ export class ProposalPages {
         }
         const match = /^\/proposals\/(\d{1,15})\/([\w-]{43})\/(.+)$/.exec(url.pathname);
         let filePath: string | null = null;
-        if(match != null && request.method == "GET" && timingSafeEqual(Buffer.from(match[2]), Buffer.from(this.keyFor(Number(match[1])))) == true) {
+        // the console asks with HEAD whether a page opens, since it cannot look into the frame
+        if(match != null && (request.method == "GET" || request.method == "HEAD") && timingSafeEqual(Buffer.from(match[2]), Buffer.from(this.keyFor(Number(match[1])))) == true) {
             try {
                 filePath = decodeURIComponent(match[3]);
             }
@@ -110,7 +111,7 @@ export class ProposalPages {
         }
         const content = file.read();
         if(content == null) {
-            response.statusCode = 404;
+            response.statusCode = 410;
             response.setHeader("Content-Type", "text/plain; charset=utf-8");
             response.end("This file's copy is gone from the concos data folder.");
             return true;

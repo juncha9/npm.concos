@@ -9,7 +9,7 @@ import type { RoomOverviewAgent } from "../store/room-store";
 import { Prompter, PromptBackError, PromptClosedError, supportsUnicode } from "./prompter";
 import type { SelectItem } from "./prompter";
 import { HOOK_CLIENTS, MCP_CLIENTS, getMcpClient } from "./clients";
-import { applySetup, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveHooksPath, resolveMcpPath, UPDATED_MESSAGE } from "./setup";
+import { applySetup, DESKTOP_RESTART_NOTE, ensureUsableSettings, hasWake, HOST_LABELS, inspectHooks, inspectHookTrust, inspectSettings, inspectSetup, inspectWake, planHooks, planRegistration, planSetup, planUnregister, planUpdate, planWake, pruneSettingsBackups, resolveHooksPath, resolveMcpPath, UPDATED_MESSAGE } from "./setup";
 import type { HookTrust, SetupChange, SetupTarget } from "./setup";
 import { CONCOS_VERSION } from "../../_libs/version";
 import { showRuntime } from "./runtime-screen";
@@ -261,7 +261,12 @@ async function editSetup(prompter: Prompter, draft: SetupDraft): Promise<void> {
                 registered = hasWake(draft.host) && inspectWake(draft) ? "MCP, hooks and idle wake" : "MCP and hooks";
             }
             prompter.write(`\n${registered} registered for ${HOST_LABELS[draft.host]}.\n`);
-            prompter.write("Available across your projects. Enable concos MCP in your client, then start a task in a new session.\n");
+            if(draft.host == "claude-desktop") {
+                prompter.write(`${DESKTOP_RESTART_NOTE}\n`);
+            }
+            else {
+                prompter.write("Available across your projects. Enable concos MCP in your client, then start a task in a new session.\n");
+            }
             await prompter.pause();
         }
         catch(error) {

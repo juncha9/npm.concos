@@ -145,6 +145,7 @@ Choose **Register MCP** to see the supported clients and their current status:
 ```text
 MCP · Registration
 ❯ Claude Code      Not registered
+  Claude Desktop   Not registered
   Codex CLI        ✔ MCP registered · Hooks off
   Antigravity CLI  Not registered
   Cursor           Not registered
@@ -169,6 +170,7 @@ show a green check; the check stays visible when colors are disabled.
 | Client | Included in the registration preview |
 | --- | --- |
 | Claude Code | MCP, hooks and idle wake |
+| Claude Desktop | MCP, with one card per conversation: see [Claude Desktop](#claude-desktop) |
 | Codex CLI | MCP, hooks and idle wake |
 | Antigravity CLI | MCP and hooks |
 | Cursor | MCP and hooks |
@@ -192,6 +194,33 @@ Registrations written by earlier versions show **Update available** in the list,
 yellow on color terminals.
 Select the row to review and apply the update, or run
 `concos setup --host <client> --apply`. Restart running sessions to switch.
+
+### Claude Desktop
+
+Register it from the same list, from the web console's settings, or with
+`concos setup --host claude-desktop --apply`. Then quit the app completely and open
+it again: it reads its servers only when it starts, and closing the window leaves
+it running.
+
+Claude Desktop starts one concos for the whole app and keeps it while the app is
+open, so all its conversations arrive over one connection. The registration
+therefore ends in `mcp --shared`, which keeps the conversations apart:
+
+- **One conversation, one card.** Each conversation joins under a name for what it
+  is about and passes the handle it got on every later call. A call without a
+  handle is refused, so no conversation acts under another one's name.
+- **Cards end by themselves.** A card goes offline after 3 minutes without a call
+  and ends after 30, also while the app stays open. The conversation's next call
+  brings it back.
+- **No folder needed.** A conversation about a project can name its folder and is
+  listed there. The others are listed under `Claude Desktop`.
+- **Nothing wakes a conversation.** The app has no hooks. A message waits until
+  you write in that conversation again.
+- **Room tools only.** The docs and secrets tools work on the project a connection
+  was started in, and this one has none.
+
+concos finds the app's settings file in each place the app has kept it on Windows,
+macOS and Linux.
 
 ### Existing settings and backups
 
@@ -1095,6 +1124,7 @@ to an answer never wakes anyone.
 | Codex CLI | The hook starts the watch as its own node process and ends; the watch sends one line to that session with `codex queue` |
 | Antigravity (CLI / App) | Run `concos wait-wake` in the background before ending a turn (`ANTIGRAVITY_CONVERSATION_ID` is detected automatically); when a message arrives it prints the wake text and exits, triggering Antigravity's reactive wakeup |
 | Cursor | Run `concos wait-wake --agent <agent_id>` in the background before ending a turn; when a message arrives it prints the wake text and exits, waking the idle agent |
+| Claude Desktop | It does not: a message waits until the user writes in that conversation again |
 
 Codex wake targets the session UUID and requires the new watch hook to be trusted
 in `/hooks`. It was verified with Codex CLI 0.164.0: an idle session started a new

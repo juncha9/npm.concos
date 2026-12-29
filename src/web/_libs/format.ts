@@ -66,6 +66,9 @@ export function describeSetupNote(note: string): string {
     if(note.startsWith("OpenCode loads plugins from this directory")) {
         return "OpenCode는 시작할 때 플러그인을 읽습니다. 실행 중인 세션은 다시 시작해 주세요.";
     }
+    if(note.startsWith("Claude Desktop reads this when it starts")) {
+        return "Claude Desktop은 시작할 때 이 설정을 읽습니다. 창만 닫지 말고 완전히 종료한 뒤 다시 열어 주세요.";
+    }
     const wake = /^A waiting (.+?) session wakes by itself .*after (\d+) seconds .*up to (\d+) hours/.exec(note);
     if(wake == null) {
         return note;

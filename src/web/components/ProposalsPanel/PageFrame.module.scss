@@ -1,0 +1,52 @@
+@use "@/_styles/imports" as *;
+
+.page_frame {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    display: flex;
+}
+
+.frame {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    border: 0;
+    // a page that sets no background is drawn on white in a browser of its own, whatever the theme here
+    background: #fff;
+    color-scheme: light;
+}
+
+.notice {
+    position: absolute;
+    top: $space-4;
+    left: $space-4;
+    right: $space-4;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.loading {
+    padding: $space-2 $space-4;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    background: $color-surface;
+    box-shadow: var(--overlay-shadow);
+    font-size: $text-base;
+    color: $color-font;
+    pointer-events: auto;
+}
+
+.failed {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $space-3;
+    padding: $space-6;
+}

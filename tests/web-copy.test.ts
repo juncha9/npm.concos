@@ -20,7 +20,7 @@ afterEach(() => removeDirectory(directory));
 describe("web copy", () => {
     it("shows every setup note in Korean", () => {
         const notes = new Set<string>();
-        for(const host of ["claude", "codex", "antigravity", "cursor", "opencode"] as const) {
+        for(const host of ["claude", "claude-desktop", "codex", "antigravity", "cursor", "opencode"] as const) {
             const target = { host, home: directory };
             const changes = planRegistration(target, { wake: false });
             if(host == "claude" || host == "codex" || host == "opencode") {

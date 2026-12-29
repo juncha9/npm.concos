@@ -11,6 +11,7 @@ import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { AgentStatusTag } from "@/components/StatusTag/StatusTag";
 import { MAX_QUESTION_LENGTH } from "../../../modules/proposals/limits";
 import { notifyDelivery } from "./delivery";
+import { PageFrame } from "./PageFrame";
 import type { OpenProposal } from "./useOpenProposal";
 import layout from "./ProposalView.module.scss";
 import styles from "./ExplanationView.module.scss";
@@ -94,12 +95,11 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
                 {shown !== newest && (
                     <p className={layout.old_band}>지난 버전입니다. 질문은 새 버전에 남습니다.</p>
                 )}
-                <iframe
-                    key={shown.id}
-                    className={layout.frame}
+                <PageFrame
+                    key={shown.url}
+                    url={shown.url}
                     title={`설명: ${detail.title} (버전 ${shown.number})`}
-                    sandbox="allow-scripts"
-                    src={shown.url}
+                    onRetry={open.reload}
                 />
             </div>
 

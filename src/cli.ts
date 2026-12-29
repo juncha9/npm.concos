@@ -64,7 +64,7 @@ async function main(): Promise<void> {
 
     if(command == "mcp") {
         const { runBridge } = await import("./modules/mcp/bridge");
-        parseArgs({ args: rest, options: { room: { type: "string" } } });
+        parseArgs({ args: rest, options: { room: { type: "string" }, shared: { type: "boolean" } } });
         await runBridge();
         return;
     }

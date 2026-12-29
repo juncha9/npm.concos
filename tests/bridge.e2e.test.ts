@@ -32,10 +32,10 @@ function childEnvironment(): Record<string, string> {
     return environment;
 }
 
-async function connectBridge(cwd = workDirectory): Promise<Client> {
+async function connectBridge(cwd = workDirectory, flags: string[] = []): Promise<Client> {
     const transport = new StdioClientTransport({
         command: process.execPath,
-        args: [CLI_PATH, "mcp"],
+        args: [CLI_PATH, "mcp", ...flags],
         env: childEnvironment(),
         cwd,
         stderr: "pipe",
@@ -70,6 +70,18 @@ afterEach(async () => {
 });
 
 describe("concos mcp over stdio", () => {
+    it("keeps an app's conversations apart on one --shared connection, also after a server restart", async () => {
+        const app = await connectBridge(workDirectory, ["--shared"]);
+        const first = await callTool(app, "join", { display_name: "Trip plan", client: "Claude Desktop" });
+        const second = await callTool(app, "join", { display_name: "Tax return", client: "Claude Desktop" });
+        await expect(callTool(app, "check_in", { summary: "whose?" })).rejects.toThrow(/handle/);
+        await stopServer(dataDirectory);
+        await expect(callTool(app, "check_in", { summary: "whose?" })).rejects.toThrow(/handle/);
+        await callTool(app, "check_in", { handle: first.handle, summary: "flights" });
+        const seen = await callTool(app, "inspect_agent", { handle: second.handle, agent_id: first.agent_id });
+        expect(JSON.stringify(seen)).toContain("flights");
+    }, E2E_TIMEOUT_MS);
+
     it.each(["claude", "codex"])("keeps full recovery and status-only hook updates across %s bridge processes", async (host) => {
         const hook = (kind: string, sessionId: string, extra: Record<string, unknown> = {}) => JSON.parse(execFileSync(process.execPath,
             [CLI_PATH, "hook", kind, "--host", host], {
