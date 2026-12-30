@@ -85,8 +85,7 @@ export class ProposalPages {
         }
 
         const origin = `http://${request.headers.host}`;
-        response.setHeader("X-Frame-Options", "SAMEORIGIN");
-        response.setHeader("Content-Security-Policy", [
+        const policy = [
             "sandbox allow-scripts",
             "default-src 'none'",
             `script-src 'unsafe-inline' ${origin}${ROUTE}`,
@@ -97,8 +96,16 @@ export class ProposalPages {
             `frame-src data: blob: ${origin}${ROUTE}`,
             "base-uri 'none'",
             "form-action 'none'",
-            `frame-ancestors ${origin}`,
-        ].join("; "));
+        ];
+        // A file the page frames has the page above it, which has no origin and so matches no
+        // address: any limit on who frames it, also the DENY every answer of this server starts
+        // with, leaves its frame broken. The key still guards it.
+        response.removeHeader("X-Frame-Options");
+        if(file.isPage == true) {
+            policy.push(`frame-ancestors ${origin}`);
+            response.setHeader("X-Frame-Options", "SAMEORIGIN");
+        }
+        response.setHeader("Content-Security-Policy", policy.join("; "));
         // fonts and module scripts are asked for across origins, and this page's origin is none
         response.setHeader("Access-Control-Allow-Origin", "*");
         const tag = `"${file.sha256}"`;

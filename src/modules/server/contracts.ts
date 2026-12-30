@@ -251,12 +251,12 @@ export interface WebBoardBackend {
     getProposal(id: number): ProposalDetail;
     /** Answers decisions of the newest version, one or several, and sends them to the session that posted it. */
     answerProposal(id: number, answers: AnswerInput[]): { delivery: AnswerDelivery; to: string; proposal: ProposalDetail };
-    /** Asks the session that posted an explanation about it. */
+    /** Sends the session that posted the page the user's question about it. */
     askProposal(id: number, question: string): { delivery: AnswerDelivery; to: string; proposal: ProposalDetail };
-    /** The user has read this version of an explanation; refused when a newer one came. */
+    /** The user has read this version of an explanation, or the answers beside a mockup; refused when a newer version came. */
     confirmProposal(id: number, versionId: number): ProposalDetail;
     deleteProposal(id: number): { deleted: number; title: string };
-    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; read: () => Buffer | null } | null;
+    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; isPage: boolean; read: () => Buffer | null } | null;
     wakeAll(): Promise<{ queued: number; noted: number; failed: number }> | { queued: number; noted: number; failed: number };
     listClients(): ClientRegistrationStatus[];
     previewClientSetup(host: string, action: ClientSetupAction): ClientPreviewResult;

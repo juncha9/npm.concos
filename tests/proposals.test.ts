@@ -52,6 +52,7 @@ beforeEach(async () => {
     write("mock/font.woff2", "font");
     write("mock/bg.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>");
     write("mock/late.png", "late");
+    write("mock/part.html", "<p>Part</p>");
     write("shots/a b.png", "image");
     database = await openDatabase(dataDirectory);
     rooms = new RoomStore(database);
@@ -297,10 +298,36 @@ describe("explanations", () => {
         expect(() => proposals.ask(person, 1, " ")).toThrow(/needs text/);
     });
 
-    it("takes no questions or confirmation for a mockup", () => {
+    it("takes a question beside a mockup without counting it as an answer", () => {
+        const later = (than: string) => {
+            while(Date.now() <= Date.parse(than)) { /* the next millisecond */ }
+        };
         proposals.post(designer, { title: "Settings", page, decisions: [MENU] });
-        expect(() => proposals.ask(person, 1, "Why?")).toThrow(/has decisions to answer/);
-        expect(() => proposals.confirmRead(1, newestId())).toThrow(/has decisions to answer/);
+        expect(proposals.ask(person, 1, "Can the menu fold?").to).toBe("Designer");
+        const [message] = inboxOf(designer).messages;
+        expect(message.text).toContain("시안 #1 「Settings」 버전 1");
+        expect(message.text).toContain("질문 1: Can the menu fold?");
+        expect(message.text).toContain("정할 것에 대한 답은 아니며");
+        expect(message.text).toContain("따로 승인받아야 합니다");
+        expect(proposals.read(1)).toMatchObject({ state: "pending", pending: 1, unanswered: 1, new_answers: 0 });
+
+        // decided, it is past for the user and still holds a question for the agent
+        choose(1, "Menu place", 0);
+        expect(proposals.listForBoard()).toMatchObject({ proposals: [{ state: "decided" }], decided_count: 1 });
+        expect(proposals.list(designer, false).proposals).toMatchObject([{ id: 1, unanswered: 1 }]);
+
+        // the answer brings it back until the user has had it on screen, also over a new version
+        proposals.reply(designer, 1, 1, "Yes, at the edge.");
+        later(proposals.read(1).updated_at);
+        proposals.update(designer, { id: 1 });
+        expect(proposals.read(1)).toMatchObject({ state: "decided", version: 2, new_answers: 1 });
+        expect(proposals.listForBoard()).toMatchObject({ proposals: [{ id: 1 }], decided_count: 0 });
+        const changed = proposals.read(1).updated_at;
+        later(changed);
+        proposals.confirmRead(1, newestId());
+        expect(proposals.read(1)).toMatchObject({ new_answers: 0, updated_at: changed });
+        expect(proposals.listForBoard().decided_count).toBe(1);
+        expect(proposals.list(designer, false).proposals).toEqual([]);
     });
 
     it("gives the document look only to an explanation without styles of its own", () => {
@@ -383,6 +410,17 @@ describe("proposal pages in the console", () => {
         expect(asked).toMatchObject({ to: "Designer", proposal: { questions: [{ number: 1, answer: null }] } });
         expect(asked.proposal.versions[0].url).toMatch(/^\/proposals\//);
         expect(await (await send("read", { versionId: asked.proposal.versions[0].id })).json()).toMatchObject({ state: "read" });
+
+        // the page has no origin to name as an ancestor, so what it frames must not ask for one
+        fs.appendFileSync(page, `<iframe src="part.html"></iframe>`);
+        proposals.update(designer, { id: 1 });
+        const next = await (await fetch(`${base}/api/proposals/1`, { headers })).json() as typeof detail;
+        const framed = await fetch(new URL("part.html", `${base}${next.versions[0].url}`));
+        expect(shown.headers.get("content-security-policy")).toContain(`frame-ancestors ${base}`);
+        expect(framed.status).toBe(200);
+        expect(framed.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
+        expect(framed.headers.get("content-security-policy")).not.toContain("frame-ancestors");
+        expect(framed.headers.get("x-frame-options")).toBeNull();
 
         expect((await fetch(`${base}/api/proposals/1`, { method: "DELETE", headers })).status).toBe(200);
         expect((await fetch(address)).status).toBe(404);

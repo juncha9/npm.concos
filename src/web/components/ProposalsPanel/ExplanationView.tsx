@@ -4,7 +4,6 @@ import { Button, Spinner, TextArea, toast } from "@heroui/react";
 import type { AgentSummary, AnswerDelivery, ProposalDetail } from "@/_defs/types";
 import { apiRequest } from "@/_libs/api";
 import { describeFailure } from "@/_libs/failures";
-import { formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
@@ -12,6 +11,7 @@ import { AgentStatusTag } from "@/components/StatusTag/StatusTag";
 import { MAX_QUESTION_LENGTH } from "../../../modules/proposals/limits";
 import { notifyDelivery } from "./delivery";
 import { PageFrame } from "./PageFrame";
+import { QuestionThread } from "./QuestionThread";
 import type { OpenProposal } from "./useOpenProposal";
 import layout from "./ProposalView.module.scss";
 import styles from "./ExplanationView.module.scss";
@@ -116,26 +116,7 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
                     {questionCount === 0 && (
                         <p className={styles.hint}>읽다가 궁금한 점을 적으면<br />이 설명을 올린 세션이 답합니다.</p>
                     )}
-                    {detail.questions.map((item) => (
-                        <section key={item.number} className={styles.question} data-question={item.number}>
-                            <div className={styles.who}>
-                                <b>나</b>
-                                <span>{item.version === newest.number ? "" : `버전 ${item.version} · `}{formatAgo(item.asked_at)}</span>
-                            </div>
-                            <p className={styles.text}>{item.body}</p>
-                            {item.answer == null
-                                ? <p className={styles.waiting}><Spinner size="sm" color="accent" /> 답을 기다립니다.</p>
-                                : (
-                                    <div className={styles.answer}>
-                                        <div className={styles.who}>
-                                            <b>{item.answer.by}</b>
-                                            <span>{formatAgo(item.answer.at)}</span>
-                                        </div>
-                                        <p className={styles.text}>{item.answer.text}</p>
-                                    </div>
-                                )}
-                        </section>
-                    ))}
+                    <QuestionThread questions={detail.questions} newestVersion={newest.number} />
                 </div>
 
                 <div className={layout.footer}>

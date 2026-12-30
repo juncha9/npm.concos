@@ -11,8 +11,11 @@ import { AgentStatusTag, HelpPopover } from "@/components/StatusTag/StatusTag";
 import { DecisionCard } from "./DecisionCard";
 import { notifyDelivery } from "./delivery";
 import { ExplanationView } from "./ExplanationView";
+import { MessageBox } from "./MessageBox";
 import { PageFrame } from "./PageFrame";
+import { QuestionThread } from "./QuestionThread";
 import type { OpenProposal } from "./useOpenProposal";
+import { useUnseenAnswers } from "./useUnseenAnswers";
 import styles from "./ProposalView.module.scss";
 
 interface ProposalViewProps {
@@ -43,8 +46,20 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
     const sendingRef = useRef(false);
     const frameRef = useRef<HTMLIFrameElement | null>(null);
     const cardsRef = useRef<HTMLDivElement | null>(null);
+    const justSentRef = useRef(false);
+    const outOfView = useUnseenAnswers(detail, cardsRef, (seen) => {
+        open.replace(seen);
+        onAnswered();
+    });
 
     const proposalId = detail?.id;
+    const questionCount = detail?.questions.length;
+    useEffect(() => {
+        if(justSentRef.current === true) {
+            justSentRef.current = false;
+            cardsRef.current?.querySelector(`[data-question="${questionCount}"]`)?.scrollIntoView({ block: "center" });
+        }
+    }, [questionCount]);
     useEffect(() => {
         setEditing([]);
         setFailure(null);
@@ -66,17 +81,20 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
         );
     }
 
+    // no decision has an empty title, so this key is the question's own
+    const questionKey = `${detail.id}\0`;
+    const question = drafts[questionKey]?.comment ?? "";
+    const changeQuestion = (comment: string) => onDraftsChange((all) => ({ ...all, [questionKey]: { choice: null, comment } }));
+
     if(detail.kind === "explanation") {
-        // no decision has an empty title, so this key is the question's own
-        const questionKey = `${detail.id}\0`;
         return (
             <ExplanationView
                 key={detail.id}
                 open={open}
                 detail={detail}
                 poster={poster}
-                question={drafts[questionKey]?.comment ?? ""}
-                onQuestionChange={(comment) => onDraftsChange((all) => ({ ...all, [questionKey]: { choice: null, comment } }))}
+                question={question}
+                onQuestionChange={changeQuestion}
                 onChanged={onAnswered}
                 onBack={onBack}
             />
@@ -156,7 +174,7 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
         <div className={styles.proposal_view}>
             <div className={styles.page}>
                 {shown !== newest && (
-                    <p className={styles.old_band}>지난 버전입니다. 답은 새 버전에 남습니다.</p>
+                    <p className={styles.old_band}>지난 버전입니다. 답과 메시지는 새 버전에 남습니다.</p>
                 )}
                 <PageFrame
                     key={shown.url}
@@ -205,9 +223,27 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                             onCancelEdit={() => dropDrafts([item.key])}
                         />
                     ))}
+                    {detail.questions.length > 0 && (
+                        <section className={styles.talk} aria-label="주고받은 메시지" aria-live="polite">
+                            <h2 className={styles.talk_title}>주고받은 메시지</h2>
+                            <QuestionThread questions={detail.questions} newestVersion={newest.number} />
+                        </section>
+                    )}
                 </div>
 
                 <div className={styles.footer}>
+                    {outOfView.length > 0 && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            className={styles.new_answer}
+                            data-action="show-answer"
+                            onPress={() => cardsRef.current?.querySelector(`[data-answer="${outOfView[0]}"]`)?.scrollIntoView({ block: "center" })}
+                        >
+                            <Icon icon={ICONS.messages} width={14} height={14} />
+                            메시지에 답이 왔습니다
+                        </Button>
+                    )}
                     {failure != null && <InlineNotice tone="danger">{failure}</InlineNotice>}
                     <div className={styles.footer_line}>
                         <span role="status">{pendingCount === 0 ? "모두 답했습니다." : `답할 것 ${pendingCount}개 남음`}</span>
@@ -251,6 +287,18 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                             </Button>
                         </div>
                     )}
+                    <MessageBox
+                        key={detail.id}
+                        proposalId={detail.id}
+                        text={question}
+                        onTextChange={changeQuestion}
+                        onSent={(proposal) => {
+                            justSentRef.current = true;
+                            open.replace(proposal);
+                            onAnswered();
+                        }}
+                        onFailed={open.reload}
+                    />
                 </div>
             </aside>
         </div>

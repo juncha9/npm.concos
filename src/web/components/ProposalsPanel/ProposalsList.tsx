@@ -20,11 +20,11 @@ interface ProposalsListProps {
 
 /** Something the user has yet to answer or read: what the menu counts. */
 export function isWaitingForUser(proposal: ProposalSummary): boolean {
-    return proposal.state === "pending" || proposal.state === "unread";
+    return proposal.state === "pending" || proposal.state === "unread" || proposal.new_answers > 0;
 }
 
 function isPast(proposal: ProposalSummary): boolean {
-    return proposal.state === "decided" || proposal.state === "read";
+    return (proposal.state === "decided" || proposal.state === "read") && proposal.new_answers === 0;
 }
 
 export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAllProjects }: ProposalsListProps) {
@@ -43,9 +43,10 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
     const scoped = list.proposals.filter((proposal) => selectedProject === "all" || projectName(proposal.workspace_path) === selectedProject);
     const pending = scoped.filter((proposal) => proposal.state === "pending");
     const revising = scoped.filter((proposal) => proposal.state === "revising");
-    const unread = scoped.filter((proposal) => proposal.state === "unread");
+    // a decided mockup comes back while an answer to the user's message is unseen
+    const unread = scoped.filter((proposal) => proposal.state === "unread" || (proposal.state === "decided" && proposal.new_answers > 0));
     const past = scoped.filter(isPast);
-    const waitingElsewhere = list.proposals.filter(isWaitingForUser).length - pending.length - unread.length;
+    const waitingElsewhere = list.proposals.filter(isWaitingForUser).length - scoped.filter(isWaitingForUser).length;
     const pastShown = list.proposals.filter(isPast).length;
 
     return (
@@ -64,7 +65,7 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
             )}
 
             <Group title="읽을 것" count={unread.length}>
-                {unread.length === 0 && <p className={styles.empty}>읽을 설명이 없습니다.</p>}
+                {unread.length === 0 && <p className={styles.empty}>읽을 것이 없습니다.</p>}
                 {unread.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
             </Group>
 
@@ -130,6 +131,17 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
         else {
             state = proposal.version > 1 ? "새 버전" : "새 설명";
         }
+    }
+    if(proposal.kind === "mockup" && proposal.new_answers > 0) {
+        if(proposal.state === "decided") {
+            state = "답이 옴";
+        }
+        else {
+            detail = "메시지에 답이 옴";
+        }
+    }
+    else if(proposal.kind === "mockup" && proposal.unanswered > 0) {
+        detail = "메시지의 답을 기다리는 중";
     }
     const meta = [proposal.kind === "mockup" ? "시안" : "설명", proposal.by, proposal.task == null ? null : `#${proposal.task}`, formatAgo(proposal.updated_at)].filter(Boolean).join(" · ");
 

@@ -393,7 +393,7 @@ export async function handleApiRequest(
         }
 
         // The two ways words reach an agent from the browser: as an answer to a decision its proposal
-        // asks for, and as a question about an explanation it posted.
+        // asks for, and as a question about the page it posted.
         const proposalAnswersMatch = /^\/api\/proposals\/([^/]+)\/answers$/.exec(pathname);
         if(method === "POST" && proposalAnswersMatch != null) {
             const proposalId = parsePositiveInteger(decodeSegment(proposalAnswersMatch[1]), "proposalId");

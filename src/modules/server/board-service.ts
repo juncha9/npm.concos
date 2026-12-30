@@ -419,7 +419,7 @@ export class BoardService implements WebBoardBackend {
         return result;
     }
 
-    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; read: () => Buffer | null } | null {
+    proposalFile(versionId: number, filePath: string): { type: string; sha256: string; isPage: boolean; read: () => Buffer | null } | null {
         return this.proposals.pageFile(versionId, filePath);
     }
 

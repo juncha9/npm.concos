@@ -759,7 +759,8 @@ Some things read badly in a chat: a design question asked in words, a comparison
 a figure. The `proposal` tool puts an HTML page in the console under **자료**, and
 the page is one of two kinds.
 
-- With `decisions` it is a **mockup**: what is to be decided stands beside the page.
+- With `decisions` it is a **mockup**: what is to be decided stands beside the page,
+  and below it a line to ask or request something besides.
 - Without them it is an **explanation**: the user reads it, asks about it beside the
   page, and presses `확인` when done.
 
@@ -769,7 +770,7 @@ The tool has six actions.
 |---|---|
 | `post` | Puts up an HTML `page` (an absolute path) with a `title` and, for a mockup, 1 to 20 `decisions`. Each decision has a `title`, 2 to 6 `choices`, and if useful a `reason`, the `recommended` choice and the `anchor`: the id of the element in the page it is about. |
 | `update` | A new version of `id`, after an opinion or a change. `page`, `title` and `decisions` stay as they were when left out. It becomes the caller's, who gets the answers from then on. |
-| `reply` | The answer to a `question` about an explanation, as `text`. It shows under the question in the console; a later reply replaces it. |
+| `reply` | The answer to a `question` the user wrote beside either kind, as `text`. It shows under the question in the console; a later reply replaces it. |
 | `list` | The project's proposals with something open; `include_decided` adds the decided and read ones. |
 | `read` | One whole, with every version, answer, opinion and question. |
 | `delete` | One the caller posted by mistake, with its answers. |
@@ -793,6 +794,10 @@ anything else in `files`. The answer lists what is `missing` and what is
 
 An explanation needs no styles. Without any of its own, plain headings, paragraphs,
 tables, figures and inline SVG get the console's font and document look.
+
+What the user writes beside a mockup is not an answer to a decision: the message says
+so, and the decisions stay open. The agent's `reply` shows under it. A decided mockup
+comes back to the top of the list until the user has seen the reply.
 
 The user sends one decision at a time or several at once. Each sending is one
 message to the agent, which wakes it like an answer to its own question, also

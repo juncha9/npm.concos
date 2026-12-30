@@ -56,7 +56,7 @@ function createSubscribableBackend() {
         askProposal: (id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } }),
         confirmProposal: (id: number) => ({ id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] }),
         deleteProposal: (id: number) => ({ deleted: id, title: "Settings" }),
-        proposalFile: (): { type: string; sha256: string; read: () => Buffer | null } | null => null,
+        proposalFile: (): { type: string; sha256: string; isPage: boolean; read: () => Buffer | null } | null => null,
         deleteTask: (id) => ({ deleted: id, title: "Task" }),
         createTask: (input) => ({ id: 99, status: input.waitingOn ? "waiting" : "open", title: input.title, updated_at: "2026-12-19T00:00:00.000Z" }),
         wakeAll: () => ({ queued: 0, noted: 0, failed: 0 }),

@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.12.0] - 2026-12-30
+
+### Added
+
+- **자료: write to the agent beside a mockup too.** Below the decisions is a line for a question or a wish, as an explanation already had. It reaches the agent as a message and wakes it; its `reply` shows in the same panel.
+  - It is not an answer: the decisions stay open, and the message tells the agent so.
+  - The list says when a reply came. A mockup already decided moves back to `읽을 것` until the reply has been on screen.
+  - `list` of the `proposal` tool also returns decided and read proposals that hold a question without an answer.
+
+### Fixed
+
+- **자료: an HTML file shown inside a page through `iframe src` no longer comes up broken.** The file was copied, and then the browser refused to show it inside the page. Such files may now be framed; the page itself still opens only in the console, and each address still needs its key.
+
 ## [1.11.0] - 2026-12-29
 
 ### Added

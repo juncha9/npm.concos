@@ -10,66 +10,6 @@
     word-break: keep-all;
 }
 
-.question {
-    flex: none;
-    padding: $space-3 $space-4;
-    display: flex;
-    flex-direction: column;
-    gap: $space-1;
-    border: 1px solid $color-border;
-    border-radius: $radius-lg;
-    background: $color-surface;
-    box-shadow: var(--surface-shadow);
-}
-
-.who {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: $space-2;
-    font-size: $text-sm;
-    color: $color-font-sub;
-
-    b {
-        min-width: 0;
-        font-weight: 600;
-        color: $color-font;
-        @include truncate(1);
-    }
-
-    span {
-        flex: none;
-    }
-}
-
-.text {
-    margin: 0;
-    font-size: $text-base;
-    line-height: 1.6;
-    color: $color-font;
-    white-space: pre-line;
-    word-break: keep-all;
-    overflow-wrap: anywhere;
-}
-
-.waiting {
-    margin: $space-2 0 0;
-    display: flex;
-    align-items: center;
-    gap: $space-2;
-    font-size: $text-base;
-    color: $color-font-sub;
-}
-
-.answer {
-    margin-top: $space-2;
-    padding-top: $space-3;
-    display: flex;
-    flex-direction: column;
-    gap: $space-1;
-    border-top: 1px solid $color-border;
-}
-
 .input {
     width: 100%;
     min-height: rem(56);

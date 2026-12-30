@@ -227,7 +227,7 @@ Table proposal_version {
   source_path varchar [not null, note: 'where the page was when posted; what is shown is the copy']
   page varchar [not null, note: 'path of the page in proposal_file']
   created_at varchar [not null]
-  read_at varchar [note: 'schema 24: when the user confirmed having read this version of an explanation; an answer that comes later makes it unread again']
+  read_at varchar [note: 'schema 24: when the user confirmed having read this version of an explanation; an answer that comes later makes it unread again. Of a mockup: when the user last had new answers to their questions on screen']
 
   indexes {
     (proposal_id, number) [unique, name: 'uk_proposal_version_proposal_id_number']
@@ -294,5 +294,5 @@ Table proposal_question {
     version_id [name: 'idx_proposal_question_version_id']
   }
 
-  Note: 'Schema 24. What the user asked while reading an explanation. Goes with its version.'
+  Note: 'Schema 24. What the user asked beside the page, an explanation or a mockup. Goes with its version.'
 }

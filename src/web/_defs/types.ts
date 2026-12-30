@@ -268,7 +268,7 @@ export interface ProposalSummary {
     decided: number;
     opinions: number;
     chosen: string[];
-    /** Questions about an explanation, and those without an answer yet. */
+    /** Questions about the page, and those without an answer yet. */
     questions: number;
     unanswered: number;
     /** Answers the user has not seen yet. */

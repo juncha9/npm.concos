@@ -8,7 +8,7 @@ export const MAX_DECISION_REASON_LENGTH = 600;
 export const MAX_DECISION_CHOICE_LENGTH = 120;
 export const MAX_DECISION_ANCHOR_LENGTH = 100;
 export const MAX_ANSWER_COMMENT_LENGTH = 2000;
-/** A question the user asks about an explanation, and the agent's answer under it. */
+/** A question the user asks beside the page, and the agent's answer under it. */
 export const MAX_QUESTION_LENGTH = 2000;
 export const MAX_REPLY_LENGTH = 4000;
 /** Files and folders named beside the page, for what its scripts load by a name built at run time. */
