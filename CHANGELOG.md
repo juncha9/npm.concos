@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.12.1] - 2026-12-31
+
+### Fixed
+
+- **자료: a text without styles no longer comes up bare.** The console's font and document look went only to explanations, so a text that also asked for a decision showed in the browser's raw look. Such a text now gets it too.
+  - A width on a picture or a style inside a chart's SVG no longer counts as the page having its own look.
+  - It is put on when the page is shown, so pages posted earlier are fixed without posting them again.
+
 ## [1.12.0] - 2026-12-30
 
 ### Added

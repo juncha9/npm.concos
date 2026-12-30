@@ -67,9 +67,6 @@ interface BuiltName {
     extension: string;
 }
 
-/** Where the console serves the look of a page that brings no styles, under the one path such a page may load from. */
-export const DOCUMENT_STYLES = "/proposals/document.css";
-
 const REMOTE = /^(?:https?:)?\/\//i;
 const OTHER_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const SCRIPT_FILE_NAME = /["'`]([^"'`\s<>${}]{1,300}\.(?:css|js|mjs|json|svg|png|jpe?g|webp|gif|avif|woff2?|ttf|otf|mp4|webm|mp3|wav))(?:[?#][^"'`]*)?["'`]/gi;
@@ -162,18 +159,6 @@ function referencesOf(file: string, text: string): References {
         return { asked: [], mentioned: scriptReferences(text), built: builtNames(text) };
     }
     return { asked: [], mentioned: [], built: [] };
-}
-
-/**
- * An explanation written without styles of its own gets the console's document look: the page as it
- * is, behind a link to the style sheet the console serves (DOCUMENT_STYLES). Any other page is null.
- */
-export function withDocumentStyles(html: string): string | null {
-    if(/<style\b|\bstyle\s*=|<link\b[^>]*\bstylesheet\b/i.test(html.replace(/<!--[\s\S]*?-->/g, "")) == true) {
-        return null;
-    }
-    const body = html.replace(/^\uFEFF?\s*<!doctype[^>]*>/i, "");
-    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${DOCUMENT_STYLES}">\n${body}`;
 }
 
 /** The real path of a regular file of a kind pages bring that lies under `root`, or null. */

@@ -6,7 +6,7 @@ import { $logger } from "../../_libs/logger";
 import { runInTransaction } from "../store/database";
 import { RoomError } from "../store/room-error";
 import type { RoomStore } from "../store/room-store";
-import { collectPage, PAGE_FILE_TYPES, withDocumentStyles } from "./collect";
+import { collectPage, PAGE_FILE_TYPES } from "./collect";
 import type { CollectedPage } from "./collect";
 import { ProposalFileStore } from "./file-store";
 import { DECIDED_PROPOSALS_SHOWN, MAX_ANSWER_COMMENT_LENGTH, MAX_QUESTION_LENGTH, MAX_REPLY_LENGTH, PROPOSAL_LIST_LIMIT } from "./limits";
@@ -702,14 +702,7 @@ export class ProposalStore {
             INSERT INTO proposal_file (version_id, path, sha256, bytes) VALUES (:version_id, :path, :sha256, :bytes)
         `);
         for(const file of collected.files) {
-            let content = fs.readFileSync(file.source);
-            if(decisions.length == 0 && file.path == collected.page) {
-                const styled = withDocumentStyles(content.toString("utf8"));
-                if(styled != null) {
-                    content = Buffer.from(styled);
-                }
-            }
-            const kept = this.files.keep(content);
+            const kept = this.files.keep(fs.readFileSync(file.source));
             insertFile.run({ version_id: versionId, path: file.path, sha256: kept.sha256, bytes: kept.bytes });
         }
         const insertDecision = this.database.prepare(`

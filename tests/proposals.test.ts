@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { collectPage, withDocumentStyles } from "../src/modules/proposals/collect";
+import { collectPage } from "../src/modules/proposals/collect";
 import { ProposalStore } from "../src/modules/proposals/proposal-store";
 import type { DecisionInput } from "../src/modules/proposals/proposal-store";
 import { startServerDaemon } from "../src/modules/server/daemon";
@@ -12,6 +12,7 @@ import { requestOnce } from "../src/modules/server/lifecycle";
 import { saveSettings } from "../src/modules/server/settings";
 import { openDatabase } from "../src/modules/store/database";
 import { RoomStore } from "../src/modules/store/room-store";
+import { withDocumentStyles } from "../src/modules/web/document-styles";
 import { removeDirectory } from "./remove-directory";
 
 let directory: string;
@@ -330,18 +331,19 @@ describe("explanations", () => {
         expect(proposals.list(designer, false).proposals).toEqual([]);
     });
 
-    it("gives the document look only to an explanation without styles of its own", () => {
-        const plain = write("mock/plain.html", "<!DOCTYPE html><h1>Why</h1><p>Because.</p>");
-        proposals.post(designer, { title: "Why", page: plain });
-        const kept = proposals.pageFile(newestId(), "mock/plain.html")!.read()!.toString();
-        expect(kept).toContain("/proposals/document.css");
-        expect(kept.match(/<!doctype/gi)).toHaveLength(1);
-        expect(kept).toContain("<h1>Why</h1><p>Because.</p>");
+    it("gives the document look only to a page without styles of its own", () => {
+        const styled = withDocumentStyles("<!DOCTYPE html><h1>Why</h1><p>Because.</p>")!;
+        expect(styled).toContain("/proposals/document.css");
+        expect(styled.match(/<!doctype/gi)).toHaveLength(1);
+        expect(styled).toContain("<h1>Why</h1><p>Because.</p>");
+        // a picture's own styles are not the page's
+        expect(withDocumentStyles(`<p>x</p><img alt="a > b" src="a.png" style="width:100%">`)).toContain("document.css");
+        expect(withDocumentStyles(`<p>x</p><svg style="width:100%"><style>.a{fill:red}</style><g style="opacity:1"/></svg>`)).toContain("document.css");
+        expect(withDocumentStyles(`<svg></svg><p style="color:red">x</p><svg></svg>`)).toBeNull();
+        expect(withDocumentStyles(styled)).toBeNull();
         expect(withDocumentStyles("<style>p{color:red}</style><p>x</p>")).toBeNull();
         expect(withDocumentStyles("<p style='color:red'>x</p>")).toBeNull();
         expect(withDocumentStyles(fs.readFileSync(page, "utf8"))).toBeNull();
-        proposals.post(designer, { title: "Same page to decide on", page: plain, decisions: [MENU] });
-        expect(proposals.pageFile(proposals.read(2).versions[0].id, "mock/plain.html")!.read()!.toString()).not.toContain("document.css");
     });
 });
 
@@ -421,6 +423,15 @@ describe("proposal pages in the console", () => {
         expect(framed.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
         expect(framed.headers.get("content-security-policy")).not.toContain("frame-ancestors");
         expect(framed.headers.get("x-frame-options")).toBeNull();
+
+        // a text to decide on gets the document look as it is served; the copy stays as posted
+        const plain = write("mock/plain.html", "<h1>Why</h1><p>Because.</p>");
+        proposals.post(designer, { title: "A text to decide on", page: plain, decisions: [MENU] });
+        const text = await (await fetch(`${base}/api/proposals/3`, { headers })).json() as typeof detail & { versions: { id: number }[] };
+        const served = await fetch(`${base}${text.versions[0].url}`);
+        expect(await served.text()).toContain("/proposals/document.css");
+        expect((await fetch(served.url, { headers: { "If-None-Match": served.headers.get("etag")! } })).status).toBe(304);
+        expect(proposals.pageFile(text.versions[0].id, "mock/plain.html")!.read()!.toString()).toBe("<h1>Why</h1><p>Because.</p>");
 
         expect((await fetch(`${base}/api/proposals/1`, { method: "DELETE", headers })).status).toBe(200);
         expect((await fetch(address)).status).toBe(404);

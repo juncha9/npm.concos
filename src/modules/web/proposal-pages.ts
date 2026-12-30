@@ -1,7 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { DOCUMENT_STYLES } from "../proposals/collect";
-import { DOCUMENT_CSS } from "./document-styles";
+import { DOCUMENT_CSS, DOCUMENT_STYLES, withDocumentStyles } from "./document-styles";
 import { readStaticAsset } from "./static-assets";
 import type { WebBoardBackend } from "./types";
 
@@ -108,7 +107,10 @@ export class ProposalPages {
         response.setHeader("Content-Security-Policy", policy.join("; "));
         // fonts and module scripts are asked for across origins, and this page's origin is none
         response.setHeader("Access-Control-Allow-Origin", "*");
-        const tag = `"${file.sha256}"`;
+        // the look is put on here and not in the copy, so pages posted earlier get it too
+        const page = file.isPage == true ? file.read() : null;
+        const styled = page == null ? null : withDocumentStyles(page.toString("utf8"));
+        const tag = styled == null ? `"${file.sha256}"` : `"${file.sha256}-document"`;
         response.setHeader("Cache-Control", "private, no-cache");
         response.setHeader("ETag", tag);
         if(request.headers["if-none-match"] == tag) {
@@ -116,7 +118,7 @@ export class ProposalPages {
             response.end();
             return true;
         }
-        const content = file.read();
+        const content = styled ?? page ?? file.read();
         if(content == null) {
             response.statusCode = 410;
             response.setHeader("Content-Type", "text/plain; charset=utf-8");

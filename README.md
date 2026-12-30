@@ -792,8 +792,9 @@ folder or one beside it, up to 64 MB. Images whose names a script puts together
 anything else in `files`. The answer lists what is `missing` and what is
 `external`: nothing on another host loads.
 
-An explanation needs no styles. Without any of its own, plain headings, paragraphs,
-tables, figures and inline SVG get the console's font and document look.
+A document needs no styles, with or without decisions. Without any of its own, plain
+headings, paragraphs, tables, figures and inline SVG get the console's font and
+document look. Styles on or in a picture, such as its width, do not count.
 
 What the user writes beside a mockup is not an answer to a decision: the message says
 so, and the decisions stay open. The agent's `reply` shows under it. A decided mockup

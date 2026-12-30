@@ -1,5 +1,25 @@
+/** Where the console serves DOCUMENT_CSS, under the one path a proposal page may load from. */
+export const DOCUMENT_STYLES = "/proposals/document.css";
+
 /**
- * The look of an explanation page that brings no styles of its own: one readable column, with the
+ * A page written without styles of its own gets the console's document look: the page as it is,
+ * behind a link to the style sheet the console serves. Any other page is null. Styles in or on a
+ * picture (`<img style="width:100%">`, a chart's SVG) say nothing about the text around it.
+ */
+export function withDocumentStyles(html: string): string | null {
+    const text = html
+        .replace(/<!--[\s\S]*?-->/g, "")
+        .replace(/<svg\b[\s\S]*?<\/svg\s*>/gi, "")
+        .replace(/<(?:img|video)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi, "");
+    if(/<style\b|\bstyle\s*=|<link\b[^>]*\bstylesheet\b/i.test(text) == true) {
+        return null;
+    }
+    const body = html.replace(/^\uFEFF?\s*<!doctype[^>]*>/i, "");
+    return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${DOCUMENT_STYLES}">\n${body}`;
+}
+
+/**
+ * The look of a page that brings no styles of its own: one readable column, with the
  * console's typeface and colors. Always light, as every proposal page is shown on white.
  */
 export const DOCUMENT_CSS = `

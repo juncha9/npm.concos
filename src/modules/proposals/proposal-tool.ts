@@ -23,7 +23,7 @@ export const PROPOSAL_PROPERTIES: Record<string, ValueSchema> = {
     action: { type: "string", enum: ["post", "update", "reply", "list", "read", "delete"] },
     id: { ...NUMBER, description: "The proposal, for every action but post and list." },
     title: { type: "string", maxLength: MAX_PROPOSAL_TITLE_LENGTH, description: "What the page is about, in a few words the user knows, in their language. Required to post." },
-    page: { type: "string", maxLength: PATH_LENGTH, description: "Absolute path of the HTML file. It is copied with the images, styles and scripts it names, from its folder or one beside it; nothing on other hosts loads. An explanation needs no styles: without any, plain headings, paragraphs, tables, figures and inline SVG get the console's document look. Required to post; with update, the same path when left out." },
+    page: { type: "string", maxLength: PATH_LENGTH, description: "Absolute path of the HTML file. It is copied with the images, styles and scripts it names, from its folder or one beside it; nothing on other hosts loads. A document needs no styles: without any, with or without decisions, plain headings, paragraphs, tables, figures and inline SVG get the console's document look. Required to post; with update, the same path when left out." },
     decisions: {
         type: "array",
         minItems: 1,
