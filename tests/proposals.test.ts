@@ -280,7 +280,7 @@ describe("explanations", () => {
         expect(message.text).toContain("질문 1: Which part?");
         expect(message.text).toContain("id 1, question 1");
         expect(rooms.hookNotices(designer)).toHaveLength(1);
-        expect(proposals.listForBoard().proposals[0]).toMatchObject({ questions: 1, unanswered: 1 });
+        expect(proposals.listForBoard().proposals[0]).toMatchObject({ state: "asked", questions: 1, unanswered: 1 });
 
         // confirmed before the answer came: the answer makes it something to read again
         proposals.confirmRead(1, newestId());
@@ -297,6 +297,16 @@ describe("explanations", () => {
         expect(proposals.read(1)).toMatchObject({ state: "unread", new_answers: 0 });
         expect(() => proposals.reply(designer, 1, 2, "x")).toThrow(/no question 2/);
         expect(() => proposals.ask(person, 1, " ")).toThrow(/needs text/);
+    });
+
+    it("waits for an answer only about the version on top", () => {
+        explain();
+        proposals.ask(person, 1, "Which part?");
+        expect(proposals.read(1).state).toBe("asked");
+        expect(proposals.list(designer, false).proposals).toMatchObject([{ state: "asked" }]);
+        // changed without a reply: the new version is there to read
+        proposals.update(designer, { id: 1 });
+        expect(proposals.read(1)).toMatchObject({ state: "unread", unanswered: 1 });
     });
 
     it("takes a question beside a mockup without counting it as an answer", () => {

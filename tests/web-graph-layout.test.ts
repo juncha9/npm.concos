@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentSummary, MessageSummary, TaskSummary } from "../src/web/_defs/types.js";
 import {
     GRAPH_DIMS,
+    READABLE_ZOOM,
     agentNodeId,
     buildAgentsGraph,
     laneNodeId,
@@ -191,7 +192,7 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         // Platform lane records standby divider for unassigned agents; small projects share Shelf Row 2
         const platformLane = built.nodes.find((n) => n.id === laneNodeId("platform"));
         const platformData = platformLane?.data as unknown as ProjectLaneNodeData;
-        expect(platformData.standbyDividerY).not.toBeNull();
+        expect(platformData.standbyDivider).not.toBeNull();
         expect(platformData.blockedCount).toBe(1);
 
         const meLane = built.nodes.find((n) => n.id === laneNodeId("me"));
@@ -328,13 +329,43 @@ describe("buildAgentsGraph (Option 1+3 hybrid)", () => {
         // a wide canvas is filled sideways, so everything is drawn larger; dragging does not change the columns
         const scale = ({ bounds }: Built) => Math.min(wide.width / bounds.width, wide.height / bounds.height);
         expect(scale(build({}, wide))).toBeGreaterThan(scale(build({})) * 1.1);
-        expect(build({ [cardIds[0]]: { x: 3000, y: 900 } }, wide).cols).toBe(build({}, wide).cols);
+        expect(build({ [cardIds[0]]: { x: 3000, y: 900 } }, wide).cols).toEqual(build({}, wide).cols);
         for(let round = 0; round < 200; round++) {
             const saved = Object.fromEntries(Array.from({ length: 1 + (round % 5) }, () => [
                 cardIds[random(0, cardIds.length)], { x: random(-900, 1800), y: random(-900, 1500) },
             ]));
             expect(overlaps(build(saved, round % 2 === 0 ? wide : undefined)), JSON.stringify(saved)).toEqual([]);
         }
+    });
+
+    it("spreads the agents outside a small task frame over the width of the canvas", () => {
+        const workspace_path = "C:\\projects\\platform";
+        const agents: AgentSummary[] = Array.from({ length: 11 }, (_, index) => ({
+            agent_id: `p_${index}`, name: `PF 개발${index}`, client: "Claude Code", status: "waiting", workspace_path,
+        }));
+        const pair: TaskSummary = { id: 1, title: "둘이 하는 작업", status: "open", workspace_path, on: agents.slice(0, 2).map((agent) => agent.name), working: [] };
+        const chips: TaskSummary[] = Array.from({ length: 23 }, (_, index) => ({
+            id: 100 + index, title: `미배정 작업 ${index}`, status: "open", workspace_path, on: [], working: [],
+        }));
+        const build = (width: number, height: number) => buildAgentsGraph({
+            agents, tasks: [pair, ...chips], messages: [], savedPositions: {}, canvas: { width, height, cols: null }, problemsOnly: false,
+            spotlight: false, animatePulse: false, selectedKey: null,
+            onSelectAgent: noop, onSelectTask: noop, onSelectMessage: noop, onSelectFile: noop,
+        });
+        const { nodes, bounds } = build(1447, 860);
+        const own = new Set(pair.on!.map((name) => agentNodeId(`p_${name.slice(5)}`)));
+        const cards = nodes.filter((node) => node.type === "agentNode");
+        const frameRow = cards.find((node) => own.has(node.id))!.position.y;
+        // the first ones stand beside the frame, in line with its cards, and the rest in full rows that end where they do
+        const beside = cards.filter((node) => own.has(node.id) === false && node.position.y === frameRow);
+        const below = cards.filter((node) => node.position.y > frameRow);
+        expect(beside.length).toBeGreaterThan(0);
+        expect(beside.length + below.length).toBe(9);
+        expect(new Set(cards.map((node) => node.position.y)).size).toBeLessThanOrEqual(3);
+        expect(Math.max(...below.map((node) => node.position.x))).toBe(Math.max(...beside.map((node) => node.position.x)));
+        expect(bounds.width).toBeGreaterThan(bounds.height);
+        // too small to show whole: nothing is cut off at the side
+        expect(build(660, 530).bounds.width * READABLE_ZOOM).toBeLessThan(660);
     });
 
     it("fades what the selected card is not connected to and brings its lines above the cards", () => {

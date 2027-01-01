@@ -19,11 +19,14 @@ import "@xyflow/react/dist/style.css";
 import type { AgentSummary, FileSelection, MessageSummary, TaskSummary } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
 import {
+    FIT_PADDING_PX,
+    READABLE_ZOOM,
     buildAgentsGraph,
     clearSavedPositions,
     loadSavedPositions,
     savePositions,
     type AgentNodeData,
+    type LaneColumns,
     type MessageEdgeData,
     type SavedPositions,
 } from "./graph-layout";
@@ -46,10 +49,7 @@ export interface AgentsGraphProps {
     onClearSelection: () => void;
 }
 
-const FIT_PADDING_PX = 24;
 const FIT_MAX_ZOOM = 1.05;
-/** Below this the cards cannot be read, so a crowded room opens at its top instead of whole. */
-const READABLE_ZOOM = 0.6;
 const MIN_ZOOM = 0.2;
 const NARROW_CANVAS_PX = 640;
 
@@ -131,7 +131,7 @@ function AgentsGraphInner({
     const [spotlight, setSpotlight] = useState(false);
     const draggingRef = useRef(false);
     const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
-    const colsRef = useRef<number | null>(null);
+    const colsRef = useRef<LaneColumns | null>(null);
     /** The view follows the room's size until the user moves it. */
     const followRef = useRef(true);
     const [savedPositions, setSavedPositions] = useState<SavedPositions>(() => loadSavedPositions(selectedProject));

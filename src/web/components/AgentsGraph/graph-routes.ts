@@ -90,8 +90,8 @@ export function roomShape(nodes: Node[]): RoomShape {
         const lane = node.data as unknown as ProjectLaneNodeData;
         const chipRows = Math.ceil(lane.headerTasks.length / Math.max(1, lane.headerCols));
         room.titles.push({ ...rect, h: LANE_HEAD_H + chipRows * CHIP_ROW_H });
-        if(lane.standbyDividerY != null) {
-            room.titles.push({ x: rect.x + 16, y: rect.y + lane.standbyDividerY - 8, w: 150, h: 16 });
+        if(lane.standbyDivider != null) {
+            room.titles.push({ x: rect.x + lane.standbyDivider.x - 4, y: rect.y + lane.standbyDivider.y - 8, w: 150, h: 16 });
         }
     }
     return room;

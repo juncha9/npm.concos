@@ -21,7 +21,15 @@
 }
 
 .group_head {
-    margin: 0 0 $space-3;
+    min-height: rem(28);
+    margin-bottom: $space-2;
+    display: flex;
+    align-items: center;
+    gap: $space-1;
+}
+
+.group_title {
+    margin: 0;
     font-size: $text-base;
     font-weight: 600;
     color: $color-font;
@@ -176,7 +184,8 @@
     color: $color-primary-soft-fg;
 }
 
-.row_revising .state {
+.row_revising .state,
+.row_asked .state {
     color: $color-warning-soft-fg;
 }
 

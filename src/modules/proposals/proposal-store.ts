@@ -17,9 +17,10 @@ export type ProposalKind = "mockup" | "explanation";
 /**
  * Mockup: pending has something to answer; revising has every answer in and some are opinions only,
  * so a new version is due; decided has a choice for every decision.
- * Explanation: unread until the user confirms the newest version, and again once an answer comes after that.
+ * Explanation: unread until the user marks the newest version as read, and again once an answer comes after that;
+ * asked while a question about that version waits for its answer.
  */
-export type ProposalState = "pending" | "revising" | "decided" | "unread" | "read";
+export type ProposalState = "pending" | "revising" | "decided" | "unread" | "asked" | "read";
 
 const FINISHED_STATES: readonly ProposalState[] = ["decided", "read"];
 
@@ -659,7 +660,13 @@ export class ProposalStore {
         let state: ProposalState = "decided";
         if(decisions.length == 0) {
             kind = "explanation";
-            state = version.read_at != null && newAnswers == 0 ? "read" : "unread";
+            state = "unread";
+            if(newAnswers == 0 && version.read_at != null) {
+                state = "read";
+            }
+            else if(newAnswers == 0 && questions.some((question) => question.answer == null && question.version == version.number)) {
+                state = "asked";
+            }
         }
         else if(pending > 0) {
             state = "pending";

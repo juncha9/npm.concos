@@ -762,7 +762,9 @@ the page is one of two kinds.
 - With `decisions` it is a **mockup**: what is to be decided stands beside the page,
   and below it a line to ask or request something besides.
 - Without them it is an **explanation**: the user reads it, asks about it beside the
-  page, and presses `확인` when done.
+  page, and presses `읽음 표시` when done. Only that moves it to `지난 것`; a new
+  version or an answer brings it back to `읽을 것`. While a question waits for its
+  answer it stands under `기다리는 중`.
 
 The tool has six actions.
 

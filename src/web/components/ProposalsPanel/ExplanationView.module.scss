@@ -9,19 +9,3 @@
     color: $color-font-sub;
     word-break: keep-all;
 }
-
-.input {
-    width: 100%;
-    min-height: rem(56);
-    max-height: rem(160);
-    resize: none;
-    field-sizing: content;
-    font-size: $text-base;
-    line-height: 1.5;
-}
-
-.actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: $space-2;
-}

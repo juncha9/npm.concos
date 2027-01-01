@@ -19,7 +19,7 @@ interface MessageBoxProps {
     onFailed: () => void;
 }
 
-/** One line to write to the session that posted a mockup, besides answering its decisions. */
+/** One line to write to the session that posted a page. */
 export function MessageBox({ proposalId, text, onTextChange, onSent, onFailed }: MessageBoxProps) {
     const [isSending, setIsSending] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);

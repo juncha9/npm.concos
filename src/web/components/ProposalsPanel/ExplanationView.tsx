@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
-import { Button, Spinner, TextArea, toast } from "@heroui/react";
-import type { AgentSummary, AnswerDelivery, ProposalDetail } from "@/_defs/types";
+import { Button, Spinner, toast } from "@heroui/react";
+import type { AgentSummary, ProposalDetail } from "@/_defs/types";
 import { apiRequest } from "@/_libs/api";
 import { describeFailure } from "@/_libs/failures";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
-import { AgentStatusTag } from "@/components/StatusTag/StatusTag";
-import { MAX_QUESTION_LENGTH } from "../../../modules/proposals/limits";
-import { notifyDelivery } from "./delivery";
+import { AgentStatusTag, HelpPopover } from "@/components/StatusTag/StatusTag";
+import { MessageBox } from "./MessageBox";
 import { PageFrame } from "./PageFrame";
 import { QuestionThread } from "./QuestionThread";
 import type { OpenProposal } from "./useOpenProposal";
@@ -31,9 +30,9 @@ interface ExplanationViewProps {
 /** An explanation to read, with the questions about it and their answers beside it. */
 export function ExplanationView({ open, detail, poster, question, onQuestionChange, onChanged, onBack }: ExplanationViewProps) {
     useTick();
-    const [busy, setBusy] = useState<"asking" | "confirming" | null>(null);
+    const [isConfirming, setIsConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
-    const busyRef = useRef(false);
+    const confirmingRef = useRef(false);
     const threadRef = useRef<HTMLDivElement | null>(null);
 
     const newest = detail.versions[0];
@@ -44,50 +43,36 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
         threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
     }, [questionCount]);
 
-    const run = async (kind: "asking" | "confirming", failed: string, work: () => Promise<void>) => {
-        if(busyRef.current === true) {
+    const confirm = async () => {
+        if(confirmingRef.current === true) {
             return;
         }
-        busyRef.current = true;
-        setBusy(kind);
+        confirmingRef.current = true;
+        setIsConfirming(true);
         setFailure(null);
         try {
-            await work();
+            await apiRequest(`/api/proposals/${detail.id}/read`, { method: "POST", body: { versionId: newest.id } });
+            toast.success("「지난 것」으로 옮겼습니다.");
             onChanged();
+            onBack();
         }
         catch(err) {
-            setFailure(`${failed} ${describeFailure(err)}`);
+            setFailure(`읽음으로 표시하지 못했습니다. ${describeFailure(err)}`);
             open.reload();
         }
         finally {
-            busyRef.current = false;
-            setBusy(null);
+            confirmingRef.current = false;
+            setIsConfirming(false);
         }
     };
 
-    const ask = () => {
-        const text = question.trim();
-        if(text === "") {
-            return;
-        }
-        void run("asking", "질문을 보내지 못했습니다.", async () => {
-            const result = await apiRequest<{ delivery: AnswerDelivery; to: string; proposal: ProposalDetail }>(`/api/proposals/${detail.id}/questions`, {
-                method: "POST",
-                body: { question: text },
-            });
-            open.replace(result.proposal);
-            onQuestionChange("");
-            notifyDelivery(result.delivery, result.to, "질문을");
-        });
-    };
-
-    const confirm = () => {
-        void run("confirming", "읽은 것으로 표시하지 못했습니다.", async () => {
-            await apiRequest(`/api/proposals/${detail.id}/read`, { method: "POST", body: { versionId: newest.id } });
-            toast.success("읽은 설명은 지난 것으로 옮겼습니다.");
-            onBack();
-        });
-    };
+    let readLine = "읽음 표시를 하면 「지난 것」으로 옮깁니다.";
+    if(detail.state === "read") {
+        readLine = "읽음으로 표시한 설명입니다.";
+    }
+    else if(shown !== newest) {
+        readLine = "읽음 표시는 새 버전에서 합니다.";
+    }
 
     return (
         <div className={layout.proposal_view}>
@@ -121,35 +106,29 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
 
                 <div className={layout.footer}>
                     {failure != null && <InlineNotice tone="danger">{failure}</InlineNotice>}
-                    <TextArea
-                        rows={2}
-                        value={question}
-                        onChange={(e) => onQuestionChange(e.target.value)}
-                        onKeyDown={(e) => {
-                            // Enter also ends a Korean syllable still being composed
-                            if(e.key === "Enter" && e.shiftKey === false && e.nativeEvent.isComposing === false) {
-                                e.preventDefault();
-                                ask();
-                            }
-                        }}
-                        placeholder="궁금한 점을 적으세요"
-                        aria-label="질문"
-                        maxLength={MAX_QUESTION_LENGTH}
-                        disabled={busy === "asking"}
-                        className={styles.input}
-                    />
-                    <div className={styles.actions}>
-                        <Button variant="secondary" size="sm" isDisabled={question.trim() === "" || busy != null} data-action="ask" onPress={ask}>
-                            {busy === "asking" ? <Spinner size="sm" color="current" /> : <Icon icon={ICONS.send} width={14} height={14} />}
-                            질문 보내기
-                        </Button>
-                        {detail.state === "unread" && (
-                            <Button variant="primary" size="sm" isDisabled={busy != null} data-action="confirm-read" onPress={confirm}>
-                                <Icon icon={ICONS.check} width={14} height={14} />
-                                확인
-                            </Button>
-                        )}
+                    <div className={layout.footer_line}>
+                        <span>{readLine}</span>
+                        <HelpPopover topic="explanationRead" />
                     </div>
+                    {detail.state !== "read" && shown === newest && (
+                        <div className={layout.footer_actions}>
+                            <Button variant="primary" size="sm" isDisabled={isConfirming} data-action="confirm-read" onPress={() => { void confirm(); }}>
+                                {isConfirming ? <Spinner size="sm" color="current" /> : <Icon icon={ICONS.check} width={14} height={14} />}
+                                읽음 표시
+                            </Button>
+                        </div>
+                    )}
+                    <MessageBox
+                        key={detail.id}
+                        proposalId={detail.id}
+                        text={question}
+                        onTextChange={onQuestionChange}
+                        onSent={(proposal) => {
+                            open.replace(proposal);
+                            onChanged();
+                        }}
+                        onFailed={open.reload}
+                    />
                 </div>
             </aside>
         </div>

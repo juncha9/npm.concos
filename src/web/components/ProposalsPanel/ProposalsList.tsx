@@ -2,10 +2,12 @@ import type { ReactNode } from "react";
 import { Icon } from "@iconify/react";
 import { Button, Spinner } from "@heroui/react";
 import type { ProposalList, ProposalSummary } from "@/_defs/types";
+import type { HELP_COPY } from "@/_defs/labels";
 import { formatAgo, projectName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
+import { HelpPopover } from "@/components/StatusTag/StatusTag";
 import styles from "./ProposalsList.module.scss";
 
 interface ProposalsListProps {
@@ -42,7 +44,8 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
 
     const scoped = list.proposals.filter((proposal) => selectedProject === "all" || projectName(proposal.workspace_path) === selectedProject);
     const pending = scoped.filter((proposal) => proposal.state === "pending");
-    const revising = scoped.filter((proposal) => proposal.state === "revising");
+    // the agent's turn: a new version or an answer is due
+    const awaited = scoped.filter((proposal) => proposal.state === "revising" || proposal.state === "asked");
     // a decided mockup comes back while an answer to the user's message is unseen
     const unread = scoped.filter((proposal) => proposal.state === "unread" || (proposal.state === "decided" && proposal.new_answers > 0));
     const past = scoped.filter(isPast);
@@ -58,16 +61,16 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
                 {pending.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
             </Group>
 
-            {revising.length > 0 && (
-                <Group title="고치는 중" count={revising.length}>
-                    {revising.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
-                </Group>
-            )}
-
-            <Group title="읽을 것" count={unread.length}>
+            <Group title="읽을 것" count={unread.length} help="explanationRead">
                 {unread.length === 0 && <p className={styles.empty}>읽을 것이 없습니다.</p>}
                 {unread.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
             </Group>
+
+            {awaited.length > 0 && (
+                <Group title="기다리는 중" count={awaited.length}>
+                    {awaited.map((proposal) => <ProposalRow key={proposal.id} proposal={proposal} onOpen={onOpen} />)}
+                </Group>
+            )}
 
             {waitingElsewhere > 0 && (
                 <div className={styles.elsewhere}>
@@ -88,12 +91,15 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
     );
 }
 
-function Group({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+function Group({ title, count, help, children }: { title: string; count: number; help?: keyof typeof HELP_COPY; children: ReactNode }) {
     return (
         <section className={styles.group} aria-label={title}>
-            <h2 className={styles.group_head}>
-                {title} <span className={`${styles.group_count} tabular`}>{count}</span>
-            </h2>
+            <div className={styles.group_head}>
+                <h2 className={styles.group_title}>
+                    {title} <span className={`${styles.group_count} tabular`}>{count}</span>
+                </h2>
+                {help != null && <HelpPopover topic={help} />}
+            </div>
             <div className={styles.rows}>{children}</div>
         </section>
     );
@@ -122,7 +128,7 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
         if(proposal.state === "read") {
             state = "읽음";
         }
-        else if(proposal.unanswered > 0) {
+        else if(proposal.state === "asked") {
             state = "답을 기다리는 중";
         }
         else if(proposal.new_answers > 0) {

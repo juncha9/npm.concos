@@ -67,7 +67,8 @@ export interface ProjectLaneNodeData {
     /** Width of the chip grid. A lane widened by dragged cards keeps it, so the rows stay as laid out. */
     headerWidth: number;
     selectedTaskId: number | null;
-    standbyDividerY: number | null;
+    /** Left end and height of the line above the agents outside the frames. */
+    standbyDivider: { x: number; y: number } | null;
     standbyLabel: string;
     width: number;
     height: number;
@@ -114,13 +115,18 @@ export const GRAPH_DIMS = {
     chipMinW: 220,
     chipGapX: 8,
     /** Cards side by side in a lane when no canvas size is given, and the choices when one is. */
-    laneCols: 3,
-    laneColChoices: [3, 4, 5, 6, 7],
+    laneCols: { frames: 3, cards: 3 },
+    frameColChoices: [3, 4, 5, 6, 7],
+    cardColChoices: [2, 3, 4, 5, 6, 7],
     lanePadBottom: 22,
     projectGapX: 28,
     projectGapY: 28,
     targetAspectRatio: 1.24,
 } as const;
+
+export const FIT_PADDING_PX = 24;
+/** Below this the cards cannot be read, so a crowded room opens at its top instead of whole. */
+export const READABLE_ZOOM = 0.6;
 
 const POS_STORAGE_PREFIX = "concos-graph-pos-v4:";
 
@@ -195,6 +201,12 @@ function compareAgents(a: AgentSummary, b: AgentSummary): number {
 
 function cardRect(pos: { x: number; y: number }): Rect {
     return { x: pos.x, y: pos.y, w: GRAPH_DIMS.agent.w, h: GRAPH_DIMS.agent.h };
+}
+
+/** Most cards side by side: in a row of task frames, and among the agents outside them. */
+export interface LaneColumns {
+    frames: number;
+    cards: number;
 }
 
 interface LayoutLimits {
@@ -319,7 +331,7 @@ interface ProjectBlockLayout {
     frames: PlacedFrame[];
     headerTasks: TaskTagInfo[];
     headerCols: number;
-    standbyDividerY: number | null;
+    standbyDivider: { x: number; y: number } | null;
     standbyLabel: string;
     headerPadTop: number;
 }
@@ -331,8 +343,8 @@ export interface BuildGraphInput {
     /** From below the task chips of the card's lane, so a card stays in it when chips or other lanes grow. */
     savedPositions: SavedPositions;
     problemsOnly: boolean;
-    /** The room to fill. `cols` is the column count in use, kept unless another reads clearly larger. */
-    canvas?: { width: number; height: number; cols: number | null };
+    /** The room to fill. `cols` are the columns in use, kept unless others read clearly larger. */
+    canvas?: { width: number; height: number; cols: LaneColumns | null };
     /** Fades what the selected item is not connected to. */
     spotlight: boolean;
     animatePulse: boolean;
@@ -352,7 +364,7 @@ export interface BuiltGraph {
     problemIds: Set<string>;
     problemCount: number;
     /** Columns the lanes were laid out in, and the size of the whole. */
-    cols: number;
+    cols: LaneColumns;
     bounds: { width: number; height: number };
 }
 
@@ -560,8 +572,7 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
 
     const aspect = canvas == null ? GRAPH_DIMS.targetAspectRatio : canvas.width / Math.max(1, canvas.height);
 
-    /** Lays every project out with up to `maxCols` cards side by side. */
-    const arrange = (maxCols: number, saved: SavedPositions) => {
+    const arrange = (maxCols: LaneColumns, saved: SavedPositions) => {
         // Build local layout per project block
         const projectBlocks: ProjectBlockLayout[] = [];
         for(const proj of projects) {
@@ -594,15 +605,18 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
 
             let curY: number = headerPadTop;
             let maxContentX = 0;
+            /** The last row of frames, whose right side is free. */
+            const lastRow = { x: 0, y: 0, h: 0, cardCols: 0 };
 
             // (1) Multi-agent Task Group Frames (2+ members)
             if(multiFrames.length > 0) {
-                const frameRowW = maxCols * GRAPH_DIMS.agent.w + (maxCols - 1) * GRAPH_DIMS.gapX + GRAPH_DIMS.framePadX * 2;
+                const frameRowW = maxCols.frames * GRAPH_DIMS.agent.w + (maxCols.frames - 1) * GRAPH_DIMS.gapX + GRAPH_DIMS.framePadX * 2;
                 let rowX: number = GRAPH_DIMS.lanePadX;
                 let rowH = 0;
+                let rowCardCols = 0;
                 for(let idx = 0; idx < multiFrames.length; idx++) {
                     const { task, members } = multiFrames[idx];
-                    const cols = squadColumnsFor(members.length, maxCols);
+                    const cols = squadColumnsFor(members.length, maxCols.frames);
                     const rows = Math.ceil(members.length / cols);
                     const gridW = cols * GRAPH_DIMS.agent.w + (cols - 1) * GRAPH_DIMS.gapX;
                     const gridH = rows * GRAPH_DIMS.agent.h + (rows - 1) * GRAPH_DIMS.agentRowGap;
@@ -612,7 +626,9 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                         rowX = GRAPH_DIMS.lanePadX;
                         curY += rowH + GRAPH_DIMS.frameGapY;
                         rowH = 0;
+                        rowCardCols = 0;
                     }
+                    rowCardCols += cols;
                     const frameX = rowX;
                     const frameY = curY;
 
@@ -643,24 +659,44 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                     rowX += frameW + GRAPH_DIMS.frameGapX;
                     rowH = Math.max(rowH, frameH);
                 }
+                Object.assign(lastRow, { x: rowX, y: curY, h: rowH, cardCols: rowCardCols });
                 curY += rowH;
             }
 
             // (2) Remaining agents (solo-tasked or unassigned)
             const remainingAgents = projAgents.filter((a) => primaryMultiFrameByAgent.has(a.agent_id) == false);
-            let standbyDividerY: number | null = null;
+            let standbyDivider: { x: number; y: number } | null = null;
             let standbyLabel = "";
 
             if(remainingAgents.length > 0) {
+                const besideCols = multiFrames.length > 0 ? Math.max(0, maxCols.cards - lastRow.cardCols) : 0;
+                let besideCount = 0;
                 if(multiFrames.length > 0) {
-                    standbyDividerY = curY + 18;
                     const hasSolo = remainingAgents.some((a) =>
                         lightTasks.some((t) => (taskAssignedMap.get(t.id) ?? []).some((x) => x.agent_id === a.agent_id)),
                     );
                     standbyLabel = hasSolo
                         ? `개별 · 미배정 에이전트 · ${remainingAgents.length}`
                         : `작업 미배정 · ${remainingAgents.length}`;
-                    curY += GRAPH_DIMS.sectionGapY + 10;
+                    if(besideCols > 0) {
+                        // in line with the cards of the frames
+                        const rowStep = GRAPH_DIMS.agent.h + GRAPH_DIMS.agentRowGap;
+                        const besideRows = Math.floor((lastRow.h - GRAPH_DIMS.framePadTop - GRAPH_DIMS.framePadBottom + GRAPH_DIMS.agentRowGap) / rowStep);
+                        besideCount = Math.min(remainingAgents.length, besideCols * besideRows);
+                        standbyDivider = { x: lastRow.x, y: lastRow.y + 32 };
+                        remainingAgents.slice(0, besideCount).forEach((agent, idx) => {
+                            const aid = agentNodeId(agent.agent_id);
+                            const ax = lastRow.x + (idx % besideCols) * (GRAPH_DIMS.agent.w + GRAPH_DIMS.gapX);
+                            localPos[aid] = { x: ax, y: lastRow.y + GRAPH_DIMS.framePadTop + Math.floor(idx / besideCols) * rowStep };
+                            nodeKeys.push(aid);
+                            maxContentX = Math.max(maxContentX, ax + GRAPH_DIMS.agent.w);
+                        });
+                        curY += besideCount < remainingAgents.length ? GRAPH_DIMS.agentRowGap : 0;
+                    }
+                    else {
+                        standbyDivider = { x: GRAPH_DIMS.lanePadX, y: curY + 18 };
+                        curY += GRAPH_DIMS.sectionGapY + 10;
+                    }
                 }
                 else if(headerTasks.length > 0) {
                     // Open corridor below project header chips so non-adjacent overhead message arcs clear cleanly
@@ -668,24 +704,25 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 }
 
                 const restCols = multiFrames.length > 0
-                    ? Math.max(2, Math.min(maxCols, Math.floor((Math.max(maxContentX - GRAPH_DIMS.lanePadX, 540) + GRAPH_DIMS.gapX) / (GRAPH_DIMS.agent.w + GRAPH_DIMS.gapX))))
+                    ? maxCols.cards
                     : remainingAgents.length <= 3
                         ? remainingAgents.length
-                        : Math.min(maxCols, Math.ceil(remainingAgents.length / 2));
-                const cols = Math.min(remainingAgents.length, restCols);
-
-                remainingAgents.forEach((agent, idx) => {
-                    const col = idx % cols;
-                    const row = Math.floor(idx / cols);
+                        : Math.min(maxCols.cards, Math.ceil(remainingAgents.length / 2));
+                const rest = remainingAgents.slice(besideCount);
+                // under a row with cards beside its frames, spread to that row's right end
+                const step = besideCount > 0 && restCols > 1
+                    ? (maxContentX - GRAPH_DIMS.lanePadX - GRAPH_DIMS.agent.w) / (restCols - 1)
+                    : GRAPH_DIMS.agent.w + GRAPH_DIMS.gapX;
+                rest.forEach((agent, idx) => {
                     const aid = agentNodeId(agent.agent_id);
-                    const ax = GRAPH_DIMS.lanePadX + col * (GRAPH_DIMS.agent.w + GRAPH_DIMS.gapX);
-                    const ay = curY + row * (GRAPH_DIMS.agent.h + GRAPH_DIMS.agentRowGap);
+                    const ax = Math.round(GRAPH_DIMS.lanePadX + (idx % restCols) * step);
+                    const ay = curY + Math.floor(idx / restCols) * (GRAPH_DIMS.agent.h + GRAPH_DIMS.agentRowGap);
                     localPos[aid] = { x: ax, y: ay };
                     nodeKeys.push(aid);
                     maxContentX = Math.max(maxContentX, ax + GRAPH_DIMS.agent.w);
                 });
-                const rows = Math.ceil(remainingAgents.length / cols);
-                curY += rows * GRAPH_DIMS.agent.h + (rows - 1) * GRAPH_DIMS.agentRowGap;
+                const rows = Math.ceil(rest.length / restCols);
+                curY += rows * GRAPH_DIMS.agent.h + Math.max(0, rows - 1) * GRAPH_DIMS.agentRowGap;
             }
 
             // three columns, or as many as the cards below are wide
@@ -705,8 +742,8 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 for(const frame of placedFrames) {
                     frame.localY += shift;
                 }
-                if(standbyDividerY != null) {
-                    standbyDividerY += shift;
+                if(standbyDivider != null) {
+                    standbyDivider.y += shift;
                 }
             }
             const framed = new Set(placedFrames.flatMap((frame) => frame.memberIds));
@@ -725,7 +762,7 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 memberIds: frame.memberIds,
                 rect: { x: frame.localX, y: frame.localY, w: frame.width, h: frame.height },
             }));
-            const obstacles = standbyDividerY == null ? [] : [{ x: 0, y: standbyDividerY - 10, w: blockW, h: 20 }];
+            const obstacles = standbyDivider == null ? [] : [{ x: standbyDivider.x, y: standbyDivider.y - 10, w: blockW - standbyDivider.x, h: 20 }];
             const shownPos = resolvePositions(localPos, savedLocal, { frames: frameLimits, obstacles, min });
 
             // the lane covers its dragged cards, so the next lanes are placed clear of them
@@ -756,7 +793,7 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
                 frames: placedFrames,
                 headerTasks,
                 headerCols: chipCols,
-                standbyDividerY,
+                standbyDivider,
                 standbyLabel,
                 headerPadTop,
             });
@@ -811,19 +848,26 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
     };
 
     // chosen without the dragged cards, so moving a card does not rearrange the others
-    let cols: number = GRAPH_DIMS.laneCols;
+    let cols: LaneColumns = GRAPH_DIMS.laneCols;
     if(canvas != null) {
-        const scaleOf = (choice: number) => {
+        const scaleOf = (choice: LaneColumns) => {
             const { bounds } = arrange(choice, {});
-            return Math.min(canvas.width / Math.max(1, bounds.width), canvas.height / Math.max(1, bounds.height));
+            const scale = Math.min(canvas.width / Math.max(1, bounds.width), canvas.height / Math.max(1, bounds.height));
+            // the layout starts 28 from the corner
+            const isCutSideways = (canvas.width - FIT_PADDING_PX * 2) / Math.max(1, bounds.width - 28) < READABLE_ZOOM;
+            // shown no smaller than readable, a room is better scrolled down than sideways
+            return isCutSideways ? scale / 10 : scale;
         };
         cols = canvas.cols ?? GRAPH_DIMS.laneCols;
         let best = scaleOf(cols) * (canvas.cols == null ? 1.03 : 1.15);
-        for(const choice of GRAPH_DIMS.laneColChoices) {
-            const scale = scaleOf(choice);
-            if(scale > best) {
-                cols = choice;
-                best = scale;
+        const frameChoices = primaryMultiFrameByAgent.size > 0 ? GRAPH_DIMS.frameColChoices : [cols.frames];
+        for(const frames of frameChoices) {
+            for(const cards of GRAPH_DIMS.cardColChoices) {
+                const scale = scaleOf({ frames, cards });
+                if(scale > best) {
+                    cols = { frames, cards };
+                    best = scale;
+                }
             }
         }
     }
@@ -935,7 +979,7 @@ export function buildAgentsGraph(input: BuildGraphInput): BuiltGraph {
             headerCols: block.headerCols,
             headerWidth: block.headerWidth,
             selectedTaskId,
-            standbyDividerY: block.standbyDividerY,
+            standbyDivider: block.standbyDivider,
             standbyLabel: block.standbyLabel,
             width: block.width,
             height: block.height,

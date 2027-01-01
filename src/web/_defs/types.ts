@@ -252,8 +252,8 @@ export interface RuntimeInfo {
 
 /** A mockup asks for decisions; an explanation is there to read. */
 export type ProposalKind = "mockup" | "explanation";
-/** The first three of a mockup, the last two of an explanation. */
-export type ProposalState = "pending" | "revising" | "decided" | "unread" | "read";
+/** The first three of a mockup, the last three of an explanation. */
+export type ProposalState = "pending" | "revising" | "decided" | "unread" | "asked" | "read";
 
 /** A page put to the user (ProposalSummary on the server). */
 export interface ProposalSummary {

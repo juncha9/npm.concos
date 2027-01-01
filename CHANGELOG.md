@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.13.0] - 2027-01-02
+
+### Changed
+
+- **관계도: the room fills the width of the canvas.** The agents outside a task frame were kept to the width of the frames above them, so one frame of two stacked everyone else in two columns. They now take as many columns as read largest on the canvas, chosen apart from the columns of the frames, and the first of them stand in the free room beside the frames.
+- **자료: what clears an explanation is said where it is done.** The button is `읽음 표시` instead of `확인`, on a line of its own that says where the page goes. A `?` there and beside `읽을 것` tells the rest: opening a page or asking about it does not clear it, and a new version or an answer brings it back.
+  - An explanation whose question waits for an answer stands under `기다리는 중`, with the mockups being revised, and is not counted in the menu until the answer comes.
+  - An older version on screen has no button: reading it does not clear the new one.
+  - The `proposal` tool gives such an explanation the state `asked`.
+
 ## [1.12.1] - 2026-12-31
 
 ### Fixed

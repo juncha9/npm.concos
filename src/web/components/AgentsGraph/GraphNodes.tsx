@@ -82,8 +82,8 @@ function ProjectLaneNode({ data }: NodeProps) {
                 )}
             </div>
 
-            {lane.standbyDividerY != null && lane.standbyLabel !== "" && (
-                <div className={styles.standby_divider} style={{ top: lane.standbyDividerY }}>
+            {lane.standbyDivider != null && lane.standbyLabel !== "" && (
+                <div className={styles.standby_divider} style={{ top: lane.standbyDivider.y, left: lane.standbyDivider.x }}>
                     <span className={styles.standby_label}>{lane.standbyLabel}</span>
                 </div>
             )}
