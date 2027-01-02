@@ -21,6 +21,8 @@ export const TASK_READ_WORK_DEFAULT = 10;
 export const TASK_READ_WORK_MAX = 50;
 /** Done tasks the board loads at once, newest change first; tasks are never removed by age, so it pages to the rest. */
 export const BOARD_DONE_TASK_LIMIT = 100;
+/** Finished tasks the console's office view reads at once, newest first; a week had about 230 (2027-01). */
+export const FINISHED_TASK_LIMIT = 1000;
 /** New task ids a prompt hook names; the rest are counted. */
 export const HOOK_NEW_TASKS_SHOWN = 3;
 export const MAX_SUMMARY_LENGTH = 2000;

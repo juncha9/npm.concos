@@ -6,6 +6,7 @@ import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { AgentStatusTag, MessageKindTag, TaskStatusTag } from "@/components/StatusTag/StatusTag";
 import { AgentDetails, type AgentDetailsProps } from "./AgentDetails";
+import { AgentMessageBox } from "./AgentMessageBox";
 import { FileDetails } from "./FileDetails";
 import styles from "./InspectorPane.module.scss";
 import { DetailCard } from "./InspectorParts";
@@ -57,7 +58,7 @@ export function InspectorPane({
     useTick();
 
     // the body is keyed by the item, so another item starts at its top
-    const frame = (key: string, title: ReactNode, tag: ReactNode, body: ReactNode) => (
+    const frame = (key: string, title: ReactNode, tag: ReactNode, body: ReactNode, footer?: ReactNode) => (
         <aside id="inspector-pane" className={styles.inspector_pane} aria-label="상세">
             <div className={styles.head}>
                 {onBack != null && (
@@ -72,6 +73,7 @@ export function InspectorPane({
                 </Button>
             </div>
             <div key={key} className={styles.body}>{body}</div>
+            {footer != null && <div key={`${key}:footer`} className={styles.footer}>{footer}</div>}
         </aside>
     );
 
@@ -92,6 +94,7 @@ export function InspectorPane({
                 onSelectMessage={onSelectMessage}
                 onGotoMessages={onGotoMessages}
             />,
+            agent.ended !== true && agent.human !== true ? <AgentMessageBox agent={agent} /> : undefined,
         );
     }
 

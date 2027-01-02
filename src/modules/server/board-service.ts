@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BOARD_DONE_TASK_LIMIT, SHARED_ROOM } from "../../_defs";
+import { BOARD_DONE_TASK_LIMIT, MAX_MESSAGE_LENGTH, SHARED_ROOM } from "../../_defs";
 import type { MessageKind, TaskStatus } from "../../_defs";
 import { getMcpClient, HOOK_CLIENTS, MCP_CLIENTS } from "../cli/clients";
 import { readRuntimeData } from "../cli/runtime-screen";
@@ -29,6 +29,7 @@ import type { WorkspaceDocsManager } from "../docs/workspace-docs";
 import { HOST_ADAPTERS } from "../hooks/adapters";
 import { describeWake } from "../hooks/notices";
 import { recordWakeFailure } from "../hooks/wake-failures";
+import { describeDelivery } from "../proposals/proposal-store";
 import type { AnswerDelivery, AnswerInput, ProposalDetail, ProposalStore, ProposalSummary } from "../proposals/proposal-store";
 import { findAdapter } from "../secrets/format/registry";
 import type { SecretPromptHub } from "../secrets/prompt-hub";
@@ -37,6 +38,7 @@ import { RoomError } from "../store/room-error";
 import type {
     BoardTask,
     DoneTaskPage,
+    FinishedTask,
     MessageSearchResult,
     PendingMessage,
     RoomOverviewAgent,
@@ -219,6 +221,10 @@ export class BoardService implements WebBoardBackend {
         return this.store.doneTasks({ workspacePaths: workspacePaths, query: input.query, beforeTaskId: input.beforeTaskId, limit: BOARD_DONE_TASK_LIMIT });
     }
 
+    finishedTasks(since: string): { tasks: FinishedTask[] } {
+        return { tasks: this.store.finishedTasks(since) };
+    }
+
     getTaskDetail(taskId: number, options: TaskDetailOptions = {}): TaskDetail {
         return this.store.readTask(null, { taskId: taskId, ...options });
     }
@@ -258,6 +264,23 @@ export class BoardService implements WebBoardBackend {
         });
         this.eventBus.emit("messages");
         return { id: result.message_id };
+    }
+
+    messageAgent(agentId: string, text: string): { id: number; delivery: AnswerDelivery; to: string } {
+        if(text.trim().length > MAX_MESSAGE_LENGTH) {
+            throw new RoomError(`a message has at most ${MAX_MESSAGE_LENGTH} characters`);
+        }
+        const agent = this.store.getRoomOverview(SHARED_ROOM, 0).agents.find((candidate) => candidate.agent_id == agentId);
+        if(agent == null) {
+            throw new RoomError(`no agent ${agentId} in room ${SHARED_ROOM}`);
+        }
+        if(agent.human == true) {
+            throw new RoomError("the console writes to agents, and this card is a person");
+        }
+        const personId = this.store.ensureHumanParticipant(SHARED_ROOM, defaultPersonName());
+        const sent = this.store.sendMessage(personId, { to: agentId, kind: "note", text: text, replyTo: null, requestId: null });
+        this.eventBus.emit("messages");
+        return { id: sent.message_id, delivery: describeDelivery(sent), to: agent.name };
     }
 
     deleteMessage(messageId: number): { removed: number[] } {

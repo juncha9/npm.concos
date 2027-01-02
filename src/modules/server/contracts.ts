@@ -6,6 +6,7 @@ import type { AnswerDelivery, AnswerInput, ProposalDetail, ProposalSummary } fro
 import type {
     BoardTask,
     DoneTaskPage,
+    FinishedTask,
     MessageSearchResult,
     PendingMessage,
     RoomOverviewAgent,
@@ -230,10 +231,14 @@ export interface WebBoardBackend {
     searchMessages(input: { query?: string; topic?: string; sender?: string; limit?: number }): MessageSearchResult;
     /** `project`: the folder name the console groups by, which more than one folder can have; empty for tasks of no project. */
     doneTasks(input: { project?: string | null; query?: string | null; beforeTaskId?: number | null }): DoneTaskPage;
+    /** `since`: an ISO time in UTC, as the store writes them. */
+    finishedTasks(since: string): { tasks: FinishedTask[] };
     getTaskDetail(taskId: number, options?: TaskDetailOptions): TaskDetail;
     editAgentName(agentId: string, displayName: string): { changed: boolean };
     editAgentRole(agentId: string, role: string): { updated: true };
     sendMessage(input: { to: string[] | "all"; text: string; kind?: MessageKind; topics?: string[]; replyTo?: number | null }): { id: number };
+    /** A note from the person to one agent; "all" and lists of agents are not taken here. */
+    messageAgent(agentId: string, text: string): { id: number; delivery: AnswerDelivery; to: string };
     deleteMessage(messageId: number): { removed: number[] };
     deleteReadMessages(): { removed: number };
     askTidyNotices(): { sent: number };

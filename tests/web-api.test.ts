@@ -90,6 +90,7 @@ function createSpyBackend() {
         }),
         searchMessages: vi.fn(() => ({ messages: [] })),
         doneTasks: vi.fn(() => ({ tasks: [], has_more: false })),
+        finishedTasks: vi.fn(() => ({ tasks: [] })),
         getTaskDetail: vi.fn((taskId: number) => {
             if(taskId === 404) {
                 throw new RoomError("Task #404 not found.");
@@ -124,6 +125,7 @@ function createSpyBackend() {
         listProposals: vi.fn(() => ({ proposals: [], decided_count: 0 })),
         getProposal: vi.fn((id: number) => ({ id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] })),
         answerProposal: vi.fn((id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } })),
+        messageAgent: vi.fn(() => ({ id: 900, delivery: "sent" as const, to: "Designer" })),
         askProposal: vi.fn((id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } })),
         confirmProposal: vi.fn((id: number) => ({ id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] })),
         deleteProposal: vi.fn((id: number) => ({ deleted: id, title: "Settings" })),
@@ -344,6 +346,13 @@ describe("web UI HTTP API and static asset serving", () => {
         })).statusCode).toBe(403);
         expect(backend.sendMessage).not.toHaveBeenCalled();
 
+        expect((await requestJson(server, cookie, "POST", "/api/agents/agt_1/messages", { text: "지금 어디까지 했나요?", to: "all" })).json)
+            .toEqual({ id: 900, delivery: "sent", to: "Designer" });
+        expect(backend.messageAgent).toHaveBeenCalledWith("agt_1", "지금 어디까지 했나요?");
+        expect((await requestJson(server, cookie, "POST", "/api/agents/agt_1/messages", { text: "  " })).statusCode).toBe(400);
+        expect((await requestJson(server, cookie, "POST", "/api/agents/agt_1/messages", { to: "all" })).statusCode).toBe(400);
+        expect(backend.messageAgent).toHaveBeenCalledTimes(1);
+
         expect((await requestJson(server, cookie, "DELETE", "/api/messages/7")).json).toEqual({ removed: [7] });
         expect((await requestJson(server, cookie, "POST", "/api/messages/delete-read")).json).toEqual({ removed: 3 });
         expect((await requestJson(server, cookie, "POST", "/api/messages/tidy-notices")).statusCode).toBe(403);
@@ -353,6 +362,9 @@ describe("web UI HTTP API and static asset serving", () => {
         expect(backend.getTaskDetail).toHaveBeenCalledWith(122, { progressLimit: 15, beforeEntryId: 9, workLimit: 40, beforeWorkId: 3 });
         expect((await requestJson(server, cookie, "GET", "/api/tasks/done?project=akms&query=usb&beforeTaskId=9")).json).toEqual({ tasks: [], has_more: false });
         expect(backend.doneTasks).toHaveBeenCalledWith({ project: "akms", query: "usb", beforeTaskId: 9 });
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/finished?since=2026-12-19T09:00:00%2B09:00")).json).toEqual({ tasks: [] });
+        expect(backend.finishedTasks).toHaveBeenCalledWith("2026-12-19T00:00:00.000Z");
+        expect((await requestJson(server, cookie, "GET", "/api/tasks/finished")).statusCode).toBe(400);
         expect((await requestJson(server, cookie, "GET", "/api/tasks/404")).statusCode).toBe(400);
 
         expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "waiting", waitingOn: "사용자 확인" })).json).toMatchObject({ id: 122, status: "waiting" });

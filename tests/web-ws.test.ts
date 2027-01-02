@@ -29,6 +29,7 @@ function createSubscribableBackend() {
         getMessageDetail: () => null,
         searchMessages: () => ({ messages: [] }),
         doneTasks: () => ({ tasks: [], has_more: false }),
+        finishedTasks: () => ({ tasks: [] }),
         getTaskDetail: (id) => ({
             id,
             status: "open",
@@ -53,6 +54,7 @@ function createSubscribableBackend() {
         listProposals: () => ({ proposals: [], decided_count: 0 }),
         getProposal: (id: number) => ({ id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] }),
         answerProposal: (id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } }),
+        messageAgent: () => ({ id: 900, delivery: "sent" as const, to: "Designer" }),
         askProposal: (id: number) => ({ delivery: "sent" as const, to: "Designer", proposal: { id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] } }),
         confirmProposal: (id: number) => ({ id, kind: "mockup" as const, title: "Settings", state: "pending" as const, version: 1, pending: 1, decided: 0, opinions: 0, chosen: [], questions: [], unanswered: 0, new_answers: 0, agent_id: "agt_1", by: "Designer", task: null, workspace_path: null, created_at: "2026-12-26T00:00:00.000Z", updated_at: "2026-12-26T00:00:00.000Z", versions: [{ id: 7, number: 1, page: "home/index.html", source_path: "C:\\home\\index.html", created_at: "2026-12-26T00:00:00.000Z", decisions: [] }] }),
         deleteProposal: (id: number) => ({ deleted: id, title: "Settings" }),

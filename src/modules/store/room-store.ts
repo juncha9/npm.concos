@@ -35,6 +35,7 @@ import {
     WAKE_FALLBACK_MS,
     WAKE_WATCH_ALIVE_MS,
     BOARD_DONE_TASK_LIMIT,
+    FINISHED_TASK_LIMIT,
     TASK_LIST_LIMIT,
     TASK_READ_PROGRESS_DEFAULT,
     TASK_READ_WORK_DEFAULT,
@@ -311,6 +312,16 @@ export interface TaskPeople {
 /** A task on the board, under the project it belongs to. */
 export interface BoardTask extends TaskSummary, TaskPeople {
     workspace_path: string | null;
+    /** How many entries its work record has. */
+    work_count: number;
+}
+
+/** A done task as far as the console's office view shows it. */
+export interface FinishedTask {
+    id: number;
+    title: string;
+    workspace_path: string | null;
+    closed_at: string;
 }
 
 /** Done tasks in the order they last changed, newest first. */
@@ -3970,7 +3981,25 @@ export class RoomStore {
                 ))
             ORDER BY W.display_path, T.status = 'done', T.updated_at DESC, T.id DESC
         `).all({ room: SHARED_ROOM, done_limit: BOARD_DONE_TASK_LIMIT }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
-        return rows.map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path }));
+        return rows.map((row) => this.boardTask(row, nowMs));
+    }
+
+    /** Done tasks closed at `since` or later, newest first. */
+    finishedTasks(since: string): FinishedTask[] {
+        return this.prepare(`
+            SELECT T.id, T.title, W.display_path AS workspace_path, T.closed_at
+            FROM task AS T
+            LEFT JOIN workspace AS W
+                ON W.id = T.workspace_id
+            WHERE T.room = :room AND T.status = 'done' AND T.closed_at >= :since
+            ORDER BY T.closed_at DESC, T.id DESC
+            LIMIT :limit
+        `).all({ room: SHARED_ROOM, since: since, limit: FINISHED_TASK_LIMIT }) as unknown as FinishedTask[];
+    }
+
+    private boardTask(row: TaskRow & { updated_by: string | null; display_path: string | null }, nowMs: number): BoardTask {
+        const work = this.prepare(`SELECT COUNT(*) AS count FROM task_work WHERE task_id = :task_id`).get({ task_id: row.id }) as { count: number };
+        return { ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path, work_count: work.count };
     }
 
     /** How many done tasks each project has, also those boardTasks leaves out. */
@@ -4011,7 +4040,7 @@ export class RoomStore {
             before_id: before?.id ?? null, before_at: before?.updated_at ?? null, words: searchWords(input.query), limit: input.limit + 1,
         }) as unknown as (TaskRow & { updated_by: string | null; display_path: string | null })[];
         return {
-            tasks: rows.slice(0, input.limit).map((row) => ({ ...this.toTaskSummary(row, row.workspace_id, nowMs), ...this.taskPeople(row.id), workspace_path: row.display_path })),
+            tasks: rows.slice(0, input.limit).map((row) => this.boardTask(row, nowMs)),
             has_more: rows.length > input.limit,
         };
     }

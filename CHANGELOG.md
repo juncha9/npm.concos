@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.14.0] - 2027-01-02
+
+### Added
+
+- **에이전트 현황: a third view, `게임`.** The room as a small office in 3D seen from a corner, beside `목록` and `관계도`: a bright studio in the light theme, a lounge in the evening in the dark one.
+  - Every task someone is on has a room. Who works sits at a desk, who waits on a cushion or in the lounge, and who is blocked comes to the desk of `나` with the blocker in a bubble. Tasks nobody is on hang on the board.
+  - What happens in the room is shown as it happens: a question is walked over to the one asked, other messages fly as letters, and each work record becomes a note on the board of the room. Bubbles hold the agents' own words, shortened.
+  - A finished task comes to the desk as a report. Reading it moves it to a shelf with a place for each of the last seven days. What was read is kept in the browser; tasks finished before the first visit count as read.
+  - Pressing an agent, a room, a report or a card opens its details on the right. The movement can be turned off, and is off when the system asks for less motion. It needs WebGL 2; a browser without it says so and points to the other views.
+- **Write to an agent from the console.** The details of an agent have a line at the bottom, in every view. The message is recorded under your name and wakes the agent; for a blocked agent it is the place to answer. It goes to one agent at a time: writing to several still takes the CLI.
+
+### Changed
+
+- **Web API**: `POST /api/agents/:id/messages` and `GET /api/tasks/finished?since=` are new. `POST /api/messages` stays refused.
+
 ## [1.13.0] - 2027-01-02
 
 ### Changed

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MAX_DISPLAY_NAME_LENGTH, MAX_ROLE_LENGTH } from "../src/_defs";
+import { MAX_DISPLAY_NAME_LENGTH, MAX_MESSAGE_LENGTH, MAX_ROLE_LENGTH, SHARED_ROOM } from "../src/_defs";
 import { BoardService } from "../src/modules/server/board-service";
 import type { ServerInfo } from "../src/modules/server/contracts";
 import { EventBus } from "../src/modules/server/event-bus";
@@ -141,6 +141,33 @@ describe("agent edits from the board", () => {
         const resumed = store.join({ displayName: "Session name", client: "test", workingDirectory: path.join(directory, "project"), workspaceRoot: null, resumeHandle: target.handle });
         expect(resumed.agent_id).toBe(target.agent_id);
         expect(card(target.agent_id).display_name).toBe("Session name");
+    });
+});
+
+describe("writing to one agent from the console", () => {
+    it("stores a note from the person for that agent alone and says what became of it", () => {
+        const board = new BoardService(store, new EventBus(), () => ({}) as ServerInfo);
+        const target = join("Builder");
+        const other = join("Someone else");
+        const sent = board.messageAgent(target.agent_id, "How far along are you?");
+        expect(sent).toMatchObject({ to: "Builder", delivery: "next_turn" });
+        expect(store.pendingFor(target.agent_id).map((message) => message.id)).toEqual([sent.id]);
+        expect(store.pendingFor(other.agent_id)).toEqual([]);
+
+        store.disconnect([other.agent_id]);
+        expect(board.messageAgent(other.agent_id, "Read this when you are back").delivery).toBe("session_closed");
+    });
+
+    it("refuses the whole room, a person, an unknown card and a text past the limit", () => {
+        const board = new BoardService(store, new EventBus(), () => ({}) as ServerInfo);
+        const target = join("Builder");
+        const personId = store.ensureHumanParticipant(SHARED_ROOM, "Reviewer");
+        for(const unknown of ["all", "agt_missing"]) {
+            expect(() => board.messageAgent(unknown, "Hello")).toThrow(/^no agent /);
+        }
+        expect(() => board.messageAgent(personId, "Hello")).toThrow(/is a person/);
+        expect(() => board.messageAgent(target.agent_id, "a".repeat(MAX_MESSAGE_LENGTH + 1))).toThrow(/^a message has at most/);
+        expect(store.pendingFor(target.agent_id)).toEqual([]);
     });
 });
 

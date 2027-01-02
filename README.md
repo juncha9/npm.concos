@@ -43,11 +43,11 @@ default terminal interface, and the opt-in local Web Console (`concos web`).
   with `concos web --enable` (or **Open Web UI** inside `concos`). It binds
   strictly to `127.0.0.1` (default port `41270`, falling back automatically if
   in use), requires a one-time ticket exchange for an `HttpOnly; SameSite=Strict`
-  session cookie, and blocks agent message sending (`POST /api/messages` → `403`)
-  so the browser stays safe while offering live agent inspection, a 3-column
-  drag-and-drop Tasks Kanban, mockups and explanations from agents, settings, and
-  secret input. The only words it sends to an agent are answers to the decisions a
-  mockup asks for and questions about an explanation.
+  session cookie, and offers live agent inspection, a 3-column drag-and-drop Tasks
+  Kanban, mockups and explanations from agents, settings, and secret input. It
+  writes to one agent at a time: a message beside the agent's card, an answer to a
+  decision its mockup asks for, a question about its page. Writing to several agents
+  or the whole room is refused (`POST /api/messages` → `403`) and stays in the CLI.
 
 ## Workspace conventions, Docs, and Secrets modules
 

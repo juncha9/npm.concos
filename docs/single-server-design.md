@@ -267,11 +267,13 @@ export interface WebBoardBackend {
 | `DELETE /api/agents/ended` | `clearEndedAgents()` |
 | `GET /api/messages/:id` | `getMessageDetail(id)` |
 | `GET /api/messages/search?query=&topic=&sender=&limit=` | `searchMessages(...)` |
-| `POST /api/messages` | `{ to, text, kind?, topics?, replyTo? }` → `sendMessage` |
+| `POST /api/agents/:id/messages` | `{ text }` → `messageAgent`; one agent at a time |
+| `POST /api/messages` | 403: writing to several agents or the whole room stays in the CLI |
 | `DELETE /api/messages/:id` | `deleteMessage(id)` |
 | `POST /api/messages/delete-read` | `deleteReadMessages()` |
-| `POST /api/messages/tidy-notices` | `askTidyNotices()` |
+| `POST /api/messages/tidy-notices` | 403, as above |
 | `GET /api/tasks/:id?progressLimit=10&beforeEntryId=` | `getTaskDetail(...)` |
+| `GET /api/tasks/finished?since=` | `finishedTasks(since)`; done tasks closed since then, newest first |
 | `PATCH /api/tasks/:id/status` | `{ status, waitingOn? }` → `updateTaskStatus` |
 | `DELETE /api/tasks/:id` | `deleteTask(id)` |
 | `POST /api/wake/all` | `wakeAll()` |

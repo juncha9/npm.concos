@@ -53,6 +53,7 @@ import { TopBar } from "@/components/TopBar/TopBar";
 import styles from "./App.module.scss";
 
 const AgentsGraph = lazy(() => import("@/components/AgentsGraph/AgentsGraph"));
+const AgentsGame = lazy(() => import("@/components/AgentsGame/AgentsGame"));
 
 /** Tabs that show settings and workspace data, reloaded while one of them is open. */
 const SETTINGS_DATA_TABS: TabKey[] = ["paths", "settings"];
@@ -129,7 +130,8 @@ export function App() {
 
     const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
     const [agentsViewMode, setAgentsViewMode] = useState<AgentsViewMode>(() => {
-        return window.localStorage.getItem("concos-agents-view") === "graph" ? "graph" : "list";
+        const saved = window.localStorage.getItem("concos-agents-view");
+        return saved === "graph" || saved === "game" ? saved : "list";
     });
     const [messageKindFilter, setMessageKindFilter] = useState<string | null>(null);
     const [showNewTaskForm, setShowNewTaskForm] = useState(false);
@@ -843,9 +845,10 @@ export function App() {
         : null;
     const hasInspector = INSPECTOR_TABS.includes(activeTab);
     const activeErrorMessage = actionError ?? (connectionLost ? null : fetchError);
-    // with nothing to draw, the list's empty state stands in for the graph
+    // with nothing to draw, the list's empty state stands in for the graph and the game
     const hasGraphContent = derived.visibleAgents.length > 0 || derived.visibleTasks.some((task) => task.status !== "done");
     const isAgentsGraphView = activeTab === "agents" && agentsViewMode === "graph" && hasGraphContent;
+    const isAgentsGameView = activeTab === "agents" && agentsViewMode === "game" && hasGraphContent;
     const selectedGraphKey = inspectorMode === "agent" && selectedAgentId != null
         ? `a:${selectedAgentId}`
         : inspectorMode === "task" && selectedTaskId != null
@@ -1030,10 +1033,10 @@ export function App() {
                         <div
                             key={activeTab}
                             ref={measurePageGutter}
-                            className={`${styles.center_body} ${isAgentsGraphView ? styles.center_body_graph : ""} ${isProposalOpen ? styles.center_body_proposal : ""}`}
+                            className={`${styles.center_body} ${isAgentsGraphView || isAgentsGameView ? styles.center_body_graph : ""} ${isProposalOpen ? styles.center_body_proposal : ""}`}
                             data-page-scroll="true"
                         >
-                            {activeTab === "agents" && isAgentsGraphView === false && (
+                            {activeTab === "agents" && isAgentsGraphView === false && isAgentsGameView === false && (
                                 <AgentsTable
                                     agents={derived.visibleAgents}
                                     loading={overview == null}
@@ -1061,6 +1064,22 @@ export function App() {
                                         onSelectTask={(id) => { void handleSelectTask(id); }}
                                         onSelectMessage={(id) => { void handleSelectMessage(id); }}
                                         onSelectFile={handleSelectFile}
+                                        onClearSelection={clearSelection}
+                                    />
+                                </Suspense>
+                            )}
+
+                            {isAgentsGameView && (
+                                <Suspense fallback={<div className={styles.graph_loading}>게임 화면을 불러오는 중입니다.</div>}>
+                                    <AgentsGame
+                                        key={selectedProject}
+                                        agents={derived.visibleAgents}
+                                        tasks={derived.visibleTasks}
+                                        messages={derived.visibleMessages}
+                                        selectedProject={selectedProject}
+                                        selectedKey={selectedGraphKey}
+                                        onSelectAgent={(id) => { void handleSelectAgent(id); }}
+                                        onSelectTask={(id) => { void handleSelectTask(id); }}
                                         onClearSelection={clearSelection}
                                     />
                                 </Suspense>

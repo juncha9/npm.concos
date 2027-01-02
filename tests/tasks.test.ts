@@ -297,9 +297,15 @@ describe("tasks", () => {
         expect(board).toHaveLength(BOARD_DONE_TASK_LIMIT + 1);
         expect(board[0].id).toBe(waiting);
         expect(store.doneTaskCounts()).toEqual([{ workspace_path: board[0].workspace_path, count: BOARD_DONE_TASK_LIMIT + 5 }]);
+        expect(board.at(-1)).toMatchObject({ id: ids[5], work_count: 0 });
+        const closedAfter = new Date(NOW + (BOARD_DONE_TASK_LIMIT + 4) * 1000).toISOString();
+        expect(store.finishedTasks(closedAfter).map((task) => [task.id, task.closed_at])).toEqual([
+            [ids.at(-1), new Date(NOW + (BOARD_DONE_TASK_LIMIT + 5) * 1000).toISOString()],
+            [ids.at(-2), closedAfter],
+        ]);
         const rest = store.doneTasks({ beforeTaskId: board.at(-1)!.id, limit: 3 });
         expect(rest).toMatchObject({ has_more: true });
-        expect(rest.tasks.map((task) => task.id)).toEqual([ids[4], ids[3], ids[2]]);
+        expect(rest.tasks.map((task) => [task.id, task.work_count])).toEqual([[ids[4], 0], [ids[3], 0], [ids[2], 1]]);
         expect(store.doneTasks({ beforeTaskId: ids[2], limit: 3 })).toMatchObject({ has_more: false, tasks: [{ id: ids[1] }, { id: ids[0] }] });
         expect(store.doneTasks({ workspacePaths: [""], limit: 3 }).tasks).toEqual([]);
         expect(store.doneTasks({ workspacePaths: [board[0].workspace_path!], query: "handle", limit: 3 }).tasks.map((task) => task.id)).toEqual([ids[2]]);

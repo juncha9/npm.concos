@@ -9,7 +9,6 @@ import {
     ReactFlowProvider,
     useReactFlow,
     useViewport,
-    type ColorMode,
     type Edge,
     type Node,
     type OnNodeDrag,
@@ -17,6 +16,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { AgentSummary, FileSelection, MessageSummary, TaskSummary } from "@/_defs/types";
+import { useDocumentColorMode, usePrefersReducedMotion } from "@/_libs/display-mode";
 import { ICONS } from "@/_libs/icons";
 import {
     FIT_PADDING_PX,
@@ -52,41 +52,6 @@ export interface AgentsGraphProps {
 const FIT_MAX_ZOOM = 1.05;
 const MIN_ZOOM = 0.2;
 const NARROW_CANVAS_PX = 640;
-
-function useDocumentColorMode(): ColorMode {
-    const [mode, setMode] = useState<ColorMode>(() =>
-        document.documentElement.classList.contains("dark") ? "dark" : "light",
-    );
-
-    useEffect(() => {
-        const update = () => {
-            setMode(document.documentElement.classList.contains("dark") ? "dark" : "light");
-        };
-        const observer = new MutationObserver(update);
-        observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
-        return () => observer.disconnect();
-    }, []);
-
-    return mode;
-}
-
-function usePrefersReducedMotion(): boolean {
-    const [reduced, setReduced] = useState<boolean>(() =>
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
-    );
-
-    useEffect(() => {
-        const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-        if(!media) {
-            return;
-        }
-        const onChange = () => setReduced(media.matches);
-        media.addEventListener("change", onChange);
-        return () => media.removeEventListener("change", onChange);
-    }, []);
-
-    return reduced;
-}
 
 function minimapNodeColor(node: Node): string {
     if(node.type === "projectLane" || node.type === "taskFrame") return "transparent";

@@ -183,6 +183,16 @@ export function TopBar({
                                     <Icon icon={ICONS.network} width={14} height={14} />
                                     관계도
                                 </button>
+                                <button
+                                    type="button"
+                                    className={`${styles.view_btn} ${agentsViewMode === "game" ? styles.view_btn_active : ""}`}
+                                    aria-pressed={agentsViewMode === "game"}
+                                    data-agents-view="game"
+                                    onClick={() => onAgentsViewModeChange("game")}
+                                >
+                                    <Icon icon={ICONS.gamepad} width={14} height={14} />
+                                    게임
+                                </button>
                             </div>
                             <ActionConfirmPopover
                                 triggerLabel={wakingAll ? "요청 중" : "모두 깨우기"}

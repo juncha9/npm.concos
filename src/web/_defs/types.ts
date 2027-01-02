@@ -1,5 +1,5 @@
 export type TabKey = "agents" | "tasks" | "proposals" | "messages" | "paths" | "settings";
-export type AgentsViewMode = "list" | "graph";
+export type AgentsViewMode = "list" | "graph" | "game";
 export type ThemePreference = "light" | "dark" | "system";
 export type InspectorMode = "agent" | "task" | "message" | "file";
 export type WsStatus = "connecting" | "connected" | "disconnected";
@@ -84,7 +84,17 @@ export interface TaskSummary {
     on?: string[];
     /** Those of `on` at work right now. */
     working?: string[];
+    /** How many entries its work record has; undefined from a server older than the game view. */
+    work_count?: number;
     updated_at?: string;
+}
+
+/** A done task, as the office of the game view shows it. */
+export interface FinishedTask {
+    id: number;
+    title: string;
+    workspace_path: string | null;
+    closed_at: string;
 }
 
 export interface TaskEntry {
@@ -114,6 +124,9 @@ export interface MessageSummary {
     id: number;
     from_id?: string;
     from_name: string;
+    /** Sent by a person, like one `to_human` is for. */
+    from_human?: boolean;
+    to_human?: boolean;
     to_ids?: string[];
     to_agent_id?: string | null;
     to_name?: string | null;

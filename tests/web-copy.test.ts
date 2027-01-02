@@ -41,6 +41,8 @@ describe("web copy", () => {
         const messages = [
             "Authentication required.",
             "Internal server error.",
+            "a message has at most 4000 characters",
+            "the console writes to agents, and this card is a person",
             "no task #12; it was deleted or never opened (task tool, action list)",
             "Pending secret request not found: sec_1",
             "ini values cannot span lines",

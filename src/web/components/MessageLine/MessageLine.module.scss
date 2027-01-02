@@ -1,0 +1,30 @@
+@use "@/_styles/imports" as *;
+
+.message_line {
+    display: flex;
+    flex-direction: column;
+    gap: $space-2;
+}
+
+.line {
+    display: flex;
+    align-items: flex-end;
+    gap: $space-2;
+}
+
+.input {
+    flex: 1;
+    min-width: 0;
+    min-height: rem(40);
+    max-height: rem(160);
+    resize: none;
+    field-sizing: content;
+    font-size: $text-base;
+    line-height: 1.5;
+}
+
+.send {
+    flex: none;
+    width: rem(40);
+    height: rem(40);
+}

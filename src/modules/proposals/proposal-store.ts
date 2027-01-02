@@ -5,7 +5,7 @@ import { SHARED_ROOM } from "../../_defs";
 import { $logger } from "../../_libs/logger";
 import { runInTransaction } from "../store/database";
 import { RoomError } from "../store/room-error";
-import type { RoomStore } from "../store/room-store";
+import type { RoomStore, SendResult } from "../store/room-store";
 import { collectPage, PAGE_FILE_TYPES } from "./collect";
 import type { CollectedPage } from "./collect";
 import { ProposalFileStore } from "./file-store";
@@ -116,6 +116,17 @@ export interface AnswerInput {
 
 /** What became of the answer once stored: the agent works on with it now, reads it at its next turn, reads it when its session is back, or its card is gone. */
 export type AnswerDelivery = "sent" | "next_turn" | "session_closed" | "no_session";
+
+/** The same for a message to one agent, from what storing it returned. */
+export function describeDelivery(sent: SendResult): AnswerDelivery {
+    if(sent.inactive_recipients != null) {
+        return "session_closed";
+    }
+    if(sent.cannot_wake != null) {
+        return "next_turn";
+    }
+    return "sent";
+}
 
 export interface PostResult {
     proposal: number;
@@ -771,14 +782,7 @@ export class ProposalStore {
             const sent = this.rooms.sendMessage(personId, {
                 to: recipient, kind: "note", text: text, replyTo: null, requestId: null, proposalId: proposal.id,
             });
-            let delivery: AnswerDelivery = "sent";
-            if(sent.inactive_recipients != null) {
-                delivery = "session_closed";
-            }
-            else if(sent.cannot_wake != null) {
-                delivery = "next_turn";
-            }
-            return { delivery: delivery, messageId: sent.message_id };
+            return { delivery: describeDelivery(sent), messageId: sent.message_id };
         }
         catch(ex) {
             $logger.child({ context: "proposal-answer", proposal_id: proposal.id, agent_id: recipient }).error(ex, "stored but not sent");

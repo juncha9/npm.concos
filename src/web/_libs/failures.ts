@@ -11,6 +11,8 @@ const FAILURE_REASONS: Array<[RegExp, string]> = [
     [/^this decision is not in the newest version/, "그사이 새 버전이 올라왔습니다. 새 버전에서 다시 보내 주세요."],
     [/^this version is not the newest/, "그사이 새 버전이 올라왔습니다. 새 버전을 읽고 확인해 주세요."],
     [/^this proposal has decisions to answer/, "그사이 정할 것이 있는 시안으로 바뀌었습니다."],
+    [/^a message has at most/, "메시지가 너무 깁니다. 4,000자까지 적을 수 있습니다."],
+    [/^the console writes to agents/, "사람에게는 보낼 수 없습니다. 에이전트를 골라 주세요."],
     [/^a question has at most/, "질문이 너무 깁니다. 2,000자까지 적을 수 있습니다."],
     [/^an answer needs a choice or an opinion/, "하나를 고르거나 의견을 적어 주세요."],
     [/^an opinion has at most/, "의견이 너무 깁니다. 2,000자까지 적을 수 있습니다."],

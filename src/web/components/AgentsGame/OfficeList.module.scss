@@ -1,0 +1,156 @@
+@use "@/_styles/imports" as *;
+
+// over the office at its left edge, away from the desk, the shelf and the board that open it
+.office_list {
+    position: absolute;
+    top: $space-3;
+    left: $space-3;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    width: rem(300);
+    max-width: calc(100% - #{$space-6});
+    max-height: calc(100% - #{$space-6});
+    border: 1px solid $color-border;
+    border-radius: $radius-lg;
+    background: $color-surface;
+    box-shadow: 0 6px 20px color-mix(in oklab, #{$color-fg} 12%, transparent);
+    font-size: $text-sm;
+    word-break: keep-all;
+    outline: none;
+
+    .head {
+        display: flex;
+        align-items: center;
+        gap: $space-1;
+        padding: $space-2 $space-2 0 $space-4;
+    }
+
+    .title {
+        flex: 1;
+        margin: 0;
+        font-size: $text-md;
+        font-weight: 600;
+    }
+
+    .read_all {
+        height: rem(28);
+        min-height: rem(28);
+        padding: 0 $space-2;
+        font-size: $text-sm;
+    }
+
+    .close {
+        width: rem(28);
+        height: rem(28);
+        min-width: rem(28);
+        min-height: rem(28);
+    }
+
+    .note,
+    .empty,
+    .failure {
+        margin: 0;
+        padding: 0 $space-4 $space-2;
+        line-height: 1.5;
+        color: $color-font-sub;
+    }
+
+    .empty {
+        padding-top: $space-2;
+        padding-bottom: $space-4;
+    }
+
+    .failure {
+        color: $color-danger-soft-fg;
+    }
+
+    .days {
+        flex: none;
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: $space-1;
+        padding: 0 $space-3 $space-2;
+    }
+
+    .day {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        gap: $space-1;
+        height: rem(96);
+        padding: $space-1 0;
+        border-radius: $radius-md;
+        white-space: nowrap;
+        cursor: pointer;
+
+        &:hover {
+            background: $color-state-hover;
+        }
+
+        &[aria-pressed="true"] {
+            background: $color-primary-soft;
+            color: $color-primary-soft-fg;
+            font-weight: 600;
+        }
+    }
+
+    .count {
+        font-variant-numeric: tabular-nums;
+    }
+
+    .bar {
+        width: rem(16);
+        border-radius: rem(4);
+        background: $color-primary;
+    }
+
+    .rows {
+        flex: 1;
+        min-height: 0;
+        margin: 0;
+        padding: 0 $space-2 $space-2;
+        overflow-y: auto;
+        list-style: none;
+    }
+
+    .row {
+        display: block;
+        width: 100%;
+        padding: $space-2;
+        border-radius: $radius-md;
+        text-align: left;
+        cursor: pointer;
+
+        &:hover {
+            background: $color-state-hover;
+        }
+
+        &[aria-pressed="true"] {
+            background: $color-state-selected;
+        }
+    }
+
+    .name {
+        @include truncate(2);
+
+        font-weight: 600;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+
+    .sub {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 $space-2;
+        margin-top: rem(2);
+        line-height: 1.45;
+        color: $color-font-sub;
+    }
+
+    .unread {
+        font-weight: 600;
+        color: $color-primary;
+    }
+}

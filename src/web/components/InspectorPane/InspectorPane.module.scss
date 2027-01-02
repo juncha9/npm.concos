@@ -46,6 +46,13 @@
     overscroll-behavior: contain;
 }
 
+.footer {
+    flex-shrink: 0;
+    padding: $space-3 $space-4;
+    border-top: 1px solid $color-border;
+    background: $color-surface;
+}
+
 .card {
     border: 1px solid $color-border;
     border-radius: $radius-lg;

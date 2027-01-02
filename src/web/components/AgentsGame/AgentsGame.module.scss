@@ -1,0 +1,262 @@
+@use "@/_styles/imports" as *;
+
+.game {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: rem(520);
+    overflow: hidden;
+}
+
+.toolbar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2 $space-3;
+    min-height: rem(42);
+    padding: rem(5) $space-4;
+    border-bottom: 1px solid $color-divider;
+    background: $color-surface;
+}
+
+.legend {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-3;
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.state {
+    display: inline-flex;
+    align-items: center;
+    gap: rem(6);
+    white-space: nowrap;
+
+    &::before {
+        content: "";
+        width: rem(8);
+        height: rem(8);
+        border-radius: 50%;
+        background: var(--dot);
+    }
+
+    &.working {
+        --dot: var(--accent);
+    }
+
+    &.waiting {
+        --dot: var(--warning);
+    }
+
+    &.blocked {
+        --dot: var(--danger);
+    }
+}
+
+.controls {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $space-1;
+    margin-left: auto;
+}
+
+.btn {
+    height: rem(28);
+    min-height: rem(28);
+    padding: 0 rem(9);
+    font-size: $text-xs;
+    gap: rem(5);
+}
+
+.icon_btn {
+    width: rem(28);
+    height: rem(28);
+    min-width: rem(28);
+    min-height: rem(28);
+}
+
+.stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+}
+
+.cannot_draw {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: $space-4;
+    background: $color-surface;
+}
+
+// signs, names and bubbles; the scene places each by the middle of its lower edge
+.labels {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+
+    > * {
+        position: absolute;
+        top: 0;
+        left: 0;
+        white-space: nowrap;
+    }
+
+    > button {
+        pointer-events: auto;
+        cursor: pointer;
+
+        &:hover,
+        &:focus-visible {
+            z-index: 6;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--focus);
+            outline-offset: 2px;
+        }
+    }
+}
+
+.sign {
+    max-width: rem(210);
+    padding: $space-1 rem(10);
+    border-radius: $radius-md;
+    font-size: $text-sm;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background: $color-surface;
+    color: $color-font;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+
+    &[aria-pressed="true"] {
+        background: $color-primary;
+        color: $color-primary-fg;
+    }
+}
+
+.sign_plain {
+    color: $color-font-sub;
+}
+
+.sign_number {
+    margin-right: rem(5);
+    font-weight: 700;
+}
+
+// dark on both themes: the floor under it is mid-toned in either
+.name {
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: rem(5);
+    padding: 1px rem(7);
+    border-radius: $radius-pill;
+    font-size: $text-xs;
+    line-height: rem(16);
+    background: rgb(28 29 34 / 86%);
+    color: #ffffff;
+
+    &::before {
+        content: "";
+        width: rem(7);
+        height: rem(7);
+        border-radius: 50%;
+        background: var(--dot, var(--accent));
+    }
+
+    &[aria-pressed="true"] {
+        z-index: 3;
+        background: $color-primary;
+        color: $color-primary-fg;
+
+        // the dot of someone at work has the same color as the tag
+        &::before {
+            box-shadow: 0 0 0 1.5px currentColor;
+        }
+    }
+}
+
+.name_me {
+    font-weight: 600;
+    background: #ffffff;
+    color: #1c1d22;
+}
+
+.labels > .say {
+    z-index: 4;
+    max-width: rem(190);
+    padding: rem(7) rem(11);
+    border-radius: $radius-lg;
+    font-size: $text-sm;
+    line-height: 1.45;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    background: #ffffff;
+    color: #1c1d22;
+    box-shadow: 0 3px 12px rgb(0 0 0 / 20%);
+
+    &::after {
+        content: "";
+        position: absolute;
+        bottom: rem(-5);
+        left: var(--tail, 50%);
+        width: rem(10);
+        height: rem(10);
+        margin-left: rem(-5);
+        background: inherit;
+        transform: rotate(45deg);
+    }
+
+    &.say_ask {
+        background: $color-primary;
+        color: $color-primary-fg;
+    }
+
+    &.say_stop {
+        background: var(--danger);
+        color: var(--danger-foreground);
+    }
+}
+
+// zoomed out: a name is its dot and a room its number, until pointed at or picked
+.far {
+    button.name:not([aria-pressed="true"], :hover, :focus-visible) {
+        gap: 0;
+        padding: rem(3);
+
+        .name_text {
+            display: none;
+        }
+    }
+
+    button.sign {
+        padding: rem(2) rem(7);
+        font-size: $text-xs;
+
+        &:not([aria-pressed="true"], :hover, :focus-visible) .sign_text {
+            display: none;
+        }
+    }
+}

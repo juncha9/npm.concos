@@ -254,6 +254,19 @@ export async function handleApiRequest(
             return true;
         }
 
+        // One of the three ways words reach an agent from the browser, one agent at a time. The others
+        // are an answer to a decision its proposal asks for and a question about the page it posted.
+        const agentMessagesMatch = /^\/api\/agents\/([^/]+)\/messages$/.exec(pathname);
+        if(method === "POST" && agentMessagesMatch != null) {
+            const agentId = decodeSegment(agentMessagesMatch[1]);
+            const body = await readJsonBody(request);
+            if(typeof body.text !== "string" || body.text.trim() === "") {
+                throw new BadRequestError("text must be a non-empty string.");
+            }
+            sendJson(response, 200, backend.messageAgent(agentId, body.text));
+            return true;
+        }
+
         const agentTakedownMatch = /^\/api\/agents\/([^/]+)\/takedown$/.exec(pathname);
         if(method === "POST" && agentTakedownMatch != null) {
             const agentId = decodeSegment(agentTakedownMatch[1]);
@@ -289,9 +302,9 @@ export async function handleApiRequest(
             return true;
         }
 
-        // Sending messages to agents from the browser is disabled for security (use the CLI).
+        // The browser writes to one agent at a time (above). Posts to the room and to several agents stay in the CLI.
         if(method === "POST" && (pathname === "/api/messages" || pathname === "/api/messages/tidy-notices")) {
-            sendJson(response, 403, { error: "Sending messages from the Web UI is disabled for security. Use the CLI instead." });
+            sendJson(response, 403, { error: "The Web UI sends messages to one agent at a time. Use the CLI to write to several." });
             return true;
         }
 
@@ -370,6 +383,15 @@ export async function handleApiRequest(
             return true;
         }
 
+        if(method === "GET" && pathname === "/api/tasks/finished") {
+            const since = new Date(url.searchParams.get("since") ?? "");
+            if(Number.isNaN(since.getTime())) {
+                throw new BadRequestError("since must be a time.");
+            }
+            sendJson(response, 200, backend.finishedTasks(since.toISOString()));
+            return true;
+        }
+
         const taskIdMatch = /^\/api\/tasks\/([^/]+)$/.exec(pathname);
         if(taskIdMatch != null) {
             const taskId = parsePositiveInteger(decodeSegment(taskIdMatch[1]), "taskId");
@@ -392,8 +414,6 @@ export async function handleApiRequest(
             return true;
         }
 
-        // The two ways words reach an agent from the browser: as an answer to a decision its proposal
-        // asks for, and as a question about the page it posted.
         const proposalAnswersMatch = /^\/api\/proposals\/([^/]+)\/answers$/.exec(pathname);
         if(method === "POST" && proposalAnswersMatch != null) {
             const proposalId = parsePositiveInteger(decodeSegment(proposalAnswersMatch[1]), "proposalId");
