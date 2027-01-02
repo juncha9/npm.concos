@@ -1,0 +1,256 @@
+@use "@/_styles/imports" as *;
+
+.interior_menu {
+    --ink: rgb(40 30 20 / 30%);
+
+    flex: none;
+    border-top: 1px solid $color-divider;
+    background: $color-surface;
+    color: $color-font;
+    font-size: $text-sm;
+    word-break: keep-all;
+    outline: none;
+
+    &.dark {
+        --ink: rgb(0 0 0 / 42%);
+    }
+}
+
+.head {
+    display: flex;
+    align-items: center;
+    gap: $space-1;
+    padding: rem(6) $space-3 0;
+
+    @include content-narrow {
+        padding-inline: $space-2;
+    }
+}
+
+.tabs {
+    display: flex;
+    gap: rem(2);
+    margin-right: auto;
+}
+
+.tab {
+    height: rem(32);
+    padding: 0 $space-3;
+    border-radius: $radius-pill;
+    font-size: $text-base;
+    white-space: nowrap;
+    color: $color-font-sub;
+    cursor: pointer;
+
+    &:hover {
+        background: $color-state-hover;
+    }
+
+    &[aria-selected="true"] {
+        background: $color-primary-soft;
+        color: $color-primary-soft-fg;
+        font-weight: 600;
+    }
+
+    @include content-narrow {
+        padding-inline: rem(9);
+    }
+}
+
+.reset {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: rem(5);
+    min-width: rem(28);
+    height: rem(28);
+    padding: 0 rem(10);
+    border-radius: $radius-pill;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+        background: $color-state-hover;
+    }
+
+    &[aria-disabled="true"] {
+        background: none;
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    @include content-narrow {
+        padding: 0;
+
+        .reset_text {
+            display: none;
+        }
+    }
+}
+
+.close {
+    width: rem(28);
+    height: rem(28);
+    min-width: rem(28);
+    min-height: rem(28);
+}
+
+// one height for every tab, so that the office does not move between them
+.page {
+    display: flex;
+    gap: $space-4;
+    height: rem(132);
+    padding: $space-2 $space-5;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+
+    @include content-narrow {
+        padding-inline: $space-3;
+    }
+}
+
+.group {
+    flex: none;
+    display: grid;
+    align-content: start;
+    gap: $space-2;
+
+    & + & {
+        padding-left: $space-4;
+        border-left: 1px solid $color-divider;
+    }
+}
+
+.group_title {
+    margin: 0;
+    font-size: $text-sm;
+    font-weight: 600;
+    color: $color-font-sub;
+}
+
+.choices {
+    display: flex;
+    gap: rem(10);
+}
+
+.choice {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $space-1;
+    width: rem(48);
+    cursor: pointer;
+
+    .patterns & {
+        width: rem(64);
+    }
+
+    .sets & {
+        width: rem(120);
+    }
+
+    input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    &:hover .picture {
+        outline-color: $color-border;
+    }
+
+    &[data-picked="true"] {
+        .picture {
+            outline-color: $color-primary;
+        }
+
+        .choice_name {
+            color: $color-font;
+            font-weight: 600;
+        }
+    }
+
+    input:focus-visible ~ .choice_name {
+        border-radius: rem(4);
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+    }
+}
+
+.choice_name {
+    @include truncate(1);
+
+    max-width: 100%;
+    font-size: $text-xs;
+    line-height: rem(16);
+    color: $color-font-sub;
+}
+
+.picture {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: rem(48);
+    overflow: hidden;
+    border-radius: rem(10);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #{$color-fg} 16%, transparent);
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+
+    svg {
+        display: block;
+    }
+}
+
+.pattern {
+    background: var(--floor);
+}
+
+.auto {
+    display: grid;
+    place-content: center;
+    border: 1px dashed color-mix(in srgb, #{$color-fg} 36%, transparent);
+    box-shadow: none;
+    color: $color-font-sub;
+}
+
+.check {
+    position: absolute;
+    right: rem(4);
+    bottom: rem(4);
+    display: grid;
+    place-content: center;
+    width: rem(16);
+    height: rem(16);
+    border-radius: 50%;
+    background: $color-primary;
+    color: $color-primary-fg;
+}
+
+.room {
+    height: rem(68);
+    background: var(--wall);
+}
+
+.room_floor {
+    position: absolute;
+    inset: 60% 0 0;
+    border-top: 2px solid color-mix(in srgb, var(--floor) 60%, #ffffff);
+    background: var(--floor);
+}
+
+.room_things {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}

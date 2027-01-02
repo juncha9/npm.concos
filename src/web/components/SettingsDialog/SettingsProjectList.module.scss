@@ -1,0 +1,126 @@
+@use "@/_styles/imports" as *;
+
+// takes the height the menu has left; only .list scrolls
+.settings_project_list {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: rem(24);
+    margin: 0 0 $space-1 $space-3;
+
+    h3 {
+        margin: 0;
+        font-size: $text-xs;
+        font-weight: 500;
+        color: $color-font-sub;
+        white-space: nowrap;
+    }
+}
+
+.sort_button {
+    gap: $space-1;
+    height: rem(24);
+    min-width: 0;
+    padding: 0 $space-2;
+    font-size: $text-xs;
+    font-weight: 500;
+    color: $color-font-sub;
+
+    // the icon set has the arrow to the right only
+    svg {
+        transform: rotate(90deg);
+    }
+
+    @include mobile {
+        height: rem(36);
+        font-size: $text-sm;
+    }
+}
+
+.sort_popover {
+    min-width: rem(144);
+}
+
+.search {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    height: rem(36);
+    margin-bottom: $space-1;
+    padding: 0 $space-3;
+    border: 1px solid $color-border;
+    border-radius: $radius-md;
+    background: $color-surface;
+    color: $color-font-sub;
+
+    &:focus-within {
+        outline: 2px solid $color-primary;
+        outline-offset: -1px;
+    }
+
+    svg {
+        flex-shrink: 0;
+    }
+
+    input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        font-size: $text-base;
+        color: $color-font;
+    }
+
+    @include mobile {
+        height: rem(44);
+
+        // under 16px a phone zooms into the field
+        input {
+            font-size: $text-lg;
+        }
+    }
+}
+
+.list {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: rem(2);
+    min-height: 0;
+    // the line around the current row is drawn outside it
+    margin: 0 rem(-2);
+    padding: rem(2) rem(2) $space-3;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.group {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    min-height: rem(24);
+    margin: $space-2 $space-3 0;
+
+    h4 {
+        margin: 0;
+        font-size: $text-xs;
+        font-weight: 500;
+        color: $color-font-sub;
+    }
+}
+
+.none {
+    margin: $space-2 $space-3;
+    font-size: $text-sm;
+    color: $color-font-sub;
+}

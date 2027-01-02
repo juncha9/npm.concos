@@ -39,7 +39,8 @@ export function ResizableInspector({ overlay = false, onCloseOverlay, children }
             return;
         }
         const onKeyDown = (event: KeyboardEvent) => {
-            if(event.key === "Escape") {
+            // a dialog over the inspector takes the key for itself
+            if(event.key === "Escape" && event.defaultPrevented == false) {
                 event.preventDefault();
                 onCloseOverlay();
             }

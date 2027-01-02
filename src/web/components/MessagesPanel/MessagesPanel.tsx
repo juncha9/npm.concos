@@ -6,6 +6,7 @@ import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { MessageList, MessageRow } from "@/components/MessageFeed/MessageRow";
 import { useLiveMessages } from "@/components/MessageFeed/useLiveMessages";
+import { useNewMessages } from "@/components/MessageFeed/useNewMessages";
 import { StatusTag } from "@/components/StatusTag/StatusTag";
 import styles from "./MessagesPanel.module.scss";
 
@@ -52,6 +53,7 @@ function MessageHistory({
     const panelRef = useRef<HTMLDivElement>(null);
     const [away, setAway] = useState(false);
     const { shown, openIds, unseenCount, setHoveredId } = useLiveMessages(messages, { resetKey: filterResetKey, away: away });
+    const newMarks = useNewMessages(shown, panelRef, { messages, hasFilter, resetKey: filterResetKey });
     useTick();
 
     useEffect(() => {
@@ -134,6 +136,7 @@ function MessageHistory({
                                     message={message}
                                     open={openIds.includes(message.id)}
                                     selected={selectedMessageId === message.id}
+                                    newMark={newMarks[message.id]}
                                     onSelect={onSelectMessage}
                                     onHover={setHoveredId}
                                 />

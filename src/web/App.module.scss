@@ -70,6 +70,10 @@
     }
 }
 
+.settings_loading {
+    margin: $space-4 0;
+}
+
 .graph_loading {
     flex: 1;
     min-height: rem(520);

@@ -58,4 +58,23 @@
     flex-direction: column;
     gap: $space-1;
     border-top: 1px solid $color-border;
+    position: relative;
+    isolation: isolate;
+}
+
+// into the card's padding
+.unseen::before,
+.seen::before {
+    @include new-tint;
+    inset: $space-1 (-$space-2) (-$space-2);
+    border-radius: $radius-md;
+}
+
+.seen::before {
+    @include new-tint-settle;
+}
+
+.new_tag {
+    @include new-tag;
+    margin-right: auto;
 }

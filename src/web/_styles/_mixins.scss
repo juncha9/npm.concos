@@ -56,3 +56,41 @@
         box-shadow: var(--surface-shadow);
     }
 }
+
+// What the user has not seen yet: a tint behind it, on a pseudo-element of an isolated box, so the
+// text stays where it is when the tint goes.
+@mixin new-tint {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    background: $color-primary-soft;
+    pointer-events: none;
+}
+
+// Runs from the moment it came on screen.
+@mixin new-tint-settle {
+    animation: new-tint-settle 7s linear forwards;
+
+    @keyframes new-tint-settle {
+        0%,
+        65% {
+            opacity: 1;
+        }
+
+        100% {
+            opacity: 0;
+        }
+    }
+}
+
+@mixin new-tag {
+    flex: none;
+    padding: rem(1) $space-2;
+    border-radius: $radius-pill;
+    background: $color-primary;
+    color: $color-primary-fg;
+    font-size: $text-xs;
+    font-style: normal;
+    font-weight: 600;
+    white-space: nowrap;
+}

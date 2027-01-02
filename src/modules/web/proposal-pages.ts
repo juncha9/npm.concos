@@ -9,6 +9,47 @@ const ROUTE = "/proposals/";
 const FONT_ROUTE = "/proposals/fonts/";
 
 /**
+ * Ends every posted page as it is served: marks the place the console asks for with
+ * { concosShow: <id> }. The console cannot reach into the page, and a :target style would also mark
+ * what the page's own links go to and not start again for the same place. The mark is an outline drawn
+ * inward, by an animation that stays, so it moves nothing and changes neither the page's elements nor its styles.
+ */
+const SHOW_PLACE_SCRIPT = `<script>(() => {
+document.currentScript.remove();
+const line = (width, alpha, offset) => ({ outline: width + "px solid rgb(232 89 12 / " + alpha + ")", outlineOffset: -width + "px", offset });
+// a screen laid over the whole place would hide its outline, so it gets one too
+const coversOf = (place) => {
+    const box = place.getBoundingClientRect();
+    return [...place.querySelectorAll("*")].filter((inner) => {
+        const over = inner.getBoundingClientRect();
+        return ["left", "top", "right", "bottom"].every((side) => Math.abs(over[side] - box[side]) < 6);
+    });
+};
+let marks = [];
+const show = (id) => {
+    const place = document.getElementById(id) || document.getElementsByName(id)[0];
+    marks.forEach((mark) => mark.cancel());
+    marks = [];
+    if(!place) {
+        return null;
+    }
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const lines = [line(6, 0, 0), line(6, 1, 0.1), line(6, 0.2, 0.28), line(6, 1, 0.45), line(6, 1, 0.75), line(2, 0.65, 1)];
+    marks = [place, ...coversOf(place)].map((one) => one.animate(still ? [line(2, 0.65, 0), line(2, 0.65, 1)] : lines, { duration: still ? 1 : 2200, fill: "forwards" }));
+    return place;
+};
+addEventListener("message", (event) => {
+    const id = event.data?.concosShow;
+    if(event.source !== parent || typeof id !== "string") {
+        return;
+    }
+    const place = show(id);
+    // a page that draws itself by its address may put the place there only now
+    setTimeout(() => place?.isConnected || show(id), 300);
+});
+})()</script>`;
+
+/**
  * Serves the copied files of proposal pages. A page runs scripts an agent wrote, so it is shown
  * without the console's origin: its frame and this route's CSP both sandbox it, and it can reach
  * neither the console's API nor any other host. A document without an origin sends no
@@ -110,7 +151,10 @@ export class ProposalPages {
         // the look is put on here and not in the copy, so pages posted earlier get it too
         const page = file.isPage == true ? file.read() : null;
         const styled = page == null ? null : withDocumentStyles(page.toString("utf8"));
-        const tag = styled == null ? `"${file.sha256}"` : `"${file.sha256}-document"`;
+        let tag = `"${file.sha256}"`;
+        if(page != null) {
+            tag = styled == null ? `"${file.sha256}-page"` : `"${file.sha256}-document-page"`;
+        }
         response.setHeader("Cache-Control", "private, no-cache");
         response.setHeader("ETag", tag);
         if(request.headers["if-none-match"] == tag) {
@@ -118,7 +162,8 @@ export class ProposalPages {
             response.end();
             return true;
         }
-        const content = styled ?? page ?? file.read();
+        // as bytes, since a page need not be UTF-8
+        const content = page == null ? file.read() : Buffer.concat([styled == null ? page : Buffer.from(styled), Buffer.from(SHOW_PLACE_SCRIPT)]);
         if(content == null) {
             response.statusCode = 410;
             response.setHeader("Content-Type", "text/plain; charset=utf-8");

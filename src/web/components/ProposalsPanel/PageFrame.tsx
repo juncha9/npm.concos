@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import type { Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@iconify/react";
 import { Button, Spinner } from "@heroui/react";
 import { describeFailure } from "@/_libs/failures";
@@ -16,8 +15,9 @@ interface PageFrameProps {
     /** The page's address, without an anchor. Give the component this as its key: each page loads anew. */
     url: string;
     anchor?: string;
+    /** Goes up each time the user asks for the anchor, also for the same one again. */
+    jumpCount?: number;
     title: string;
-    frameRef?: Ref<HTMLIFrameElement>;
     /** Loads the proposal again: a restarted server gives its pages new addresses. */
     onRetry: () => void;
 }
@@ -38,11 +38,28 @@ async function findFailure(url: string, signal: AbortSignal): Promise<string | n
 }
 
 /** A posted page, with word of its loading and of why it did not load. */
-export function PageFrame({ url, anchor = "", title, frameRef, onRetry }: PageFrameProps) {
+export function PageFrame({ url, anchor = "", jumpCount = 0, title, onRetry }: PageFrameProps) {
     const [attempt, setAttempt] = useState(0);
     const [isLoaded, setIsLoaded] = useState(false);
     const [notice, setNotice] = useState<"none" | "loading" | "slow">("none");
     const [failure, setFailure] = useState<string | null>(null);
+    const frameRef = useRef<HTMLIFrameElement | null>(null);
+    const scrolledForRef = useRef(jumpCount);
+    const address = anchor === "" ? url : `${url}#${encodeURIComponent(anchor)}`;
+
+    useEffect(() => {
+        const frame = frameRef.current;
+        if(isLoaded === false || anchor === "" || frame == null) {
+            return;
+        }
+        // the same place again, after the user scrolled away: React sees no change to make
+        if(scrolledForRef.current !== jumpCount) {
+            scrolledForRef.current = jumpCount;
+            frame.src = address;
+        }
+        // the script proposal-pages.ts adds to the page marks the place; the page has no origin to name
+        frame.contentWindow?.postMessage({ concosShow: anchor }, "*");
+    }, [address, anchor, isLoaded, jumpCount]);
 
     // the frame has no origin and its load event also comes for an error page, so the address is asked beside it
     useEffect(() => {
@@ -93,7 +110,7 @@ export function PageFrame({ url, anchor = "", title, frameRef, onRetry }: PageFr
                 className={styles.frame}
                 title={title}
                 sandbox="allow-scripts"
-                src={anchor === "" ? url : `${url}#${encodeURIComponent(anchor)}`}
+                src={address}
                 onLoad={() => setIsLoaded(true)}
             />
             {/* above the page, not over all of it: what has arrived can already be read */}

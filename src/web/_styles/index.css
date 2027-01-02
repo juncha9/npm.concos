@@ -8,9 +8,10 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* React Flow puts .light on its canvas, where HeroUI would otherwise restore its own colours */
+/* React Flow puts .light on its canvas and the office data-theme on its signs, where HeroUI would otherwise restore its own colours */
 :root,
-.light {
+.light,
+[data-theme="light"] {
     --accent: oklch(0.555 0.215 268);
     --danger: oklch(0.575 0.22 26);
     /* HeroUI mixes in the white label colour on hover, which drops the label below 4.5:1 */

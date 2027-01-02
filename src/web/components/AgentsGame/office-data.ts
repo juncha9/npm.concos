@@ -100,6 +100,13 @@ export function placeAgents(agents: AgentSummary[], tasks: TaskSummary[]): { age
     return { agents: placed, rooms, board };
 }
 
+/** Names without the project before them ("shop:D 개발01" is "개발01"), except where two would be the same. */
+export function shortNames(names: string[]): Map<string, string> {
+    const shortOf = (name: string) => name.match(/^\S*:\S*\s+(.+)$/)?.[1] ?? name;
+    const short = names.map(shortOf);
+    return new Map(names.map((name, i) => [name, short.indexOf(short[i]) === short.lastIndexOf(short[i]) ? short[i] : name]));
+}
+
 function startOfDay(now: Date, daysAgo: number): Date {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
 }

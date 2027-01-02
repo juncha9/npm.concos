@@ -8,6 +8,7 @@ import { ICONS } from "@/_libs/icons";
 import { useTick } from "@/_libs/use-tick";
 import { InlineNotice } from "@/components/InlineNotice/InlineNotice";
 import { HelpPopover } from "@/components/StatusTag/StatusTag";
+import { groupOf, isWaitingForUser } from "./proposal-groups";
 import styles from "./ProposalsList.module.scss";
 
 interface ProposalsListProps {
@@ -18,15 +19,6 @@ interface ProposalsListProps {
     selectedProject: string;
     onOpen: (proposalId: number) => void;
     onShowAllProjects: () => void;
-}
-
-/** Something the user has yet to answer or read: what the menu counts. */
-export function isWaitingForUser(proposal: ProposalSummary): boolean {
-    return proposal.state === "pending" || proposal.state === "unread" || proposal.new_answers > 0;
-}
-
-function isPast(proposal: ProposalSummary): boolean {
-    return (proposal.state === "decided" || proposal.state === "read") && proposal.new_answers === 0;
 }
 
 export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAllProjects }: ProposalsListProps) {
@@ -43,14 +35,13 @@ export function ProposalsList({ list, failure, selectedProject, onOpen, onShowAl
     }
 
     const scoped = list.proposals.filter((proposal) => selectedProject === "all" || projectName(proposal.workspace_path) === selectedProject);
-    const pending = scoped.filter((proposal) => proposal.state === "pending");
+    const pending = scoped.filter((proposal) => groupOf(proposal) === "to_answer");
+    const unread = scoped.filter((proposal) => groupOf(proposal) === "to_read");
     // the agent's turn: a new version or an answer is due
-    const awaited = scoped.filter((proposal) => proposal.state === "revising" || proposal.state === "asked");
-    // a decided mockup comes back while an answer to the user's message is unseen
-    const unread = scoped.filter((proposal) => proposal.state === "unread" || (proposal.state === "decided" && proposal.new_answers > 0));
-    const past = scoped.filter(isPast);
+    const awaited = scoped.filter((proposal) => groupOf(proposal) === "awaited");
+    const past = scoped.filter((proposal) => groupOf(proposal) === "past");
     const waitingElsewhere = list.proposals.filter(isWaitingForUser).length - scoped.filter(isWaitingForUser).length;
-    const pastShown = list.proposals.filter(isPast).length;
+    const pastShown = list.proposals.filter((proposal) => groupOf(proposal) === "past").length;
 
     return (
         <div className={styles.proposals_list}>
@@ -138,12 +129,14 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
             state = proposal.version > 1 ? "새 버전" : "새 설명";
         }
     }
+    let tone = proposal.state;
     if(proposal.kind === "mockup" && proposal.new_answers > 0) {
-        if(proposal.state === "decided") {
-            state = "답이 옴";
+        if(proposal.state === "pending") {
+            detail = "메시지에 답이 옴";
         }
         else {
-            detail = "메시지에 답이 옴";
+            state = "답이 옴";
+            tone = "decided";
         }
     }
     else if(proposal.kind === "mockup" && proposal.unanswered > 0) {
@@ -154,7 +147,7 @@ function ProposalRow({ proposal, onOpen }: { proposal: ProposalSummary; onOpen: 
     return (
         <button
             type="button"
-            className={`${styles.row} ${styles[`row_${proposal.state}`]}`}
+            className={`${styles.row} ${styles[`row_${tone}`]}`}
             data-proposal={proposal.id}
             onClick={() => onOpen(proposal.id)}
         >

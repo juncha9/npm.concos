@@ -153,15 +153,31 @@
     flex-direction: column;
     gap: $space-2;
     width: 100%;
-    padding: $space-2 0;
+    padding-top: $space-2;
+}
+
+// the list brings its own padding, so its rows stand where those of the menu above do
+.footer_menu {
+    flex: none;
+    height: auto;
+    margin: calc(-1 * #{$space-2}) calc(-1 * var(--uikit-panel-inset-x)) 0;
 }
 
 .collapsed_footer {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: $space-1;
     padding: $space-2 0;
+
+    .footer_menu {
+        margin: 0;
+        padding-block: var(--uikit-menu-gap);
+    }
+
+    .theme_button {
+        width: var(--uikit-menu-row-height);
+        height: var(--uikit-menu-row-height);
+    }
 }
 
 .secret_card {
@@ -216,6 +232,43 @@
         width: 100%;
         height: 100%;
         display: block;
+    }
+}
+
+.theme_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $space-2;
+    padding-left: $space-1;
+    font-size: $text-base;
+    color: $color-font;
+}
+
+.theme_switch {
+    gap: rem(2);
+    padding: rem(2);
+    border-radius: $radius-md;
+    background: $color-fg-a08;
+
+    button {
+        width: rem(32);
+        min-width: 0;
+        height: rem(26);
+        border-radius: $radius-sm;
+        color: $color-font-sub;
+
+        &[data-selected="true"] {
+            background: var(--segment);
+            color: $color-primary;
+            box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+        }
+
+        // HeroUI's ring is a box-shadow, which the one above would replace
+        &[data-focus-visible="true"] {
+            outline: 2px solid $color-primary;
+            outline-offset: 0;
+        }
     }
 }
 

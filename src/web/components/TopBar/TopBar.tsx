@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "@iconify/react";
 import { UICommon, UIFilterChip, useUIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Button, Chip, Input, Popover } from "@heroui/react";
+import { Button, Input, Popover } from "@heroui/react";
 import { AGENT_ISSUE_LABELS, RETIRABLE_ISSUES, TAB_TITLES } from "@/_defs/labels";
 import type { AgentSummary, AgentsViewMode, MessageSummary, TabKey } from "@/_defs/types";
 import { ICONS } from "@/_libs/icons";
@@ -14,8 +14,6 @@ const SEARCH_PLACEHOLDERS: Record<Exclude<TabKey, "proposals">, string> = {
     agents: "에이전트 이름, 역할, 작업 검색",
     tasks: "작업 번호, 제목, 대기 사유 검색",
     messages: "메시지 내용, 보낸 이 검색",
-    paths: "프로젝트, 경로 검색",
-    settings: "클라이언트 이름 검색",
 };
 
 interface TopBarProps {
@@ -39,7 +37,6 @@ interface TopBarProps {
     roomAgentCount: number;
     onWakeAll: () => Promise<void>;
     onToggleNewTask: () => void;
-    onRefreshSettings: () => void;
     // Inline metrics
     agentMetrics: {
         working: number;
@@ -53,9 +50,6 @@ interface TopBarProps {
     endedAgents: AgentSummary[];
     taskMetrics: { open: number; waiting: number; done: number };
     messageMetrics: { visible: number; unread: number; total: number };
-    settingsMetrics: { registered: number; updatable: number };
-    pathMetrics: { projects: number; docsFolders: number };
-    moduleFlags: { docs: boolean; secrets: boolean } | null;
     agentStatusFilter: string | null;
     agentStatusOptions: UIFilterChipOption[];
     onAgentStatusChange: (value: string | null) => void;
@@ -92,15 +86,11 @@ export function TopBar({
     roomAgentCount,
     onWakeAll,
     onToggleNewTask,
-    onRefreshSettings,
     agentMetrics,
     retirableAgents,
     endedAgents,
     taskMetrics,
     messageMetrics,
-    settingsMetrics,
-    pathMetrics,
-    moduleFlags,
     agentStatusFilter,
     agentStatusOptions,
     onAgentStatusChange,
@@ -216,12 +206,6 @@ export function TopBar({
                             {showNewTaskForm ? "닫기" : "새 작업"}
                         </Button>
                     )}
-                    {(activeTab === "settings" || activeTab === "paths") && (
-                        <Button variant="secondary" size="sm" onPress={onRefreshSettings}>
-                            <Icon icon={ICONS.refresh} width={14} height={14} />
-                            새로고침
-                        </Button>
-                    )}
                     {hasInspector == true && inspectorOpen === false && (
                         <Button
                             id="inspector-open"
@@ -335,32 +319,6 @@ export function TopBar({
                                 />
                             )}
                         </div>
-                    </>
-                )}
-
-                {activeTab === "paths" && (
-                    <>
-                        <div className={styles.metrics_left}>
-                            <span className={styles.metric}>프로젝트 <b>{pathMetrics.projects}</b></span>
-                            <span className={styles.metric}>문서 폴더 <b>{pathMetrics.docsFolders}</b></span>
-                        </div>
-                        {searchInput}
-                        <div className={styles.metrics_right}>
-                            {/* on is the normal state; the settings page has the switches */}
-                            {moduleFlags?.docs === false && <Chip variant="soft" size="sm" color="warning">문서 모듈 꺼짐</Chip>}
-                            {moduleFlags?.secrets === false && <Chip variant="soft" size="sm" color="warning">비밀 관리 모듈 꺼짐</Chip>}
-                        </div>
-                    </>
-                )}
-
-                {activeTab === "settings" && (
-                    <>
-                        <div className={styles.metrics_left}>
-                            <span className={styles.metric}>등록된 클라이언트 <b>{settingsMetrics.registered}</b></span>
-                            <span className={styles.metric}>업데이트 가능 <b className={settingsMetrics.updatable > 0 ? styles.warn : ""}>{settingsMetrics.updatable}</b></span>
-                        </div>
-                        {searchInput}
-                        <div className={styles.metrics_right} />
                     </>
                 )}
             </div>}

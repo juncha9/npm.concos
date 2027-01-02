@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { UIMenuPanel, type UIFilterChipOption } from "@akms/ui-kit";
-import { Toast, toast } from "@heroui/react";
+import { Spinner, Toast, toast } from "@heroui/react";
 import { ACTION_LABELS, RETIRABLE_ISSUES, TASK_STATUS_LABELS } from "@/_defs/labels";
 import type {
     AgentDetail,
@@ -20,6 +20,7 @@ import type {
     ProposalList,
     RuntimeInfo,
     ServerInfo,
+    SettingsPart,
     TabKey,
     TaskDetail,
     TaskStatus,
@@ -42,21 +43,25 @@ import { LeftRail, type ProjectRailItem } from "@/components/LeftRail/LeftRail";
 import { MessagesPanel } from "@/components/MessagesPanel/MessagesPanel";
 import { AppModals } from "@/components/Modals/AppModals";
 import { ProposalHeader } from "@/components/ProposalsPanel/ProposalHeader";
-import { isWaitingForUser, ProposalsList } from "@/components/ProposalsPanel/ProposalsList";
+import { isWaitingForUser } from "@/components/ProposalsPanel/proposal-groups";
+import { ProposalsList } from "@/components/ProposalsPanel/ProposalsList";
 import { ProposalView } from "@/components/ProposalsPanel/ProposalView";
 import { useOpenProposal } from "@/components/ProposalsPanel/useOpenProposal";
 import { ResizableInspector } from "@/components/ResizableInspector/ResizableInspector";
-import { PathsPanel } from "@/components/PathsPanel/PathsPanel";
-import { SettingsPanel } from "@/components/SettingsPanel/SettingsPanel";
+import type { DocsActions } from "@/components/PathsPanel/DocsFolders";
+import { ProjectSettings } from "@/components/PathsPanel/ProjectSettings";
+import { SharedDocsSettings } from "@/components/PathsPanel/SharedDocsSettings";
+import { ClientSettings } from "@/components/SettingsDialog/ClientSettings";
+import { ModuleSettings } from "@/components/SettingsDialog/ModuleSettings";
+import { ServerSettings } from "@/components/SettingsDialog/ServerSettings";
+import { SettingsDialog } from "@/components/SettingsDialog/SettingsDialog";
+import { WebUiClosed } from "@/components/WebUiClosed/WebUiClosed";
 import { TasksKanban } from "@/components/TasksKanban/TasksKanban";
 import { TopBar } from "@/components/TopBar/TopBar";
 import styles from "./App.module.scss";
 
 const AgentsGraph = lazy(() => import("@/components/AgentsGraph/AgentsGraph"));
 const AgentsGame = lazy(() => import("@/components/AgentsGame/AgentsGame"));
-
-/** Tabs that show settings and workspace data, reloaded while one of them is open. */
-const SETTINGS_DATA_TABS: TabKey[] = ["paths", "settings"];
 
 /** Tabs whose items can be inspected in the right-hand InspectorPane. */
 const INSPECTOR_TABS: TabKey[] = ["agents", "tasks", "messages"];
@@ -127,6 +132,9 @@ export function App() {
     const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
     const [workspacesInfo, setWorkspacesInfo] = useState<WorkspacesResponse | null>(null);
     const [pathsRefreshCount, setPathsRefreshCount] = useState(0);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    // kept while closed, so the settings open where they were left
+    const [settingsPart, setSettingsPart] = useState<SettingsPart>("clients");
 
     const [agentStatusFilter, setAgentStatusFilter] = useState<string | null>(null);
     const [agentsViewMode, setAgentsViewMode] = useState<AgentsViewMode>(() => {
@@ -187,7 +195,7 @@ export function App() {
     const wakingAllRef = useRef(false);
     const webUiClosedRef = useRef(false);
     const taskLimitsRef = useRef(TASK_RECORD_FIRST);
-    const activeTabRef = useRef<TabKey>("agents");
+    const settingsOpenRef = useRef(false);
     // the page opens with an agent picked; after that only the user selects
     const autoPickRef = useRef(true);
     const inspectorRef = useRef<{ mode: InspectorMode; agentId: string | null; taskId: number | null; messageId: number | null }>({
@@ -198,7 +206,7 @@ export function App() {
     });
 
     webUiClosedRef.current = webUiClosed;
-    activeTabRef.current = activeTab;
+    settingsOpenRef.current = settingsOpen;
     inspectorRef.current = {
         mode: inspectorMode,
         agentId: selectedAgentId,
@@ -346,7 +354,7 @@ export function App() {
                 setDetailMissing(detail == null);
             }
 
-            if(SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
+            if(settingsOpenRef.current == true) {
                 await refreshSettingsData();
             }
         }
@@ -410,7 +418,7 @@ export function App() {
                         void refreshProposals();
                         return;
                     }
-                    if((payload?.kind === "workspaces" || payload?.kind === "settings") && SETTINGS_DATA_TABS.includes(activeTabRef.current)) {
+                    if((payload?.kind === "workspaces" || payload?.kind === "settings") && settingsOpenRef.current == true) {
                         void refreshSettingsData();
                     }
                 }
@@ -642,9 +650,9 @@ export function App() {
         };
     }, [overview, selectedProject, searchQuery, searchResults, agentStatusFilter, messageKindFilter, olderDone, taskFilterKey]);
 
-    const scopedWorkspaces = (workspacesInfo?.workspaces ?? []).filter(
-        (ws) => selectedProject === "all" || ws.projectName === selectedProject,
-    );
+    const openWorkspace = (workspacesInfo?.workspaces ?? []).find((workspace) => settingsPart === `project:${workspace.workspacePath}`);
+    // the open project may be gone from the list
+    const shownSettingsPart = settingsPart.startsWith("project:") && openWorkspace == null ? "clients" : settingsPart;
 
     // Handlers
     const clearSelection = () => {
@@ -675,9 +683,17 @@ export function App() {
         setActiveTab(tab);
         // pressed while a proposal is open, 자료 leads back to the list
         setOpenProposalId(null);
-        if(SETTINGS_DATA_TABS.includes(tab)) {
-            void refreshSettingsData();
-        }
+    };
+
+    const openSettings = () => {
+        setActionError(null);
+        setSettingsOpen(true);
+        void refreshSettingsData();
+    };
+
+    const dismissError = () => {
+        setActionError(null);
+        setFetchError(null);
     };
 
     const changeInspectorOpen = (next: boolean) => {
@@ -840,6 +856,41 @@ export function App() {
         }
     };
 
+    const handleAddDocs: DocsActions["onAddDocs"] = async (payload) => {
+        try {
+            const { root, exclude } = payload;
+            const checked = await apiRequest<DocsFolderCheckResult>("/api/workspaces/docs/check", {
+                method: "POST",
+                body: exclude ? { root, exclude } : { root },
+            });
+            if(checked.ok === false) {
+                return `폴더를 찾을 수 없습니다: ${root}`;
+            }
+            await apiRequest("/api/workspaces/docs", { method: "PUT", body: payload });
+            const files = checked.files ?? 0;
+            showToast(files === 0 && checked.truncated
+                ? "문서 폴더를 추가했습니다. 폴더가 커서 마크다운 파일을 다 세지 못했습니다."
+                : `문서 폴더를 추가했습니다. 마크다운 파일 ${files}개${checked.truncated ? " 이상" : ""}입니다.`);
+            await refreshSettingsData();
+            return null;
+        }
+        catch(err) {
+            return `문서 폴더를 추가하지 못했습니다. ${describeFailure(err)}`;
+        }
+    };
+
+    const handleRemoveDocs: DocsActions["onRemoveDocs"] = async (scope, name, workspacePath) => {
+        try {
+            const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
+            await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
+            showToast(`문서 폴더(${name})를 제거했습니다.`);
+            await refreshSettingsData();
+        }
+        catch(err) {
+            setActionError(`문서 폴더를 제거하지 못했습니다. ${describeFailure(err)}`);
+        }
+    };
+
     const moduleFlags = runtimeInfo?.settings?.modules
         ? { docs: Boolean(runtimeInfo.settings.modules.docs?.enabled), secrets: Boolean(runtimeInfo.settings.modules.secrets?.enabled) }
         : null;
@@ -867,6 +918,10 @@ export function App() {
         inspectorEmptyState = detailMissing ? "missing" : "loading";
     }
 
+    if(webUiClosed) {
+        return <WebUiClosed />;
+    }
+
     return (
         <UIMenuPanel.Provider
             collapsed={isProposalOpen ? railOpenOnProposal === false : railCollapsed}
@@ -890,6 +945,7 @@ export function App() {
                     onSelectProject={setSelectedProject}
                     activeTab={activeTab}
                     onSelectTab={handleSelectTab}
+                    onOpenSettings={openSettings}
                     tabCounts={{
                         agents: derived.scopedLive.length,
                         agentsBlocked: derived.agentMetrics.blocked,
@@ -959,29 +1015,11 @@ export function App() {
                                 }
                             }}
                             onToggleNewTask={() => setShowNewTaskForm((v) => !v)}
-                            onRefreshSettings={async () => {
-                                await refreshSettingsData();
-                                if(activeTab === "paths") {
-                                    setPathsRefreshCount((count) => count + 1);
-                                    showToast("경로를 다시 불러왔습니다.");
-                                    return;
-                                }
-                                showToast("설정과 런타임 상태를 새로고침했습니다.");
-                            }}
                             agentMetrics={derived.agentMetrics}
                             retirableAgents={derived.retirableAgents}
                             endedAgents={derived.scopedEnded}
                             taskMetrics={derived.taskMetrics}
                             messageMetrics={derived.messageMetrics}
-                            settingsMetrics={{
-                                registered: (clients ?? []).filter((client) => client.registered).length,
-                                updatable: (clients ?? []).filter((client) => client.updateAvailable).length,
-                            }}
-                            pathMetrics={{
-                                projects: scopedWorkspaces.length,
-                                docsFolders: new Set(scopedWorkspaces.flatMap((ws) => (ws.docs ?? []).map((lib) => lib.root))).size,
-                            }}
-                            moduleFlags={moduleFlags}
                             agentStatusFilter={agentStatusFilter}
                             agentStatusOptions={derived.agentStatusOptions}
                             onAgentStatusChange={setAgentStatusFilter}
@@ -1022,10 +1060,7 @@ export function App() {
                             connectionLost={connectionLost && webUiClosed === false}
                             updatedVersion={serverInfo != null && pageVersion != null && serverInfo.version !== pageVersion ? serverInfo.version : null}
                             errorMessage={activeErrorMessage}
-                            onDismissError={() => {
-                                setActionError(null);
-                                setFetchError(null);
-                            }}
+                            onDismissError={dismissError}
                             roomWarnings={hasInspector ? derived.warnings : []}
                             isOverlapDanger={derived.overlapDanger}
                         />
@@ -1159,148 +1194,6 @@ export function App() {
                                     onSelectMessage={(id) => { void handleSelectMessage(id); }}
                                 />
                             )}
-
-                            {activeTab === "paths" && (
-                                <PathsPanel
-                                    workspacesInfo={workspacesInfo}
-                                    selectedProject={selectedProject}
-                                    searchQuery={searchQuery}
-                                    refreshCount={pathsRefreshCount}
-                                    onAddDocs={async (payload) => {
-                                        try {
-                                            const { root, exclude } = payload;
-                                            const checked = await apiRequest<DocsFolderCheckResult>("/api/workspaces/docs/check", {
-                                                method: "POST",
-                                                body: exclude ? { root, exclude } : { root },
-                                            });
-                                            if(checked.ok === false) {
-                                                return `폴더를 찾을 수 없습니다: ${root}`;
-                                            }
-                                            await apiRequest("/api/workspaces/docs", { method: "PUT", body: payload });
-                                            const files = checked.files ?? 0;
-                                            showToast(files === 0 && checked.truncated
-                                                ? "문서 폴더를 추가했습니다. 폴더가 커서 마크다운 파일을 다 세지 못했습니다."
-                                                : `문서 폴더를 추가했습니다. 마크다운 파일 ${files}개${checked.truncated ? " 이상" : ""}입니다.`);
-                                            await refreshSettingsData();
-                                            return null;
-                                        }
-                                        catch(err) {
-                                            return `문서 폴더를 추가하지 못했습니다. ${describeFailure(err)}`;
-                                        }
-                                    }}
-                                    onRemoveDocs={async (scope, name, workspacePath) => {
-                                        try {
-                                            const body = scope === "workspace" ? { scope, workspacePath, name } : { scope, name };
-                                            await apiRequest("/api/workspaces/docs", { method: "DELETE", body });
-                                            showToast(`문서 폴더(${name})를 제거했습니다.`);
-                                            await refreshSettingsData();
-                                        }
-                                        catch(err) {
-                                            setActionError(`문서 폴더를 제거하지 못했습니다. ${describeFailure(err)}`);
-                                        }
-                                    }}
-                                />
-                            )}
-
-                            {activeTab === "settings" && (
-                                <SettingsPanel
-                                    webUiClosed={webUiClosed}
-                                    clients={clients}
-                                    runtimeInfo={runtimeInfo}
-                                    searchQuery={searchQuery}
-                                    onClearSearch={() => setSearchQuery("")}
-                                    onClientPreview={async (host, label, action) => {
-                                        try {
-                                            const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
-                                                method: "POST",
-                                                body: { action },
-                                            });
-                                            if(preview.empty) {
-                                                showToast(`${label}에 변경할 설정이 없습니다.`);
-                                                return;
-                                            }
-                                            setPreviewModal({ host, label, action, data: preview });
-                                        }
-                                        catch(err) {
-                                            setActionError(`미리보기를 불러오지 못했습니다. ${describeFailure(err)}`);
-                                        }
-                                    }}
-                                    onToggleModule={async (moduleName, nextEnabled) => {
-                                        try {
-                                            await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
-                                            showToast(`${moduleName === "docs" ? "문서 (Docs)" : "비밀 관리 (Secrets)"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
-                                            await refreshSettingsData();
-                                        }
-                                        catch(err) {
-                                            setActionError(`모듈 설정을 변경하지 못했습니다. ${describeFailure(err)}`);
-                                        }
-                                    }}
-                                    onSaveWebPort={async (rawPort) => {
-                                        const normalized = rawPort.trim().toLowerCase();
-                                        let port: number;
-                                        if(normalized === "" || normalized === "0" || normalized === "auto") {
-                                            port = 0;
-                                        }
-                                        else if(/^\d+$/.test(normalized)) {
-                                            const parsed = Number(normalized);
-                                            if(parsed < 1024 || parsed > 65535) {
-                                                return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자여야 합니다.";
-                                            }
-                                            port = parsed;
-                                        }
-                                        else {
-                                            return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자로 입력하세요.";
-                                        }
-                                        try {
-                                            const res = await apiRequest<{ url?: string }>("/api/settings/web-ui", { method: "PATCH", body: { port } });
-                                            showToast(res.url ? `포트 설정을 저장했습니다 (${res.url}).` : "포트 설정을 저장했습니다.");
-                                            await refreshSettingsData();
-                                            return null;
-                                        }
-                                        catch(err) {
-                                            return `포트 설정을 저장하지 못했습니다. ${describeFailure(err)}`;
-                                        }
-                                    }}
-                                    onDisableWebUi={() => {
-                                        setConfirmModal({
-                                            title: "웹 화면 끄기",
-                                            message: "이 화면이 바로 닫힙니다. 에이전트끼리의 대화와 작업은 계속됩니다. 다시 열려면 터미널에서 concos web을 실행하세요.",
-                                            confirmLabel: "웹 끄기",
-                                            danger: true,
-                                            onConfirm: async () => {
-                                                await apiRequest("/api/settings/web-ui", { method: "PATCH", body: { enabled: false } });
-                                                setWebUiClosed(true);
-                                                wsRef.current?.close();
-                                                setWsStatus("disconnected");
-                                            },
-                                        });
-                                    }}
-                                    onRestartServer={() => {
-                                        setConfirmModal({
-                                            title: "concos 서버 재시작",
-                                            message: "concos 서버를 다시 시작합니다. 이 화면과 연결된 세션은 자동으로 다시 연결됩니다.",
-                                            confirmLabel: "재시작",
-                                            danger: true,
-                                            onConfirm: async () => {
-                                                await apiRequest("/api/server/restart", { method: "POST" });
-                                                showToast("concos 서버 재시작을 요청했습니다.");
-                                            },
-                                        });
-                                    }}
-                                    onStopServer={() => {
-                                        setConfirmModal({
-                                            title: "concos 서버 중지",
-                                            message: "concos 서버를 끄면 이 화면도 함께 끊어집니다.",
-                                            confirmLabel: "중지",
-                                            danger: true,
-                                            onConfirm: async () => {
-                                                await apiRequest("/api/server/stop", { method: "POST" });
-                                                showToast("concos 서버 중지를 요청했습니다.");
-                                            },
-                                        });
-                                    }}
-                                />
-                            )}
                         </div>
                     </main>
 
@@ -1405,6 +1298,144 @@ export function App() {
                         </ResizableInspector>
                     )}
                 </div>
+
+                <SettingsDialog
+                    isOpen={settingsOpen}
+                    part={shownSettingsPart}
+                    workspaces={workspacesInfo?.workspaces ?? []}
+                    overview={overview}
+                    hasClientUpdate={(clients ?? []).some((client) => client.updateAvailable)}
+                    moduleFlags={moduleFlags}
+                    errorMessage={activeErrorMessage}
+                    onDismissError={dismissError}
+                    onSelectPart={setSettingsPart}
+                    onRefresh={async () => {
+                        await refreshSettingsData();
+                        setPathsRefreshCount((count) => count + 1);
+                        showToast("설정을 다시 불러왔습니다.");
+                    }}
+                    onClose={() => setSettingsOpen(false)}
+                >
+                    {shownSettingsPart === "clients" && (
+                        <ClientSettings
+                            clients={clients}
+                            onClientPreview={async (host, label, action) => {
+                                try {
+                                    const preview = await apiRequest<PreviewModalState["data"]>(`/api/clients/${encodeURIComponent(host)}/preview`, {
+                                        method: "POST",
+                                        body: { action },
+                                    });
+                                    if(preview.empty) {
+                                        showToast(`${label}에 변경할 설정이 없습니다.`);
+                                        return;
+                                    }
+                                    setPreviewModal({ host, label, action, data: preview });
+                                }
+                                catch(err) {
+                                    setActionError(`미리보기를 불러오지 못했습니다. ${describeFailure(err)}`);
+                                }
+                            }}
+                        />
+                    )}
+                    {shownSettingsPart === "modules" && (
+                        <ModuleSettings
+                            runtimeInfo={runtimeInfo}
+                            onToggleModule={async (moduleName, nextEnabled) => {
+                                try {
+                                    await apiRequest("/api/settings/modules", { method: "PATCH", body: { [moduleName]: nextEnabled } });
+                                    showToast(`${moduleName === "docs" ? "문서 (Docs)" : "비밀 관리 (Secrets)"} 모듈을 ${nextEnabled ? "켰습니다" : "껐습니다"}.`);
+                                    await refreshSettingsData();
+                                }
+                                catch(err) {
+                                    setActionError(`모듈 설정을 변경하지 못했습니다. ${describeFailure(err)}`);
+                                }
+                            }}
+                        />
+                    )}
+                    {shownSettingsPart === "server" && (
+                        <ServerSettings
+                            runtimeInfo={runtimeInfo}
+                            onSaveWebPort={async (rawPort) => {
+                                const normalized = rawPort.trim().toLowerCase();
+                                let port: number;
+                                if(normalized === "" || normalized === "0" || normalized === "auto") {
+                                    port = 0;
+                                }
+                                else if(/^\d+$/.test(normalized)) {
+                                    const parsed = Number(normalized);
+                                    if(parsed < 1024 || parsed > 65535) {
+                                        return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자여야 합니다.";
+                                    }
+                                    port = parsed;
+                                }
+                                else {
+                                    return "포트는 0(auto) 또는 1024에서 65535 사이의 숫자로 입력하세요.";
+                                }
+                                try {
+                                    const res = await apiRequest<{ url?: string }>("/api/settings/web-ui", { method: "PATCH", body: { port } });
+                                    showToast(res.url ? `포트 설정을 저장했습니다 (${res.url}).` : "포트 설정을 저장했습니다.");
+                                    await refreshSettingsData();
+                                    return null;
+                                }
+                                catch(err) {
+                                    return `포트 설정을 저장하지 못했습니다. ${describeFailure(err)}`;
+                                }
+                            }}
+                            onDisableWebUi={() => {
+                                setConfirmModal({
+                                    title: "웹 화면 끄기",
+                                    message: "이 화면이 바로 닫힙니다. 에이전트끼리의 대화와 작업은 계속됩니다. 다시 열려면 터미널에서 concos web을 실행하세요.",
+                                    confirmLabel: "웹 끄기",
+                                    danger: true,
+                                    onConfirm: async () => {
+                                        await apiRequest("/api/settings/web-ui", { method: "PATCH", body: { enabled: false } });
+                                        setSettingsOpen(false);
+                                        setWebUiClosed(true);
+                                        wsRef.current?.close();
+                                        setWsStatus("disconnected");
+                                    },
+                                });
+                            }}
+                            onRestartServer={() => {
+                                setConfirmModal({
+                                    title: "concos 서버 재시작",
+                                    message: "concos 서버를 다시 시작합니다. 이 화면과 연결된 세션은 자동으로 다시 연결됩니다.",
+                                    confirmLabel: "재시작",
+                                    danger: true,
+                                    onConfirm: async () => {
+                                        await apiRequest("/api/server/restart", { method: "POST" });
+                                        showToast("concos 서버 재시작을 요청했습니다.");
+                                    },
+                                });
+                            }}
+                            onStopServer={() => {
+                                setConfirmModal({
+                                    title: "concos 서버 중지",
+                                    message: "concos 서버를 끄면 이 화면도 함께 끊어집니다.",
+                                    confirmLabel: "중지",
+                                    danger: true,
+                                    onConfirm: async () => {
+                                        await apiRequest("/api/server/stop", { method: "POST" });
+                                        showToast("concos 서버 중지를 요청했습니다.");
+                                    },
+                                });
+                            }}
+                        />
+                    )}
+                    {openWorkspace != null && (
+                        <ProjectSettings
+                            workspace={openWorkspace}
+                            sharedDocs={workspacesInfo?.sharedDocs ?? []}
+                            refreshCount={pathsRefreshCount}
+                            onAddDocs={handleAddDocs}
+                            onRemoveDocs={handleRemoveDocs}
+                        />
+                    )}
+                    {shownSettingsPart === "shared-docs" && workspacesInfo == null && <Spinner size="sm" color="accent" className={styles.settings_loading} />}
+                    {shownSettingsPart === "shared-docs" && workspacesInfo != null && (
+                        <SharedDocsSettings workspacesInfo={workspacesInfo} onAddDocs={handleAddDocs} onRemoveDocs={handleRemoveDocs} />
+                    )}
+                </SettingsDialog>
 
                 <AppModals
                     secretModalOpen={secretModalOpen}

@@ -6,7 +6,10 @@ export type Vec3 = [number, number, number];
 export type Paint = string | Vec3;
 
 /** What a surface looks like close up; the numbers are the ones the shader knows. */
-export const MATERIAL = { PLAIN: 0, PLANKS: 1, CARPET: 2, SCREEN: 4, RUG: 5, LEAVES: 6 } as const;
+export const MATERIAL = {
+    PLAIN: 0, PLANKS: 1, CARPET: 2, HERRINGBONE: 3, SCREEN: 4, RUG: 5, LEAVES: 6, TILES: 7, TERRAZZO: 8,
+    CHECK: 9, HEXAGONS: 10, STONE: 11, PARQUET: 12, BOARDS: 13,
+} as const;
 export type Material = typeof MATERIAL[keyof typeof MATERIAL];
 
 /** Numbers one shape takes in a list: middle 3, half size 3, rounding 2, turn 2, color 3, material, glow. */

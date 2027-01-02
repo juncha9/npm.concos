@@ -1,6 +1,7 @@
 import { Icon } from "@iconify/react";
-import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuPanel, UIMenuPopover, useUIMenuPanel } from "@akms/ui-kit";
-import { Button, Card, Dropdown, Header, Label } from "@heroui/react";
+import { UIMenuButton, UIMenuIcon, UIMenuLabel, UIMenuList, UIMenuPanel, UIMenuPopover, useUIMenuPanel } from "@akms/ui-kit";
+import type { UIIconData } from "@akms/ui-kit";
+import { Button, Card, Dropdown, Header, Label, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import type { PendingSecretItem, TabKey, ThemePreference, WsStatus } from "@/_defs/types";
 import { secretValueName } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
@@ -22,6 +23,7 @@ interface LeftRailProps {
     onSelectProject: (project: string) => void;
     activeTab: TabKey;
     onSelectTab: (tab: TabKey) => void;
+    onOpenSettings: () => void;
     tabCounts: {
         agents: number;
         agentsBlocked: number;
@@ -44,6 +46,18 @@ const WS_LABELS: Record<WsStatus, string> = {
     disconnected: "연결 끊김",
 };
 
+const THEME_LABELS: Record<ThemePreference, string> = {
+    light: "밝게",
+    dark: "어둡게",
+    system: "시스템 설정",
+};
+
+const THEME_ICONS = {
+    light: ICONS.sun,
+    dark: ICONS.moon,
+    system: ICONS.monitor,
+} as const satisfies Record<ThemePreference, UIIconData>;
+
 export function LeftRail({
     version,
     wsStatus,
@@ -54,6 +68,7 @@ export function LeftRail({
     onSelectProject,
     activeTab,
     onSelectTab,
+    onOpenSettings,
     tabCounts,
     pendingSecrets,
     onOpenSecrets,
@@ -61,15 +76,23 @@ export function LeftRail({
     themePreference,
     onChangeTheme,
 }: LeftRailProps) {
-    const { isMobile, collapsed } = useUIMenuPanel();
+    const { isMobile, collapsed, isCollapsed, close } = useUIMenuPanel();
     const maxActivity = Math.max(1, ...activitySeries);
     const barWidth = activitySeries.length > 0 ? 100 / activitySeries.length : 10;
     const firstSecret = pendingSecrets[0];
 
+    // the icon-only rail has no width for the three buttons of .theme_switch
     const themeMenu = (
         <Dropdown>
-            <Button variant="ghost" size="sm" isIconOnly aria-label="화면 테마" data-action="theme-menu">
-                <Icon icon={ICONS.adjustments} width={16} height={16} />
+            <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                className={styles.theme_button}
+                aria-label={`화면 테마: ${THEME_LABELS[themePreference]}`}
+                data-action="theme-menu"
+            >
+                <Icon icon={THEME_ICONS[themePreference]} width={16} height={16} />
             </Button>
             <Dropdown.Popover placement="top end" className={styles.theme_popover}>
                 <Dropdown.Menu
@@ -100,6 +123,24 @@ export function LeftRail({
                 </Dropdown.Menu>
             </Dropdown.Popover>
         </Dropdown>
+    );
+
+    const settingsMenu = (
+        <UIMenuList isCollapsed={isCollapsed} selectedVariant="surface" className={styles.footer_menu}>
+            <UIMenuButton
+                label="설정"
+                startItem={{ icon: ICONS.settings }}
+                aria-haspopup="dialog"
+                data-action="open-settings"
+                onClick={() => {
+                    onOpenSettings();
+                    // only UIMenuPanel.Content closes the drawer by itself
+                    if(isMobile == true) {
+                        close();
+                    }
+                }}
+            />
+        </UIMenuList>
     );
 
     return (
@@ -182,22 +223,6 @@ export function LeftRail({
                         ),
                     }}
                     onClick={() => onSelectTab("messages")}
-                />
-
-                <UIMenuButton
-                    label="문서 · env 경로"
-                    startItem={{ icon: ICONS.key }}
-                    isSelected={activeTab === "paths"}
-                    data-tab="paths"
-                    onClick={() => onSelectTab("paths")}
-                />
-
-                <UIMenuButton
-                    label="설정"
-                    startItem={{ icon: ICONS.settings }}
-                    isSelected={activeTab === "settings"}
-                    data-tab="settings"
-                    onClick={() => onSelectTab("settings")}
                 />
 
                 {collapsed == true && (
@@ -289,6 +314,7 @@ export function LeftRail({
                                 onClick={onOpenSecrets}
                             />
                         )}
+                        {settingsMenu}
                         {themeMenu}
                     </div>
                 )}
@@ -342,8 +368,35 @@ export function LeftRail({
                                 })}
                             </svg>
                         </div>
-                        {themeMenu}
                     </div>
+
+                    <div className={styles.theme_row}>
+                        <span id="theme-label">화면 테마</span>
+                        <ToggleButtonGroup
+                            aria-labelledby="theme-label"
+                            selectionMode="single"
+                            disallowEmptySelection
+                            isDetached
+                            className={styles.theme_switch}
+                            selectedKeys={[themePreference]}
+                            onSelectionChange={(keys) => {
+                                const [picked] = keys;
+                                onChangeTheme(picked as ThemePreference);
+                            }}
+                        >
+                            <ToggleButton id="light" isIconOnly size="sm" variant="ghost" aria-label={THEME_LABELS.light}>
+                                <Icon icon={THEME_ICONS.light} width={15} height={15} />
+                            </ToggleButton>
+                            <ToggleButton id="dark" isIconOnly size="sm" variant="ghost" aria-label={THEME_LABELS.dark}>
+                                <Icon icon={THEME_ICONS.dark} width={15} height={15} />
+                            </ToggleButton>
+                            <ToggleButton id="system" isIconOnly size="sm" variant="ghost" aria-label={THEME_LABELS.system}>
+                                <Icon icon={THEME_ICONS.system} width={15} height={15} />
+                            </ToggleButton>
+                        </ToggleButtonGroup>
+                    </div>
+
+                    {settingsMenu}
                 </div>
             </UIMenuPanel.Footer>
         </UIMenuPanel>

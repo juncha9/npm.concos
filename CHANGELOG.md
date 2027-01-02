@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [1.15.0] - 2027-01-03
+
+### Added
+
+- **게임: no two offices are alike.** Every day brings another office, and `다른 사무실` brings one at once; it stays the same through the day, kept in the browser.
+  - What changes: the order of my desk, the shelf and the nooks of the common room, which nooks there are, how large each room is, how it is furnished and its desks stand, floor, walls and colors, and windows.
+  - Rooms are rectangles on a grid (2x2, 2x3, 3x2, 4x4 squares and so on), larger with more agents on the task. They are fitted together, a new one into the gaps the open ones leave, and the building ends where the rooms end. Aisles of 2 m run between them.
+  - The walls between the rooms are cut by chance into solid wall, office glass in metal bars, half-height glass and windows; most of a room's walls are solid, always behind its large furniture.
+- **게임: a calmer picture.** Floors are in one quiet color, and the walls between the rooms have none. A room where someone works has its color on the floor and along its open sides; a room where all wait is gray, with its things paled. Every room is furnished, with a desk and a cushion for each of its agents.
+- **게임: pick the interior.** A bar at the bottom has ten sets (`기본`, `모던`, `북유럽` and others) and, for your own mix, the pattern and color of the floor, the color of the walls, wood on the walls, wooden furniture, sofas, rugs and one of eight lights, from `아침` through `노을` and `밤` to `네온`. A light also says whether the office is bright or dark, the same in both themes of the page; without one the office goes with the theme. The choice is kept in the browser and stays when another office comes; the shape of the rooms, their walls and how the furniture stands are still left to chance.
+- **게임: one line over each room, and a card for the one you open.** The line has the number and title of the task. Press a room or its line, and only that room keeps its color while the others turn gray; a card beside it has the whole title and, for each of its agents, the state and the next step or what blocks them. Press it again or an empty place to close it. Signs, the card and names go along with the office when it is zoomed or dragged. Names stand over the heads, without the project before them unless two would be the same.
+  - Who sits where, the board, the reports and the shelf work as before.
+- **자료: see where `보기` took you, and which answers are new.** The place in the mockup gets a thick outline for two seconds and a thin one after that, again each time `보기` is pressed, and the button of that decision stays lit. An answer you have not seen has a tinted background, which fades some seconds after it came on screen, and a `새 답` tag until you leave the page. Posted files are not changed.
+- **메시지 기록: messages that came while you were away stand out.** They have the same background and a `새 메시지` tag, also those that arrive while you look. What you have had on screen is kept in the browser; a message hidden by a filter or further down stays new. Your own messages are not marked, and nothing is on the first visit.
+- **게임: the common room grows with the agents who rest.** It was as wide as the rooms in front of it, and whoever found no seat stood. Nooks are now added until everyone without a task has a seat, as far as the largest floor goes.
+
+### Changed
+
+- **The left menu has the theme and `설정` at the bottom.** `화면 테마` has three buttons, a sun, a moon and a monitor, and changes the theme at one press instead of through a menu. The folded menu has one button that shows the theme picked and opens the menu as before. The `30분 활동` graph has the full width of its own line.
+- **`설정` opens as a window over the page you are on**, which keeps its search and what you had picked. Its own menu has `클라이언트 연결`, `내장 모듈`, `웹 화면 · 서버` and, under `프로젝트 설정`, a page for each project with its document folders and env and secret files; folders every project reads are in `모든 프로젝트 공용`. `문서 · env 경로` is gone from the left menu. A project with more than 12 folders of env and secret files has a search over them. The projects used in the last 7 days come first, each with the reason beside it (`2명`, `2일 전`, `작업 2`); `이름순` lists all by name, and more than 8 projects get a search. On a phone the menu fills the screen first, and a page has a button back to it.
+
+### Fixed
+
+- **자료: the number in the menu is the number in the list.** A mockup that was being revised and had an answer you had not seen was counted, but stood under `기다리는 중`. It is under `읽을 것` now until you have seen the answer.
+
 ## [1.14.0] - 2027-01-02
 
 ### Added

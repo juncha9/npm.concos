@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RoomError } from "../src/modules/store/room-error";
 import { createWebUiServer } from "../src/modules/web";
 import type { WebBoardBackend, WebUiServer } from "../src/modules/web";
@@ -289,10 +290,16 @@ async function login(server: WebUiServer): Promise<string> {
 
 describe("web UI HTTP API and static asset serving", () => {
     const servers: WebUiServer[] = [];
-    const distWebDirectory = path.resolve("dist/web");
+    let builtDirectory = "";
 
+    // a folder of its own: a build empties the folder first, and other test files read dist/web meanwhile
     beforeAll(() => {
-        execFileSync(process.execPath, [path.resolve("scripts/build-web.mjs")], { stdio: "pipe" });
+        builtDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "concos-web-build-"));
+        execFileSync(process.execPath, [path.resolve("scripts/build-web.mjs"), builtDirectory], { stdio: "pipe" });
+    }, 60_000);
+
+    afterAll(() => {
+        fs.rmSync(builtDirectory, { recursive: true, force: true });
     });
 
     afterEach(async () => {
@@ -303,7 +310,7 @@ describe("web UI HTTP API and static asset serving", () => {
 
     it("serves all 20 API endpoints and forwards arguments to WebBoardBackend", async () => {
         const backend = createSpyBackend();
-        const server = await createWebUiServer({ backend, port: 0, staticDirectory: distWebDirectory });
+        const server = await createWebUiServer({ backend, port: 0, staticDirectory: builtDirectory });
         servers.push(server);
         const cookie = await login(server);
 
@@ -378,18 +385,18 @@ describe("web UI HTTP API and static asset serving", () => {
         expect((await requestJson(server, cookie, "POST", "/api/folder-picker", { startPath: 1 })).statusCode).toBe(400);
     });
 
-    it("returns 400 on invalid payloads and serves built dist/web/ static assets", async () => {
+    it("returns 400 on invalid payloads and serves the built static assets", async () => {
         const backend = createSpyBackend();
-        const server = await createWebUiServer({ backend, port: 0, staticDirectory: distWebDirectory });
+        const server = await createWebUiServer({ backend, port: 0, staticDirectory: builtDirectory });
         servers.push(server);
         const cookie = await login(server);
 
         expect((await requestJson(server, cookie, "POST", "/api/messages", { to: "all", text: "   " })).statusCode).toBe(403);
         expect((await requestJson(server, cookie, "PATCH", "/api/tasks/122/status", { status: "invalid" })).statusCode).toBe(400);
 
-        expect(fs.existsSync(path.join(distWebDirectory, "index.html"))).toBe(true);
-        expect(fs.existsSync(path.join(distWebDirectory, "assets", "app.js"))).toBe(true);
-        expect(fs.existsSync(path.join(distWebDirectory, "assets", "styles.css"))).toBe(true);
+        expect(fs.existsSync(path.join(builtDirectory, "index.html"))).toBe(true);
+        expect(fs.existsSync(path.join(builtDirectory, "assets", "app.js"))).toBe(true);
+        expect(fs.existsSync(path.join(builtDirectory, "assets", "styles.css"))).toBe(true);
 
         const indexResponse = await requestJson(server, cookie, "GET", "/");
         expect(indexResponse.statusCode).toBe(200);

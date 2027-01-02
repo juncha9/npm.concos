@@ -42,12 +42,11 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
     const [editing, setEditing] = useState<string[]>([]);
     const [sending, setSending] = useState<string[]>([]);
     const [failure, setFailure] = useState<string | null>(null);
-    const [anchor, setAnchor] = useState("");
+    const [jump, setJump] = useState({ anchor: "", count: 0 });
     const sendingRef = useRef(false);
-    const frameRef = useRef<HTMLIFrameElement | null>(null);
     const cardsRef = useRef<HTMLDivElement | null>(null);
     const justSentRef = useRef(false);
-    const outOfView = useUnseenAnswers(detail, cardsRef, (seen) => {
+    const { outOfView, marks } = useUnseenAnswers(detail?.kind === "mockup" ? detail : null, cardsRef, (seen) => {
         open.replace(seen);
         onAnswered();
     });
@@ -63,7 +62,7 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
     useEffect(() => {
         setEditing([]);
         setFailure(null);
-        setAnchor("");
+        setJump({ anchor: "", count: 0 });
     }, [proposalId]);
 
     if(detail == null) {
@@ -160,14 +159,8 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
     };
 
     const jumpTo = (target: string) => {
-        const address = `${newest.url}#${encodeURIComponent(target)}`;
-        if(shown === newest && anchor === target && frameRef.current != null) {
-            // the same place again, after the user scrolled away: React sees no change to make
-            frameRef.current.src = address;
-            return;
-        }
         open.showVersion(null);
-        setAnchor(target);
+        setJump((last) => ({ anchor: target, count: last.count + 1 }));
     };
 
     return (
@@ -179,9 +172,9 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                 <PageFrame
                     key={shown.url}
                     url={shown.url}
-                    anchor={shown === newest ? anchor : ""}
+                    anchor={shown === newest ? jump.anchor : ""}
+                    jumpCount={jump.count}
                     title={`시안: ${detail.title} (버전 ${shown.number})`}
-                    frameRef={frameRef}
                     onRetry={open.reload}
                 />
             </div>
@@ -211,6 +204,7 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                             onChoose={(place) => changeDraft(item.key, { choice: place == null ? null : item.decision.choices[place] })}
                             onComment={(comment) => changeDraft(item.key, { comment })}
                             onJump={item.decision.anchor === "" ? undefined : () => jumpTo(item.decision.anchor)}
+                            isShown={shown === newest && item.decision.anchor !== "" && item.decision.anchor === jump.anchor}
                             onSend={() => { void send([item]); }}
                             onEdit={() => {
                                 const answer = item.decision.answer;
@@ -226,7 +220,7 @@ export function ProposalView({ open, poster, drafts, onDraftsChange, onAnswered,
                     {detail.questions.length > 0 && (
                         <section className={styles.talk} aria-label="주고받은 메시지" aria-live="polite">
                             <h2 className={styles.talk_title}>주고받은 메시지</h2>
-                            <QuestionThread questions={detail.questions} newestVersion={newest.number} />
+                            <QuestionThread questions={detail.questions} newestVersion={newest.number} marks={marks} />
                         </section>
                     )}
                 </div>

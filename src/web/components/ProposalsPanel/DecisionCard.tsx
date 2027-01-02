@@ -22,6 +22,8 @@ interface DecisionCardProps {
     onChoose: (choice: number | null) => void;
     onComment: (comment: string) => void;
     onJump?: () => void;
+    /** The page beside it was last taken to this decision. */
+    isShown: boolean;
     onSend: () => void;
     onEdit: () => void;
     onCancelEdit: () => void;
@@ -39,6 +41,7 @@ export function DecisionCard({
     onChoose,
     onComment,
     onJump,
+    isShown,
     onSend,
     onEdit,
     onCancelEdit,
@@ -51,7 +54,7 @@ export function DecisionCard({
             <span className={`${styles.number} tabular`} aria-hidden="true">{number}</span>
             <h2 className={styles.title} id={`${id}-title`}>{decision.title}</h2>
             {onJump != null && (
-                <Button variant="ghost" size="sm" className={styles.jump} aria-label={`시안에서 ${number}번 보기`} onPress={onJump}>
+                <Button variant="ghost" size="sm" className={`${styles.jump} ${isShown ? styles.jump_shown : ""}`} aria-label={`시안에서 ${number}번 보기`} aria-current={isShown ? "true" : undefined} onPress={onJump}>
                     <Icon icon={ICONS.eye} width={14} height={14} />
                     보기
                 </Button>

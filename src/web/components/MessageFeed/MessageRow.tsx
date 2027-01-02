@@ -6,6 +6,7 @@ import { formatAgo } from "@/_libs/format";
 import { ICONS } from "@/_libs/icons";
 import { TypedText } from "@/components/LiveText/LiveText";
 import { MessageKindTag } from "@/components/StatusTag/StatusTag";
+import type { NewMark } from "./useNewMessages";
 import styles from "./MessageRow.module.scss";
 
 const BODY_MAX_LENGTH = 260;
@@ -20,18 +21,20 @@ interface MessageRowProps {
     /** A message that just arrived: tall, with its text typed out. */
     open: boolean;
     selected?: boolean;
+    /** Set for a message that came since the user last looked. */
+    newMark?: NewMark;
     onSelect: (id: number) => void;
     onHover: (id: number | null) => void;
 }
 
-export function MessageRow({ message, open, selected = false, onSelect, onHover }: MessageRowProps) {
+export function MessageRow({ message, open, selected = false, newMark, onSelect, onHover }: MessageRowProps) {
     // stays true after folding, so the entrance does not play again
     const [arrived] = useState(open);
     const body = message.text.length > BODY_MAX_LENGTH ? `${message.text.slice(0, BODY_MAX_LENGTH)}...` : message.text;
 
     return (
         <article
-            className={`${styles.message_row} ${arrived ? styles.arrived : ""} ${open ? styles.open : ""} ${selected ? styles.selected : ""}`}
+            className={`${styles.message_row} ${arrived ? styles.arrived : ""} ${open ? styles.open : ""} ${selected ? styles.selected : ""} ${newMark != null ? styles[newMark] : ""}`}
             data-message-id={message.id}
             onPointerEnter={() => onHover(message.id)}
             onPointerLeave={() => onHover(null)}
@@ -43,6 +46,7 @@ export function MessageRow({ message, open, selected = false, onSelect, onHover 
                         <span>{message.from_name}</span>
                         <Icon icon={ICONS.chevronRight} width={13} height={13} className={styles.arrow} />
                         <span>{message.to_name || "전체"}</span>
+                        {newMark != null && <em className={styles.new_tag}>새 메시지</em>}
                     </span>
                     <span className={styles.topics}>
                         {(message.topics ?? []).slice(0, 1).map((topic) => (

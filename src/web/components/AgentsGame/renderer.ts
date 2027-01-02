@@ -1,5 +1,6 @@
 import type { OfficeLook } from "./looks.js";
 import { MATERIAL, rgb, SHAPE_SIZE, type Light, type Model, type Vec3 } from "./model.js";
+import { AISLE_TOP, type Area } from "./room-plan.js";
 
 /** What of the office is on the canvas, in metres. */
 export interface Camera {
@@ -9,6 +10,13 @@ export interface Camera {
     /** Half of what is seen. */
     halfWidth: number;
     halfHeight: number;
+}
+
+/** The one room that keeps its colors while all else turns gray. */
+export interface Focus {
+    area: Area;
+    /** From 0, all as usual, to 1. */
+    amount: number;
 }
 
 const DIAGONAL = Math.SQRT1_2;
@@ -21,6 +29,11 @@ const FORWARD: Vec3 = [-Math.cos(TILT) * DIAGONAL, -Math.sin(TILT), -Math.cos(TI
 const MAX_LIGHTS = 96;
 /** Texels of the lamp texture for each lamp: place and reach, color, box. */
 const LIGHT_ROWS = 3;
+/** The canvas is cut into tiles that know which lamps reach them: one bit for each, 32 in a number. */
+const TILE_COLUMNS = 64;
+const TILE_ROWS = 36;
+/** Metres beyond its box a lamp still shines: 0.05 of fading and 0.05 by which LIGHT looks aside. */
+const BOX_EDGE = 0.1;
 const NO_BOX = [-1000, -1000, 1000, 1000];
 const SHADOW_SIZE = 4096;
 /** What of the surroundings casts shadows too, and how high the office may get. */
@@ -34,9 +47,20 @@ const SHADOW_BIAS = 0.048;
 const SHADE_STEP = 2;
 /** Depth where nothing was drawn. */
 const NOTHING = 999;
-/** Steps in a quarter of a rounded edge. */
-const ROUND_STEPS = 5;
+/** Steps in a quarter of a rounded edge: few where the edge is too small to see them. */
+const ROUND_STEPS = [1, 2, 3, 5];
+/** Dots by which an edge with few steps may be off. */
+const EDGE_ERROR = 0.12;
+/** Shapes lie in a batch by the radius of their edges, in metres up to these. */
+const RADIUS_GROUPS = [0.006, 0.015, 0.031, 0.061, 0.121, Infinity];
 const BLUR_REACH = 2.4;
+/** Metres around its area that still belong to a room: half of its walls, or the whole wall of the building. */
+const ROOM_EDGE = 0.08;
+const BUILDING_EDGE = 0.25;
+/** Up to here it is the floor between the rooms; the carpet of a room lies higher. */
+const AISLE_HEIGHT = AISLE_TOP + 0.002;
+/** How far what is not in focus fades to the brightness of the ground outside. */
+const FADED = 0.35;
 
 const HEAD = `#version 300 es
 precision highp float;
@@ -97,6 +121,12 @@ float random(vec2 seed) {
     seed += dot(seed, seed.yx + 33.33);
     return fract((seed.x + seed.y) * seed.x);
 }
+/** Like random, but flowing from one whole place to the next. */
+float cloud(vec2 place) {
+    vec2 cell = floor(place);
+    vec2 inside = smoothstep(0.0, 1.0, place - cell);
+    return mix(mix(random(cell), random(cell + vec2(1, 0)), inside.x), mix(random(cell + vec2(0, 1)), random(cell + 1.0), inside.x), inside.y);
+}
 void main() {
     vec3 normal = normalize(vNormal);
     vec3 color = vColor;
@@ -107,6 +137,86 @@ void main() {
         float along = (vPlace.x + random(vec2(row, 1)) * 9.0) / 2.1;
         color *= 0.97 * (0.93 + 0.13 * random(vec2(floor(along), row)));
         if(fract(vPlace.z / 0.34) < 0.05 || fract(along) < 0.01) { color *= 0.86; }
+    }
+    else if(material == ${MATERIAL.BOARDS} && !isTop) {
+        // upright boards
+        float along = (abs(normal.x) > abs(normal.z) ? vPlace.z : vPlace.x) / 0.2;
+        color *= 0.93 + 0.13 * random(vec2(floor(along) + 200.0, 3));
+        if(fract(along) < 0.14) { color *= 0.76; }
+    }
+    else if(material == ${MATERIAL.HERRINGBONE} && isTop) {
+        // boards as long as four are wide, in turn along x and along z
+        vec2 place = vPlace.xz / 0.24;
+        vec2 cell = floor(place);
+        float turn = mod(cell.x - cell.y, 8.0);
+        bool isAlongX = turn < 4.0;
+        vec2 first = isAlongX ? cell - vec2(turn, 0) : cell - vec2(0, 7.0 - turn);
+        vec2 inside = place - first;
+        vec2 toEdge = min(inside, (isAlongX ? vec2(4, 1) : vec2(1, 4)) - inside);
+        color *= (isAlongX ? 0.98 : 0.9) + 0.09 * random(first + 200.0);
+        if(min(toEdge.x, toEdge.y) < 0.05) { color *= 0.88; }
+    }
+    else if(material == ${MATERIAL.TILES} && isTop) {
+        vec2 place = vPlace.xz / 0.7;
+        vec2 toEdge = 0.5 - abs(fract(place) - 0.5);
+        color *= 0.96 + 0.06 * random(floor(place) + 200.0);
+        if(min(toEdge.x, toEdge.y) < 0.022) { color *= 0.86; }
+    }
+    else if(material == ${MATERIAL.TERRAZZO} && isTop) {
+        // one chip of stone in each cell, turned and cut differently
+        vec2 place = vPlace.xz / 0.2;
+        vec2 cell = floor(place) + 200.0;
+        float size = 0.12 + 0.2 * random(cell + 7.0);
+        vec2 middle = vec2(random(cell), random(cell + 31.0)) * (1.0 - 2.0 * size) + size;
+        float angle = random(cell + 53.0) * 3.14;
+        vec2 away = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * (fract(place) - middle);
+        if(abs(away.x) + abs(away.y) * 1.5 < size) {
+            float kind = random(cell + 71.0);
+            color *= kind < 0.35 ? vec3(0.8, 0.8, 0.83) : kind < 0.6 ? vec3(1.02, 0.86, 0.76) : kind < 0.8 ? vec3(0.8, 0.91, 0.87) : vec3(1.12);
+        }
+        vec2 slab = 0.5 - abs(fract(vPlace.xz / 2.0) - 0.5);
+        if(min(slab.x, slab.y) < 0.006) { color *= 0.88; }
+    }
+    else if(material == ${MATERIAL.CHECK} && isTop) {
+        vec2 place = vPlace.xz / 0.7;
+        vec2 cell = floor(place);
+        vec2 toEdge = 0.5 - abs(fract(place) - 0.5);
+        color *= (mod(cell.x + cell.y, 2.0) < 0.5 ? 1.05 : 0.83) + 0.03 * random(cell + 200.0);
+        if(min(toEdge.x, toEdge.y) < 0.014) { color *= 0.92; }
+    }
+    else if(material == ${MATERIAL.HEXAGONS} && isTop) {
+        // the middles are two grids, one half a step aside of the other; the nearer one counts
+        const vec2 STEP = vec2(1, 1.7320508);
+        vec2 place = vPlace.xz / 0.56;
+        vec2 inFirst = mod(place, STEP) - STEP * 0.5;
+        vec2 inSecond = mod(place - STEP * 0.5, STEP) - STEP * 0.5;
+        vec2 inside = dot(inFirst, inFirst) < dot(inSecond, inSecond) ? inFirst : inSecond;
+        float toEdge = 0.5 - max(abs(inside.x), dot(abs(inside), STEP * 0.5));
+        color *= 0.91 + 0.13 * random(floor((place - inside) / STEP * 2.0 + 0.5) + 200.0);
+        if(toEdge < 0.026) { color *= 0.84; }
+    }
+    else if(material == ${MATERIAL.STONE} && isTop) {
+        // large slabs, each row half a slab aside, with veins that stop at the joints
+        vec2 place = vPlace.xz / vec2(2.0, 1.2);
+        place.x += mod(floor(place.y), 2.0) * 0.5;
+        vec2 slab = floor(place) + 200.0;
+        vec2 grain = vPlace.xz + random(slab) * 40.0 + 200.0;
+        float soft = cloud(grain * 1.3) * 0.65 + cloud(grain * 3.7) * 0.35;
+        color *= 0.9 + 0.1 * random(slab + 9.0) + 0.22 * (soft - 0.5);
+        color *= 1.0 + 0.07 * (1.0 - smoothstep(0.0, 0.02, abs(soft - 0.5)));
+        vec2 toEdge = (0.5 - abs(fract(place) - 0.5)) * vec2(2.0, 1.2);
+        if(min(toEdge.x, toEdge.y) < 0.013) { color *= 0.82; }
+    }
+    else if(material == ${MATERIAL.PARQUET} && isTop) {
+        // squares of four boards, in turn along x and along z
+        vec2 place = vPlace.xz / 0.8;
+        vec2 cell = floor(place);
+        vec2 inside = fract(place);
+        bool isAlongX = mod(cell.x + cell.y, 2.0) < 0.5;
+        float across = (isAlongX ? inside.y : inside.x) * 4.0;
+        color *= (isAlongX ? 0.97 : 0.89) + 0.08 * random(cell * 4.0 + vec2(floor(across), 200));
+        vec2 toEdge = 0.5 - abs(inside - 0.5);
+        if(min(toEdge.x, toEdge.y) < 0.014 || fract(across) < 0.05) { color *= 0.87; }
     }
     else if(material == ${MATERIAL.SCREEN}) {
         // lines of text of different length
@@ -196,8 +306,9 @@ void main() {
 const LIGHT = `${HEAD}${PLACES}
 uniform sampler2D uColor, uLamps, uShade;
 uniform vec3 uSun, uSunColor, uSky, uGround, uOutside;
-uniform int uLampCount;
-uniform float uLampPower, uEdges, uOutline, uGlow;
+uniform highp usampler2D uTiles;
+uniform vec3 uLampPower;
+uniform float uEdges, uOutline, uGlow;
 out vec4 oColor;
 
 /** The coarse shade, taken only from dots on the same surface. */
@@ -216,10 +327,24 @@ vec2 shadeAt(ivec2 dotAt, vec3 normal, float depth) {
     return sum / weights;
 }
 
+/** Takes the first lamp out of a tile; -1 when none is left. */
+int nextLamp(inout uvec4 tile) {
+    for(int part = 0; part < 3; part++) {
+        uint left = tile[part];
+        if(left != 0u) {
+            tile[part] = left & (left - 1u);
+            // the exponent of a power of two is the place of its bit
+            return part * 32 + (floatBitsToInt(float(left ^ tile[part])) >> 23) - 127;
+        }
+    }
+    return -1;
+}
+
 vec3 lampLight(vec3 place, vec3 normal, float openness) {
     vec3 sum = vec3(0);
     vec2 spot = place.xz + normal.xz * 0.05;
-    for(int i = 0; i < uLampCount; i++) {
+    uvec4 tile = texelFetch(uTiles, ivec2(gl_FragCoord.xy / uSize * vec2(${TILE_COLUMNS}, ${TILE_ROWS})), 0);
+    for(int i = nextLamp(tile); i >= 0; i = nextLamp(tile)) {
         vec4 lamp = texelFetch(uLamps, ivec2(i, 0), 0);
         vec3 way = lamp.xyz - place;
         float far = length(way) / lamp.w;
@@ -312,9 +437,20 @@ void main() {
     oColor = vec4(sum, 1);
 }`;
 
-const FINISH = `${HEAD}
+/** Takes the color from everything outside the area; glass and bloom are in the picture by then. */
+const UNFOCUS = `
+    vec3 place = placeOf(ivec2(gl_FragCoord.xy), surfaceAt(ivec2(gl_FragCoord.xy)).w);
+    vec2 beyond = max(uAreaFrom - place.xz, place.xz - uAreaTo);
+    float gray = mix(dot(color, vec3(0.3, 0.59, 0.11)), uFaded, ${FADED});
+    // the floor between the rooms lies lower than theirs and is never part of one
+    float isOutside = max(smoothstep(0.0, 0.05, max(beyond.x, beyond.y)), step(place.y, ${AISLE_HEIGHT}));
+    color = mix(color, vec3(gray), uFocus * isOutside);
+`;
+
+const finish = (isFocused: boolean) => `${HEAD}${isFocused ? PLACES : "uniform vec2 uSize;"}
 uniform sampler2D uColor, uNear, uWide;
-uniform vec2 uSize;
+uniform vec2 uAreaFrom, uAreaTo;
+uniform float uFocus, uFaded;
 uniform float uBloom, uVignette, uSaturation;
 uniform vec3 uTint;
 out vec4 oColor;
@@ -327,7 +463,7 @@ void main() {
     // bright parts bend toward white instead of being cut
     vec3 over = max(color - 0.74, 0.0);
     color = min(color, 0.74) + 0.26 * over / (over + 0.26);
-    color = mix(vec3(dot(color, vec3(0.3, 0.59, 0.11))), color, uSaturation);
+    color = mix(vec3(dot(color, vec3(0.3, 0.59, 0.11))), color, uSaturation);${isFocused ? UNFOCUS : ""}
     // noise smaller than one step of color, against bands
     color += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) - 0.5) / 200.0;
     oColor = vec4(color, 1);
@@ -358,9 +494,17 @@ interface Targets {
 }
 
 interface Batch {
-    array: WebGLVertexArrayObject;
     buffer: WebGLBuffer;
-    count: number;
+    /** Shapes in each of RADIUS_GROUPS, which follow each other in the buffer. */
+    counts: number[];
+}
+
+/** The rounded box with some number of steps. */
+interface Mesh {
+    array: WebGLVertexArrayObject;
+    triangleCount: number;
+    /** Dots the radius of an edge may have for it. */
+    maxRadius: number;
 }
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -391,17 +535,17 @@ function projection(axes: [Vec3, Vec3, Vec3], extents: { middle: number; half: n
 }
 
 /** Directions and corners of the rounded box, and the triangles between them. */
-function roundedBox(): { points: Float32Array<ArrayBuffer>; triangles: Uint16Array<ArrayBuffer> } {
+function roundedBox(steps: number): { points: Float32Array<ArrayBuffer>; triangles: Uint16Array<ArrayBuffer> } {
     const points: number[] = [];
     const triangles: number[] = [];
-    const columns = 4 * (ROUND_STEPS + 1);
-    const rows = 2 * (ROUND_STEPS + 1);
+    const columns = 4 * (steps + 1);
+    const rows = 2 * (steps + 1);
     for(let row = 0; row < rows; row++) {
-        const isUpper = row <= ROUND_STEPS;
-        const down = (isUpper ? row : row - 1) / (2 * ROUND_STEPS) * Math.PI;
+        const isUpper = row <= steps;
+        const down = (isUpper ? row : row - 1) / (2 * steps) * Math.PI;
         for(let column = 0; column < columns; column++) {
-            const quarter = Math.floor(column / (ROUND_STEPS + 1));
-            const around = (quarter + column % (ROUND_STEPS + 1) / ROUND_STEPS) * Math.PI / 2;
+            const quarter = Math.floor(column / (steps + 1));
+            const around = (quarter + column % (steps + 1) / steps) * Math.PI / 2;
             const corner = (quarter + 0.5) * Math.PI / 2;
             points.push(
                 Math.sin(down) * Math.cos(around), Math.cos(down), Math.sin(down) * Math.sin(around),
@@ -416,10 +560,22 @@ function roundedBox(): { points: Float32Array<ArrayBuffer>; triangles: Uint16Arr
         }
     }
     for(const row of [0, rows - 1]) {
-        const [a, b, c, d] = [0, 1, 2, 3].map((quarter) => at(quarter * (ROUND_STEPS + 1), row));
-        triangles.push(a, b, c, a, c, d);
+        const [a, b, c, d] = [0, 1, 2, 3].map((quarter) => at(quarter * (steps + 1), row));
+        // seen from outside, all triangles turn the same way
+        triangles.push(...row === 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d]);
     }
     return { points: new Float32Array(points), triangles: new Uint16Array(triangles) };
+}
+
+/** The largest radius among the edges of a shape, whose numbers start at `from`; cut to its size as in SHAPE_VERTEX. */
+function radiusOf(shapes: number[], from: number): number {
+    // read one by one: this runs for every shape of the people in every picture
+    const halfWidth = shapes[from + 3];
+    const halfHeight = shapes[from + 4];
+    const halfDepth = shapes[from + 5];
+    const round = shapes[from + 6];
+    const roundY = shapes[from + 7];
+    return Math.max(Math.min(round, Math.max(halfWidth, halfDepth)), Math.min(roundY, halfHeight));
 }
 
 /** What lives on the graphics card. It is made anew when the card was taken away for a while. */
@@ -432,14 +588,16 @@ class Resources {
     readonly bright: Program;
     readonly blur: Program;
     readonly finish: Program;
+    readonly finishFocused: Program;
     readonly still: Batch;
     readonly moving: Batch;
     readonly panes: Batch;
     readonly shadowMap: Target;
     readonly lamps: WebGLTexture;
+    readonly tiles: WebGLTexture;
     targets: Targets | null = null;
     private readonly noPoints: WebGLVertexArrayObject;
-    private readonly triangleCount: number;
+    private readonly meshes: Mesh[];
     /** Undoes all that was made, except `targets`. */
     private readonly undo: (() => void)[] = [];
     private scratch = new Float32Array(0);
@@ -453,15 +611,13 @@ class Resources {
             this.glass = this.link(SHAPE_VERTEX, GLASS);
             this.bright = this.link(FULL_VERTEX, BRIGHT);
             this.blur = this.link(FULL_VERTEX, BLUR);
-            this.finish = this.link(FULL_VERTEX, FINISH);
+            this.finish = this.link(FULL_VERTEX, finish(false));
+            this.finishFocused = this.link(FULL_VERTEX, finish(true));
 
-            const { points, triangles } = roundedBox();
-            const pointBuffer = this.buffer(gl.ARRAY_BUFFER, points);
-            const triangleBuffer = this.buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
-            this.triangleCount = triangles.length;
-            this.still = this.batch(pointBuffer, triangleBuffer);
-            this.moving = this.batch(pointBuffer, triangleBuffer);
-            this.panes = this.batch(pointBuffer, triangleBuffer);
+            this.meshes = ROUND_STEPS.map((steps) => this.mesh(steps));
+            this.still = this.batch();
+            this.moving = this.batch();
+            this.panes = this.batch();
             this.noPoints = this.vertexArray();
 
             this.shadowMap = this.target(SHADOW_SIZE, SHADOW_SIZE, [], gl.LINEAR, true);
@@ -470,6 +626,8 @@ class Resources {
             this.undo.push(() => this.freeTarget(this.shadowMap));
             this.lamps = this.texture(MAX_LIGHTS, LIGHT_ROWS, gl.RGBA32F, gl.NEAREST);
             this.undo.push(() => gl.deleteTexture(this.lamps));
+            this.tiles = this.texture(TILE_COLUMNS, TILE_ROWS, gl.RGBA32UI, gl.NEAREST);
+            this.undo.push(() => gl.deleteTexture(this.tiles));
         }
         catch (err) {
             this.free();
@@ -538,29 +696,36 @@ class Resources {
         return buffer;
     }
 
-    private batch(points: WebGLBuffer, triangles: WebGLBuffer): Batch {
+    private batch(): Batch {
+        return { buffer: this.buffer(this.gl.ARRAY_BUFFER, null), counts: [] };
+    }
+
+    private mesh(steps: number): Mesh {
         const { gl } = this;
+        const { points, triangles } = roundedBox(steps);
+        const pointBuffer = this.buffer(gl.ARRAY_BUFFER, points);
+        const triangleBuffer = this.buffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
         const array = this.vertexArray();
-        const buffer = this.buffer(gl.ARRAY_BUFFER, null);
         gl.bindVertexArray(array);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
-        const attributes = (from: number, sizes: number[], perShape: number) => {
-            const stride = sizes.reduce((sum, size) => sum + size, 0) * 4;
-            let offset = 0;
-            sizes.forEach((size, i) => {
-                gl.enableVertexAttribArray(from + i);
-                gl.vertexAttribPointer(from + i, size, gl.FLOAT, false, stride, offset);
-                gl.vertexAttribDivisor(from + i, perShape);
-                offset += size * 4;
-            });
-        };
-        gl.bindBuffer(gl.ARRAY_BUFFER, points);
-        attributes(0, [3, 3], 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        // the order of Model: SHAPE_SIZE numbers
-        attributes(2, [3, 3, 2, 2, 3, 2], 1);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangleBuffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, pointBuffer);
+        this.attributes(0, [3, 3], 0, 0);
         gl.bindVertexArray(null);
-        return { array, buffer, count: 0 };
+        const isFinest = steps === Math.max(...ROUND_STEPS);
+        return { array, triangleCount: triangles.length, maxRadius: isFinest ? Infinity : EDGE_ERROR / (1 - Math.cos(Math.PI / 4 / steps)) };
+    }
+
+    /** Reads numbers of these sizes, one after the other, from the bound buffer. */
+    private attributes(from: number, sizes: number[], perShape: number, start: number): void {
+        const { gl } = this;
+        const stride = sizes.reduce((sum, size) => sum + size, 0) * 4;
+        let offset = start * stride;
+        sizes.forEach((size, i) => {
+            gl.enableVertexAttribArray(from + i);
+            gl.vertexAttribPointer(from + i, size, gl.FLOAT, false, stride, offset);
+            gl.vertexAttribDivisor(from + i, perShape);
+            offset += size * 4;
+        });
     }
 
     fillBatch(batch: Batch, shapes: number[]): void {
@@ -568,17 +733,52 @@ class Resources {
         if(this.scratch.length < shapes.length) {
             this.scratch = new Float32Array(Math.ceil(shapes.length * 1.5));
         }
-        this.scratch.set(shapes);
+        const groupOf: number[] = [];
+        batch.counts = RADIUS_GROUPS.map(() => 0);
+        for(let from = 0; from < shapes.length; from += SHAPE_SIZE) {
+            const radius = radiusOf(shapes, from);
+            const group = RADIUS_GROUPS.findIndex((limit) => radius <= limit);
+            groupOf.push(group);
+            batch.counts[group] += 1;
+        }
+        // where the next shape of each group goes
+        const next = batch.counts.map((_, group) => batch.counts.slice(0, group).reduce((sum, count) => sum + count, 0));
+        const { scratch } = this;
+        groupOf.forEach((group, shape) => {
+            const from = shape * SHAPE_SIZE;
+            const to = next[group] * SHAPE_SIZE;
+            for(let i = 0; i < SHAPE_SIZE; i++) {
+                scratch[to + i] = shapes[from + i];
+            }
+            next[group] += 1;
+        });
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
         gl.bufferData(gl.ARRAY_BUFFER, this.scratch, gl.DYNAMIC_DRAW, 0, shapes.length);
-        batch.count = shapes.length / SHAPE_SIZE;
     }
 
-    drawBatch({ array, count }: Batch): void {
-        if(count > 0) {
-            this.gl.bindVertexArray(array);
-            this.gl.drawElementsInstanced(this.gl.TRIANGLES, this.triangleCount, this.gl.UNSIGNED_SHORT, 0, count);
-        }
+    /** `metre`: how many dots of the target it takes. */
+    drawBatch({ buffer, counts }: Batch, metre: number): void {
+        const { gl } = this;
+        const meshes = RADIUS_GROUPS.map((radius) => this.meshes.find(({ maxRadius }) => radius * metre <= maxRadius));
+        let start = 0;
+        let count = 0;
+        counts.forEach((ofGroup, group) => {
+            count += ofGroup;
+            const mesh = meshes[group];
+            // neighbors with the same mesh are drawn at once
+            if(mesh == null || mesh === meshes[group + 1]) {
+                return;
+            }
+            if(count > 0) {
+                gl.bindVertexArray(mesh.array);
+                gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+                // the order of Model: SHAPE_SIZE numbers
+                this.attributes(2, [3, 3, 2, 2, 3, 2], 1, start);
+                gl.drawElementsInstanced(gl.TRIANGLES, mesh.triangleCount, gl.UNSIGNED_SHORT, 0, count);
+            }
+            start += count;
+            count = 0;
+        });
     }
 
     private texture(width: number, height: number, format: number, filter: number): WebGLTexture {
@@ -697,6 +897,7 @@ export class OfficeRenderer {
     /** Draws the last picture again. */
     private repeat: (() => void) | null = null;
     private readonly lampNumbers = new Float32Array(MAX_LIGHTS * LIGHT_ROWS * 4);
+    private readonly tileNumbers = new Uint32Array(TILE_COLUMNS * TILE_ROWS * 4);
     private readonly abort = new AbortController();
 
     /** Null where the browser or the graphics card cannot do it. */
@@ -769,8 +970,8 @@ export class OfficeRenderer {
     }
 
     /** `room`: the floor the shadows of the sun have to cover. */
-    draw(camera: Camera, look: OfficeLook, room: { width: number; depth: number }): void {
-        this.repeat = () => this.draw(camera, look, room);
+    draw(camera: Camera, look: OfficeLook, room: { width: number; depth: number }, focus: Focus | null = null): void {
+        this.repeat = () => this.draw(camera, look, room, focus);
         const { gl, resources } = this;
         if(resources == null || gl.isContextLost()) {
             return;
@@ -805,16 +1006,21 @@ export class OfficeRenderer {
         resources.bind(resources.shadowMap);
         gl.clearBufferfv(gl.DEPTH, 0, [1]);
         resources.use(resources.shadow, {}, { uProjection: sunProjection });
-        resources.drawBatch(resources.still);
-        resources.drawBatch(resources.moving);
+        const shadowMetre = SHADOW_SIZE / 2 / Math.min(sunExtents[0].half, sunExtents[1].half);
+        resources.drawBatch(resources.still, shadowMetre);
+        resources.drawBatch(resources.moving, shadowMetre);
 
         resources.bind(surfaces);
         gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]);
         gl.clearBufferfv(gl.COLOR, 1, [0, 1, 0, NOTHING]);
         gl.clearBufferfv(gl.DEPTH, 0, [1]);
         resources.use(resources.shape, {}, { uProjection: view, uForward: FORWARD });
-        resources.drawBatch(resources.still);
-        resources.drawBatch(resources.moving);
+        const metre = width / 2 / camera.halfWidth;
+        // the far sides of the shapes are hidden by the near ones
+        gl.enable(gl.CULL_FACE);
+        resources.drawBatch(resources.still, metre);
+        resources.drawBatch(resources.moving, metre);
+        gl.disable(gl.CULL_FACE);
         gl.disable(gl.DEPTH_TEST);
 
         const [color, surface] = surfaces.textures;
@@ -827,22 +1033,32 @@ export class OfficeRenderer {
             uShadowBlur: [SHADOW_BLUR / (2 * sunExtents[0].half), SHADOW_BLUR / (2 * sunExtents[1].half)],
             uShadowBias: SHADOW_BIAS / (2 * sunExtents[2].half),
         });
-        const lampCount = this.loadLamps(resources, camera);
-        resources.cover(resources.light, lit, { uSurface: surface, uColor: color, uLamps: resources.lamps, uShade: shade.textures[0] }, {
+        this.loadLamps(resources, camera);
+        resources.cover(resources.light, lit, { uSurface: surface, uColor: color, uLamps: resources.lamps, uTiles: resources.tiles, uShade: shade.textures[0] }, {
             ...places, uSun: sun, uSunColor: lighting.sunColor, uSky: lighting.sky, uGround: lighting.ground, uOutside: rgb(look.outside),
-            uLampCount: lampCount, uLampPower: lighting.lamps, uEdges: lighting.edges, uOutline: lighting.outline, uGlow: lighting.glow,
+            uLampPower: lighting.lampColor.map((part) => part * lighting.lamps), uEdges: lighting.edges, uOutline: lighting.outline, uGlow: lighting.glow,
         });
 
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
         resources.use(resources.glass, { uSurface: surface }, { uProjection: view, uForward: FORWARD, uShine: lighting.shine });
-        resources.drawBatch(resources.panes);
+        resources.drawBatch(resources.panes, metre);
         gl.disable(gl.BLEND);
 
         this.soften(resources, lit, near, lighting.bloomFrom, BLUR_REACH);
         this.soften(resources, near[0], wide, 0, BLUR_REACH * 1.5);
-        resources.cover(resources.finish, null, { uColor: lit.textures[0], uNear: near[0].textures[0], uWide: wide[0].textures[0] }, {
+        const pictures = { uColor: lit.textures[0], uNear: near[0].textures[0], uWide: wide[0].textures[0] };
+        const finishing = {
             uSize: [width, height], uBloom: lighting.bloom, uVignette: lighting.vignette, uSaturation: lighting.saturation, uTint: lighting.tint,
+        };
+        if(focus == null || focus.amount <= 0) {
+            resources.cover(resources.finish, null, pictures, finishing);
+            return;
+        }
+        const [x0, z0, x1, z1] = focus.area;
+        resources.cover(resources.finishFocused, null, { ...pictures, uSurface: surface }, {
+            ...finishing, ...places, uFocus: Math.min(1, focus.amount), uFaded: dot(rgb(look.outside), [0.3, 0.59, 0.11]),
+            uAreaFrom: [x0 - (x0 > 0 ? ROOM_EDGE : BUILDING_EDGE), z0 - ROOM_EDGE], uAreaTo: [x1 + ROOM_EDGE, z1 + ROOM_EDGE],
         });
     }
 
@@ -857,20 +1073,45 @@ export class OfficeRenderer {
     }
 
     /** Only lamps whose light is in sight; those of the people first, should there be too many. */
-    private loadLamps({ lamps }: Resources, camera: Camera): number {
+    private loadLamps({ lamps, tiles }: Resources, camera: Camera): void {
         const isInSight = ({ at, reach }: Light) => Math.abs(dot(at, RIGHT) - camera.centerX) < camera.halfWidth + reach
             && Math.abs(dot(at, UP) - camera.centerY) < camera.halfHeight + reach;
         const lights = [...this.moving?.lights ?? [], ...this.still?.lights ?? []].filter(isInSight).slice(0, MAX_LIGHTS);
         const numbers = this.lampNumbers;
-        lights.forEach(({ at, reach, color, box }, i) => {
+        this.tileNumbers.fill(0);
+        lights.forEach((light, i) => {
+            const { at, reach, color, box } = light;
             numbers.set([...at, reach], i * 4);
             numbers.set(color, (MAX_LIGHTS + i) * 4);
             numbers.set(box ?? NO_BOX, (MAX_LIGHTS * 2 + i) * 4);
+            this.markTiles(light, i, camera);
         });
         const { gl } = this;
         gl.bindTexture(gl.TEXTURE_2D, lamps);
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_LIGHTS, LIGHT_ROWS, gl.RGBA, gl.FLOAT, numbers);
-        return lights.length;
+        gl.bindTexture(gl.TEXTURE_2D, tiles);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TILE_COLUMNS, TILE_ROWS, gl.RGBA_INTEGER, gl.UNSIGNED_INT, this.tileNumbers);
+    }
+
+    /** Notes a lamp in every tile its light can reach. */
+    private markTiles({ at, reach, box }: Light, index: number, camera: Camera): void {
+        const [x0, z0, x1, z1] = box ?? NO_BOX;
+        // the light is a ball; of its box only the part as high as the ball counts
+        const middleX = dot(at, RIGHT);
+        const middleY = dot(at, UP);
+        const left = Math.max(middleX - reach, dot([x0 - BOX_EDGE, 0, z1 + BOX_EDGE], RIGHT));
+        const right = Math.min(middleX + reach, dot([x1 + BOX_EDGE, 0, z0 - BOX_EDGE], RIGHT));
+        const low = Math.max(middleY - reach, dot([x1 + BOX_EDGE, at[1] - reach, z1 + BOX_EDGE], UP));
+        const high = Math.min(middleY + reach, dot([x0 - BOX_EDGE, at[1] + reach, z0 - BOX_EDGE], UP));
+        const tileOf = (place: number, center: number, half: number, count: number) =>
+            Math.min(count - 1, Math.max(0, Math.floor(((place - center) / half + 1) / 2 * count)));
+        const lastColumn = tileOf(right, camera.centerX, camera.halfWidth, TILE_COLUMNS);
+        const lastRow = tileOf(high, camera.centerY, camera.halfHeight, TILE_ROWS);
+        for(let row = tileOf(low, camera.centerY, camera.halfHeight, TILE_ROWS); row <= lastRow; row++) {
+            for(let column = tileOf(left, camera.centerX, camera.halfWidth, TILE_COLUMNS); column <= lastColumn; column++) {
+                this.tileNumbers[(row * TILE_COLUMNS + column) * 4 + Math.floor(index / 32)] |= 1 << index % 32;
+            }
+        }
     }
 
     /** What shines over its edges; the result is in the first of the pair. */

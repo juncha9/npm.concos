@@ -1,10 +1,12 @@
+import { NO_INTERIOR, withInterior, type Interior } from "./interior.js";
 import type { MessageSummary } from "../../_defs/types.js";
-import { LOUNGE, STUDIO } from "./looks.js";
+import { LOUNGE, STUDIO, variedLook, type OfficeLook } from "./looks.js";
 import { blend, Model, type Point, type Vec3 } from "./model.js";
 import { isPressed, Office, onScreen, PICKED_COLOR, PIXELS_PER_METRE, type Corner, type Seat } from "./office.js";
-import { UNNUMBERED_ROOM, type BoardCard, type OfficeAgent, type OfficeRoom, type OfficeState, type Report, type ReportDay } from "./office-data.js";
+import { shortNames, UNNUMBERED_ROOM, type BoardCard, type OfficeAgent, type OfficeRoom, type OfficeState, type Report, type ReportDay } from "./office-data.js";
 import { drawPerson, lookOf, PERSON_HEIGHT, type PersonLook, type PersonPose, type PersonState } from "./people.js";
 import { OfficeRenderer } from "./renderer.js";
+import type { Area } from "./room-plan.js";
 
 export interface SceneData {
     agents: OfficeAgent[];
@@ -39,13 +41,41 @@ const MAIL_COLOR = "#3f5fe8";
 const TO_VIEWER = Math.PI / 4;
 /** Between two pictures while everyone stays where they are. */
 const QUIET_FRAME_MS = 90;
+/** No sooner than this after the last picture: a fast screen asks for twice as many as movement needs. */
+const LEAST_FRAME_MS = 12;
 const MAX_ZOOM = 4;
 const MIN_ZOOM = 0.2;
 /** A small office is not made larger than this to fill the window. */
 const MAX_FIT = 1.7;
 /** Below it names shrink to their dot and room signs to their number. */
-const FAR_ZOOM = 0.56;
+const FAR_ZOOM = 0.36;
+/** Kept free below the office for the sign of the room in front. */
+const SIGN_SPACE = 50;
+const SIGN_GAP = 3;
+/** From the edge of the window. */
+const SIGN_MARGIN = 6;
+/** Where else a sign may go: this much of its width to the side, and pixels up or down. */
+const SIGN_ASIDE = [0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75, -1, 1];
+const SIGN_STEP = 10;
+const SIGN_STEPS = 12;
+/** Rather this many pixels away than over someone. */
+const COVERED_COST = 400;
+/** Half of how wide someone is, in pixels when nothing is zoomed. */
+const PERSON_HALF = 15;
 const NARROW_WIDTH = 720;
+/** The sign of a room is at most this much of the room's width, in pixels within these two. */
+const SIGN_SHARE = 0.85;
+const SHORTEST_SIGN = 84;
+const LONGEST_SIGN = 150;
+/** About how wide a sign is that is only a number. */
+const SHORT_SIGN = 40;
+/** Between the card of the opened room and the room. */
+const CARD_GAP = 10;
+/** How many of the 25 places looked at in a room one covered name counts as. */
+const COVERED_NAME_COST = 5;
+const NAME_HEIGHT = 18;
+/** Seconds until the other rooms have lost their color. */
+const FOCUS_SECONDS = 0.22;
 /** Dots drawn for each one of the page: twice as many give smooth edges. */
 const SHARPNESS = 2;
 const MAX_DOTS = 6_000_000;
@@ -84,7 +114,8 @@ interface Actor {
     /** Color of the report in hand. */
     carry: string | null;
     say: Bubble | null;
-    tag: HTMLElement;
+    /** Its name over its head; null for me. */
+    tag: HTMLElement | null;
     tagWidth: number | null;
 }
 
@@ -94,7 +125,10 @@ interface Sign {
     at: Point;
     room: number | null;
     corner: Corner | null;
-    width: number | null;
+    /** As it is while nobody points at it; measured when null. */
+    size: { w: number; h: number } | null;
+    /** What a room sign was last written from. */
+    written: string;
 }
 
 type Effect = { start: number; life: number; onEnd?: () => void } & (
@@ -103,17 +137,39 @@ type Effect = { start: number; life: number; onEnd?: () => void } & (
     | { kind: "bit"; from: Vec3; speed: Vec3; color: string }
 );
 
-interface Box {
+/** On the page, in pixels. */
+interface Rect {
     left: number;
     right: number;
     top: number;
     bottom: number;
-    kind: "sign" | "name" | "say";
+}
+
+interface Box extends Rect {
+    kind: "sign" | "card" | "name" | "say";
+}
+
+/** How much of people a sign there covers, 1 for all of someone. */
+function coverage(bodies: Rect[], sign: Rect): number {
+    return bodies.reduce((sum, one) => {
+        const across = Math.min(sign.right, one.right) - Math.max(sign.left, one.left);
+        const down = Math.min(sign.bottom, one.bottom) - Math.max(sign.top, one.top);
+        return across <= 0 || down <= 0 ? sum : sum + across * down / ((one.right - one.left) * (one.bottom - one.top));
+    }, 0);
 }
 
 function clip(text: string): string {
     const line = text.replace(/\s+/g, " ").trim();
     return line.length > SAY_LENGTH ? `${line.slice(0, SAY_LENGTH - 1)}…` : line;
+}
+
+/** One more part of a sign. */
+function addPart(to: HTMLElement, tag: "b" | "span" | "div", className: string, text = ""): HTMLElement {
+    const part = document.createElement(tag);
+    part.className = className;
+    part.textContent = text;
+    to.append(part);
+    return part;
 }
 
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
@@ -123,8 +179,11 @@ const turnTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Mat
 
 /** Draws the office on a canvas and keeps its people, signs and bubbles; React gives it data. */
 export class OfficeScene {
-    private readonly office = new Office();
-    private look = STUDIO;
+    private office: Office;
+    private rooms: OfficeRoom[] = [];
+    private isNight = false;
+    private interior = NO_INTERIOR;
+    private look: OfficeLook;
     /** What the furniture was last drawn from; drawn again when it is something else. */
     private furnishedFrom = "";
     private sharpness = SHARPNESS;
@@ -132,6 +191,17 @@ export class OfficeScene {
     private readonly actors = new Map<string, Actor>();
     private readonly me: Actor;
     private signs: Sign[] = [];
+    /** Everything about the opened room. */
+    private readonly card = document.createElement("div");
+    private cardWritten = "";
+    /** Where the card is: from which corner of the room, by how many pixels. */
+    private cardPlace: { corner: Point; dx: number; dy: number; room: number; from: string; seen: string } | null = null;
+    /** The room that keeps its color, and how far the others have lost theirs. */
+    private focus: { area: Area; amount: number } | null = null;
+    /** The room without a number is opened here: no task is picked for it. */
+    private isUnnumberedOpen = false;
+    /** Short names of the agents, by their name. */
+    private names = new Map<string, string>();
     private effects: Effect[] = [];
     private timers: { at: number; run: () => void }[] = [];
     private reports: SceneReports = { days: [], unread: [] };
@@ -162,9 +232,9 @@ export class OfficeScene {
     private readonly resizeObserver: ResizeObserver;
 
     /** Null where the browser or the graphics card cannot draw it. */
-    static create(canvas: HTMLCanvasElement, labels: HTMLElement, styles: Readonly<Record<string, string>>, handlers: SceneHandlers): OfficeScene | null {
+    static create(canvas: HTMLCanvasElement, labels: HTMLElement, styles: Readonly<Record<string, string>>, handlers: SceneHandlers, seed: number): OfficeScene | null {
         const renderer = OfficeRenderer.create(canvas);
-        return renderer == null ? null : new OfficeScene(renderer, canvas, labels, styles, handlers);
+        return renderer == null ? null : new OfficeScene(renderer, canvas, labels, styles, handlers, seed);
     }
 
     private constructor(
@@ -174,14 +244,18 @@ export class OfficeScene {
         /** Class names of the labels put over the canvas. */
         private readonly styles: Readonly<Record<string, string>>,
         private readonly handlers: SceneHandlers,
+        private seed: number,
     ) {
-        const tag = this.label("div", `${styles.name} ${styles.name_me}`);
-        tag.textContent = "나";
+        this.office = new Office(seed);
+        this.look = variedLook(STUDIO, seed);
         this.me = {
             info: null, look: { seed: 20, clothes: 4, hair: "#2b2430", skin: "#f6cfae", style: 0, wear: null },
             at: this.office.me.at, pose: this.office.me.pose, yaw: this.office.me.yaw, goalYaw: this.office.me.yaw, walked: 0, up: null, way: null, onArrive: null,
-            seat: null, errand: false, carry: null, say: null, tag, tagWidth: null,
+            seat: null, errand: false, carry: null, say: null, tag: null, tagWidth: null,
         };
+        this.card.className = styles.room_card;
+        this.card.hidden = true;
+        labels.append(this.card);
         this.listen();
         this.resizeObserver = new ResizeObserver(() => this.resize());
         this.resizeObserver.observe(canvas);
@@ -214,7 +288,7 @@ export class OfficeScene {
             if(data.agents.some((agent) => agent.id === id) === false) {
                 this.leaveSeat(actor);
                 actor.say?.element.remove();
-                actor.tag.remove();
+                actor.tag?.remove();
                 this.effects = this.effects.filter((effect) => effect.kind !== "mail" || (effect.from !== actor && effect.to !== actor));
                 this.actors.delete(id);
             }
@@ -228,6 +302,9 @@ export class OfficeScene {
             }
             const before = actor.info;
             actor.info = agent;
+            if(before?.name !== agent.name || before.role !== agent.role) {
+                actor.look = lookOf(agent.name, agent.role);
+            }
             if(before?.state !== agent.state || before.room !== agent.room) {
                 moving.push(actor);
             }
@@ -245,7 +322,8 @@ export class OfficeScene {
 
         this.office.board = data.board;
         this.roomNotes = new Map(data.rooms.map((room) => [room.id, room.notes]));
-        if(isFirst || this.office.fits(data.rooms) === false) {
+        this.rooms = data.rooms;
+        if(isFirst || this.office.fits(data.rooms, this.countResting()) === false) {
             this.rebuild(data.rooms);
         }
         else {
@@ -533,7 +611,7 @@ export class OfficeScene {
 
     private rebuild(rooms: OfficeRoom[]): void {
         const held = new Map([...this.actors.values()].filter((actor) => actor.seat != null).map((actor) => [actor, actor.seat as Seat]));
-        this.office.build(rooms, this.actors.size);
+        this.office.build(rooms, this.actors.size, this.countResting());
         for(const [actor, seat] of held) {
             const info = actor.info;
             const same = info == null ? undefined : this.office.seats(info.state, info.room).find((one) => one.by == null && one.at[0] === seat.at[0] && one.at[1] === seat.at[1]);
@@ -547,8 +625,9 @@ export class OfficeScene {
         for(const sign of this.signs) {
             sign.element.remove();
         }
+        this.cardPlace = null;
         this.signs = [
-            ...this.office.roomSigns().map(({ id, title, at }) => this.addRoomSign(id, title, at)),
+            ...this.office.roomSigns().map(({ id, color, at }) => this.addRoomSign(id, color, at)),
             ...this.office.cornerSigns().map(({ corner, at }) => this.addCornerSign(corner, at)),
         ];
         if(this.isMoved === false) {
@@ -566,34 +645,83 @@ export class OfficeScene {
         return element;
     }
 
-    private addRoomSign(room: number, title: string, at: Point): Sign {
-        const isTask = room !== UNNUMBERED_ROOM;
-        const element = this.label(isTask ? "button" : "div", `${this.styles.sign} ${isTask ? "" : this.styles.sign_plain}`);
-        if(isTask) {
-            const number = document.createElement("b");
-            number.className = this.styles.sign_number;
-            number.textContent = `#${room}`;
-            element.append(number);
-            element.title = `#${room} ${title}`;
-            element.addEventListener("click", () => this.handlers.onSelectTask(room));
-        }
-        const text = document.createElement("span");
-        text.className = this.styles.sign_text;
-        text.textContent = title;
-        element.append(text);
-        return { element, at, room, corner: null, width: null };
+    /** The number and the title of a room in one line. */
+    private addRoomSign(room: number, color: number, at: Point): Sign {
+        const element = this.label("button", `${this.styles.sign} ${this.styles.room_sign}`);
+        element.addEventListener("click", () => this.pressRoom(room));
+        element.style.setProperty("--room", this.look.accents[color % this.look.accents.length]);
+        return { element, at, room, corner: null, size: null, written: "" };
     }
 
-    private addCornerSign(corner: Corner | null, at: Point): Sign {
-        const element = this.label(corner == null ? "div" : "button", `${this.styles.sign} ${corner == null ? this.styles.sign_plain : ""}`);
-        if(corner == null) {
-            element.textContent = "휴게실";
+    private writeRoomSign(sign: Sign): void {
+        const room = this.rooms.find((one) => one.id === sign.room);
+        if(room == null) {
+            return;
         }
-        else {
-            element.dataset.officeCorner = corner;
-            element.addEventListener("click", () => this.handlers.onOpenCorner(corner));
+        const { element } = sign;
+        const crew = this.crewOf(room.id).map(({ name, state }) => `${name} ${STATE_LABELS[state]}`).join(", ");
+        element.setAttribute("aria-label", `${room.id === UNNUMBERED_ROOM ? "" : `#${room.id} `}${room.title}, ${crew}`);
+        element.setAttribute("aria-pressed", String(this.focusedRoom() === room.id));
+        if(sign.written === room.title) {
+            return;
         }
-        return { element, at, room: null, corner, width: null };
+        sign.written = room.title;
+        sign.size = null;
+        element.title = room.title;
+        element.replaceChildren();
+        if(room.id === UNNUMBERED_ROOM) {
+            addPart(element, "b", this.styles.sign_number, room.title);
+            return;
+        }
+        addPart(element, "b", this.styles.sign_number, `#${room.id}`);
+        addPart(element, "span", this.styles.sign_title, room.title);
+    }
+
+    private crewOf(room: number): OfficeAgent[] {
+        return [...this.actors.values()].flatMap(({ info }) => info != null && info.room === room ? [info] : []);
+    }
+
+    /** The task, and what each of the crew is at. */
+    private writeCard(): void {
+        const id = this.focusedRoom();
+        const room = this.rooms.find((one) => one.id === id);
+        this.card.hidden = room == null;
+        if(room == null) {
+            return;
+        }
+        const { card, styles } = this;
+        const color = this.office.roomSigns().find((one) => one.id === room.id)?.color ?? 0;
+        card.style.setProperty("--room", this.look.accents[color % this.look.accents.length]);
+        const crew = this.crewOf(room.id);
+        const written = JSON.stringify([room, crew]);
+        if(written === this.cardWritten) {
+            return;
+        }
+        this.cardWritten = written;
+        card.replaceChildren();
+        if(room.id !== UNNUMBERED_ROOM) {
+            const head = addPart(card, "div", styles.card_head);
+            addPart(head, "b", styles.sign_number, `#${room.id}`);
+            addPart(head, "span", styles.card_note, room.notes > 0 ? `${room.project} · 한 일 ${room.notes}` : room.project);
+        }
+        addPart(card, "b", styles.card_title, room.title);
+        for(const { name, state, blocker, nextStep } of crew) {
+            const row = addPart(card, "div", styles.card_row);
+            row.style.setProperty("--dot", STATE_DOTS[state]);
+            addPart(row, "b", styles.card_name, this.names.get(name) ?? name);
+            addPart(row, "span", styles.card_note, STATE_LABELS[state]);
+            const doing = state === "blocked" ? blocker : nextStep;
+            if(doing !== "") {
+                addPart(row, "span", styles.card_doing, doing);
+            }
+        }
+    }
+
+    private addCornerSign(corner: Corner, at: Point): Sign {
+        const element = this.label("button", `${this.styles.sign} ${this.styles.corner_sign}`);
+        element.dataset.officeCorner = corner;
+        element.addEventListener("click", () => this.handlers.onOpenCorner(corner));
+        return { element, at, room: null, corner, size: null, written: "" };
     }
 
     private writeLabels(): void {
@@ -603,26 +731,30 @@ export class OfficeScene {
             week: `끝낸 작업 오늘 ${today}`,
             board: `게시판 ${this.office.board.length}`,
         };
+        this.names = shortNames([...this.actors.values()].flatMap(({ info }) => info == null ? [] : [info.name]));
         for(const sign of this.signs) {
-            if(sign.corner != null && sign.element.textContent !== cornerText[sign.corner]) {
-                sign.element.textContent = cornerText[sign.corner];
-                sign.width = null;
+            if(sign.corner == null) {
+                this.writeRoomSign(sign);
             }
-            if(sign.element instanceof HTMLButtonElement) {
-                const isOn = sign.corner != null ? sign.corner === this.openCorner : this.selectedKey === `t:${sign.room}`;
-                sign.element.setAttribute("aria-pressed", String(isOn));
+            else if(sign.element.textContent !== cornerText[sign.corner]) {
+                sign.element.textContent = cornerText[sign.corner];
+                sign.size = null;
+            }
+            if(sign.corner != null) {
+                sign.element.setAttribute("aria-pressed", String(sign.corner === this.openCorner));
             }
         }
+        this.writeCard();
         for(const actor of this.actors.values()) {
             const { info, tag } = actor;
-            if(info == null) {
+            if(info == null || tag == null) {
                 continue;
             }
             const text = tag.firstElementChild;
-            if(text != null && text.textContent !== info.name) {
-                text.textContent = info.name;
+            const name = this.names.get(info.name) ?? info.name;
+            if(text != null && text.textContent !== name) {
+                text.textContent = name;
                 actor.tagWidth = null;
-                actor.look = lookOf(info.name, info.role);
             }
             const task = info.room != null && info.room !== UNNUMBERED_ROOM ? `, 작업 #${info.room}` : "";
             tag.title = `${info.name} · ${STATE_LABELS[info.state]}`;
@@ -632,16 +764,89 @@ export class OfficeScene {
         }
     }
 
+    /** The room that is opened, if it stands. */
+    private focusedRoom(): number | null {
+        const room = this.selectedKey?.startsWith("t:") === true ? Number(this.selectedKey.slice(2)) : this.isUnnumberedOpen ? UNNUMBERED_ROOM : null;
+        return this.rooms.some(({ id }) => id === room) ? room : null;
+    }
+
+    /** Opens a room, or closes the one that is open. */
+    private pressRoom(room: number): void {
+        const isOpen = this.focusedRoom() === room;
+        if(isOpen === false && room !== UNNUMBERED_ROOM) {
+            this.handlers.onSelectTask(room);
+            return;
+        }
+        this.pressFloor();
+        this.isUnnumberedOpen = isOpen === false;
+        this.writeLabels();
+        this.invalidate();
+    }
+
+    private pressFloor(): void {
+        this.isUnnumberedOpen = false;
+        this.handlers.onPressFloor();
+        this.writeLabels();
+        this.invalidate();
+    }
+
     setSelection(selectedKey: string | null, openCorner: Corner | null): void {
         this.selectedKey = selectedKey;
         this.openCorner = openCorner;
+        this.isUnnumberedOpen &&= selectedKey == null;
         this.writeLabels();
         this.invalidate();
     }
 
     setNight(isNight: boolean): void {
-        this.look = isNight ? LOUNGE : STUDIO;
+        this.isNight = isNight;
+        this.look = withInterior(variedLook(isNight ? LOUNGE : STUDIO, this.seed), this.interior, isNight);
+        for(const { id, color } of this.office.roomSigns()) {
+            this.signs.find((sign) => sign.room === id)?.element.style.setProperty("--room", this.look.accents[color % this.look.accents.length]);
+        }
+        this.writeCard();
         this.invalidate();
+    }
+
+    /** Draws the office with what was picked; the rest stays as its seed has it. */
+    setInterior(interior: Interior): void {
+        this.interior = interior;
+        this.setNight(this.isNight);
+    }
+
+    /** Another office: everyone goes from where they are to their place in it. */
+    setSeed(seed: number): void {
+        if(seed === this.seed) {
+            return;
+        }
+        this.finishMoves();
+        const before = this.office;
+        this.seed = seed;
+        this.office = new Office(seed);
+        this.office.board = before.board;
+        this.office.days = before.days;
+        this.layReports();
+        this.me.at = this.office.me.at;
+        for(const actor of this.actors.values()) {
+            this.leaveSeat(actor);
+            actor.up = null;
+            actor.pose = "stand";
+        }
+        this.isMoved = false;
+        this.rebuild(this.rooms);
+        for(const actor of this.actors.values()) {
+            if(this.office.isOpen(actor.at) === false) {
+                actor.at = this.office.entrance;
+            }
+            this.takeSeat(actor, this.isQuiet());
+        }
+        this.setNight(this.isNight);
+        this.writeLabels();
+    }
+
+    /** Agents without a task, who rest in the common room. */
+    private countResting(): number {
+        return [...this.actors.values()].filter(({ info }) => info != null && info.room == null && info.state !== "blocked").length;
     }
 
     /** Still: everyone is at once where they go, and the picture changes only with the data. */
@@ -684,15 +889,15 @@ export class OfficeScene {
     fitView(): void {
         const area = this.office.bounds();
         const isNarrow = this.size.w < NARROW_WIDTH;
-        let k = Math.min(MAX_FIT, this.size.w / area.w, this.size.h / area.h);
+        let k = Math.min(MAX_FIT, this.size.w / area.w, (this.size.h - SIGN_SPACE) / area.h);
         if(isNarrow) {
             k = Math.max(k, 0.62);
         }
         this.view = {
             k: Math.max(MIN_ZOOM, k),
             // a narrow window starts at the common room instead of showing everything too small
-            x: isNarrow ? this.size.w / 2 - onScreen([8, 6])[0] * k : (this.size.w - area.w * k) / 2 - area.x * k,
-            y: Math.max(0, (this.size.h - area.h * k) / 2) - area.y * k,
+            x: isNarrow ? this.size.w / 2 - onScreen([this.office.deskX - 1, 6])[0] * k : (this.size.w - area.w * k) / 2 - area.x * k,
+            y: Math.max(0, (this.size.h - SIGN_SPACE - area.h * k) / 2) - area.y * k,
         };
         this.isMoved = false;
         this.invalidate();
@@ -774,7 +979,7 @@ export class OfficeScene {
             canvas.style.cursor = "";
             if(isPress) {
                 this.press = null;
-                (this.pick(event) ?? this.handlers.onPressFloor)();
+                (this.pick(event) ?? (() => this.pressFloor()))();
             }
         };
         canvas.addEventListener("pointerup", release, options);
@@ -812,7 +1017,7 @@ export class OfficeScene {
         if("corner" in hit) {
             return () => this.handlers.onOpenCorner(hit.corner);
         }
-        return hit.room === UNNUMBERED_ROOM ? null : () => this.handlers.onSelectTask(hit.room);
+        return () => this.pressRoom(hit.room);
     }
 
     // ---- time ----
@@ -826,8 +1031,24 @@ export class OfficeScene {
     }
 
     private isBusy(): boolean {
-        return this.effects.length > 0 || this.timers.length > 0 || this.pointers.size > 0
+        return this.effects.length > 0 || this.timers.length > 0 || this.pointers.size > 0 || this.isFocusing()
             || [...this.actors.values()].some((actor) => actor.way != null || Math.abs(turnTo(actor.yaw, actor.goalYaw)) > 0.01);
+    }
+
+    private isFocusing(): boolean {
+        return this.focus != null && this.focus.amount !== (this.focusedRoom() == null ? 0 : 1);
+    }
+
+    private moveFocus(seconds: number): void {
+        const room = this.focusedRoom();
+        const area = this.office.roomAreas().find(({ id }) => id === room)?.area;
+        if(area != null) {
+            this.focus = { area, amount: this.isStill ? 1 : Math.min(1, (this.focus?.amount ?? 0) + seconds / FOCUS_SECONDS) };
+        }
+        else if(this.focus != null) {
+            const amount = this.isStill ? 0 : this.focus.amount - seconds / FOCUS_SECONDS;
+            this.focus = amount <= 0 ? null : { ...this.focus, amount };
+        }
     }
 
     /** Draws the next picture soon: at once after a change, slowly while only hands and plants move. */
@@ -846,11 +1067,16 @@ export class OfficeScene {
         if(this.isDestroyed || document.hidden) {
             return;
         }
+        if(stamp - this.lastFrame < LEAST_FRAME_MS) {
+            this.invalidate();
+            return;
+        }
         if(this.isStill === false) {
             this.tick(Math.min(0.1, (stamp - this.lastFrame) / 1000));
         }
         const milliseconds = stamp - this.lastFrame;
         this.lastFrame = stamp;
+        this.moveFocus(Math.min(0.1, milliseconds / 1000));
         this.paint();
         if(this.isBusy()) {
             this.measure(milliseconds);
@@ -907,8 +1133,7 @@ export class OfficeScene {
         }
         this.furnish();
         const model = new Model();
-        const pickedRoom = this.selectedKey?.startsWith("t:") === true ? Number(this.selectedKey.slice(2)) : null;
-        office.drawLive(model, pickedRoom, look);
+        office.drawLive(model, this.focusedRoom(), look);
         for(const actor of [...this.actors.values(), this.me]) {
             if(actor.info != null && this.selectedKey === `a:${actor.info.id}`) {
                 model.spot(...actor.at).box(0, 0.08, 0, 1, 0.02, 1, PICKED_COLOR, { round: 0.5, roundY: 0.01, glow: 1.3 });
@@ -923,15 +1148,15 @@ export class OfficeScene {
         this.renderer.draw({
             centerX: (size.w / 2 - view.x) / metre, centerY: (view.y - size.h / 2) / metre,
             halfWidth: size.w / 2 / metre, halfHeight: size.h / 2 / metre,
-        }, look, { width: office.width, depth: office.depth });
+        }, look, { width: office.width, depth: office.depth }, this.focus);
         this.placeLabels();
     }
 
-    /** Draws the furniture again when something on a board, the shelf or my desk has changed, or the theme. */
+    /** Draws the furniture again when a seat, a board, the shelf or my desk has changed, or the theme. */
     private furnish(): void {
         const { office, look } = this;
         const from = JSON.stringify([
-            look === LOUNGE, [...this.roomNotes], office.board.map((card) => card.project), office.unread.map((report) => report.project),
+            this.isNight, this.interior, office.takenSeats(), [...this.roomNotes], office.board.map((card) => card.project), office.unread.map((report) => report.project),
             office.days.map((day) => day.reports.map((report) => [report.project, report.unread])),
         ]);
         if(from !== this.furnishedFrom) {
@@ -991,63 +1216,169 @@ export class OfficeScene {
         }
     }
 
-    /** Signs first, then whoever speaks; the other names move up out of the way. */
+    /** Signs first, then the names in the opened room and its card, then whoever speaks; the other names move up out of the way. */
     private placeLabels(): void {
-        const { view, size } = this;
+        const { view, labels, styles } = this;
         const isFar = view.k < FAR_ZOOM;
-        if(this.labels.classList.contains(this.styles.far) !== isFar) {
-            this.labels.classList.toggle(this.styles.far, isFar);
-            for(const one of [...this.actors.values(), this.me]) {
+        const focused = this.focusedRoom();
+        labels.classList.toggle(styles.focused, focused != null);
+        if(labels.classList.contains(styles.far) !== isFar) {
+            labels.classList.toggle(styles.far, isFar);
+            for(const one of this.actors.values()) {
                 one.tagWidth = null;
-            }
-            for(const sign of this.signs) {
-                sign.width = null;
             }
         }
         const taken: Box[] = [];
-        for(const sign of this.signs) {
-            this.placeSign(sign, taken);
+        // from the front to the back: where two would meet, the one behind is its number
+        for(const sign of this.signs.filter(({ room }) => room != null).sort((a, b) => b.at[1] - a.at[1])) {
+            sign.element.classList.toggle(styles.in_focus, sign.room === focused);
+            this.placeRoomSign(sign, taken, isFar);
         }
         const people = [...this.actors.values(), this.me]
-            .map((actor) => ({ actor, head: onScreen(actor.at, this.heightOf(actor) + 0.08) }))
-            .sort((a, b) => Number(b.actor.say != null) - Number(a.actor.say != null) || b.head[1] - a.head[1]);
-        for(const { actor, head } of people) {
-            const left = head[0] * view.k + view.x;
+            .map((actor) => ({ actor, head: onScreen(actor.at, this.heightOf(actor) + 0.08), isInFocus: focused != null && actor.info?.room === focused }))
+            .sort((a, b) => Number(b.isInFocus) - Number(a.isInFocus) || Number(b.actor.say != null) - Number(a.actor.say != null) || b.head[1] - a.head[1]);
+        const crew = people.filter(({ isInFocus }) => isInFocus);
+        const signCount = taken.length;
+        for(const { actor, head } of crew) {
+            this.placeName(actor, head, true, taken);
+        }
+        this.placeCard(focused, taken, taken.slice(signCount));
+        const bodies = [...this.actors.values(), this.me].filter(({ way }) => way == null).map((actor) => {
+            const [x, top] = onScreen(actor.at, this.heightOf(actor));
+            const [, bottom] = onScreen(actor.at);
+            return { left: (x - PERSON_HALF) * view.k + view.x, right: (x + PERSON_HALF) * view.k + view.x, top: top * view.k + view.y, bottom: bottom * view.k + view.y };
+        });
+        for(const sign of this.signs.filter(({ corner }) => corner != null)) {
+            this.placeCornerSign(sign, taken, bodies);
+        }
+        for(const { actor, head } of people.slice(crew.length)) {
+            this.placeName(actor, head, false, taken);
+        }
+    }
+
+    /** Over the head, or above what is there already. Under the card of the opened room a name stays where it is. */
+    private placeName(actor: Actor, head: Point, isInFocus: boolean, taken: Box[]): void {
+        const { view, size, styles } = this;
+        const left = head[0] * view.k + view.x;
+        let bottom = head[1] * view.k + view.y;
+        if(actor.tag != null) {
+            actor.tag.classList.toggle(styles.in_focus, isInFocus);
             actor.tagWidth ??= actor.tag.offsetWidth;
             const half = actor.tagWidth / 2;
-            let bottom = head[1] * view.k + view.y;
             for(let n = 0; n < 5; n++) {
-                const hit = taken.find((one) => left - half < one.right && left + half > one.left && bottom - 18 < one.bottom && bottom > one.top);
+                const hit = taken.find((one) => one.kind !== "card" && left - half < one.right && left + half > one.left && bottom - NAME_HEIGHT < one.bottom && bottom > one.top);
                 if(hit == null) {
                     break;
                 }
                 bottom = hit.top - 1;
             }
-            taken.push({ left: left - half, right: left + half, top: bottom - 18, bottom, kind: "name" });
+            taken.push({ left: left - half, right: left + half, top: bottom - NAME_HEIGHT, bottom, kind: "name" });
             this.put(actor.tag, left, bottom);
-            if(actor.say != null) {
-                this.placeBubble(actor, actor.say, left, bottom, size.w, taken);
-            }
+        }
+        if(actor.say != null) {
+            this.placeBubble(actor, actor.say, left, bottom, size.w, taken);
         }
     }
 
-    private placeSign(sign: Sign, taken: Box[]): void {
-        const { view, size } = this;
-        sign.width ??= sign.element.offsetWidth;
-        const half = sign.width / 2;
-        const left = sign.at[0] * view.k + view.x;
-        const isInView = left > -half && left < size.w + half;
-        const x = isInView ? Math.max(half + 6, Math.min(size.w - half - 6, left)) : left;
-        let bottom = sign.at[1] * view.k + view.y;
-        for(let n = 0; n < 4; n++) {
-            const hit = taken.find((one) => x - half < one.right + 3 && x + half > one.left - 3 && bottom - 24 < one.bottom && bottom > one.top);
-            if(hit == null) {
-                break;
-            }
-            bottom = hit.top - 2;
+    /** By the middle of its lower edge, over the corner at the back of its room. */
+    private placeRoomSign(sign: Sign, taken: Box[], isFar: boolean): void {
+        const { element } = sign;
+        const { view, styles } = this;
+        if(sign.size == null) {
+            element.classList.remove(styles.short);
+            element.style.maxWidth = "";
+            sign.size = { w: element.offsetWidth, h: element.offsetHeight };
         }
-        this.put(sign.element, x, bottom);
-        taken.push({ left: x - half, right: x + half, top: bottom - 24, bottom, kind: "sign" });
+        const area = this.office.roomAreas().find(({ id }) => id === sign.room)?.area ?? [0, 0, 0, 0];
+        const across = onScreen([area[2], area[1]])[0] - onScreen([area[0], area[3]])[0];
+        const most = Math.round(Math.max(SHORTEST_SIGN, Math.min(LONGEST_SIGN, across * view.k * SIGN_SHARE)));
+        const x = sign.at[0] * view.k + view.x;
+        const bottom = sign.at[1] * view.k + view.y;
+        const boxOf = (w: number): Box => ({ left: x - w / 2, right: x + w / 2, top: bottom - (sign.size?.h ?? 0), bottom, kind: "sign" });
+        const long = boxOf(Math.min(most, sign.size.w));
+        const isShort = sign.room !== UNNUMBERED_ROOM
+            && (isFar || taken.some((one) => long.left < one.right + SIGN_GAP && long.right > one.left - SIGN_GAP && long.top < one.bottom + SIGN_GAP && long.bottom > one.top - SIGN_GAP));
+        element.classList.toggle(styles.short, isShort);
+        element.style.maxWidth = `${most}px`;
+        taken.push(isShort ? boxOf(SHORT_SIGN) : long);
+        this.put(element, x, bottom);
+    }
+
+    /** Beside the opened room on the side with the most place for it. From there it goes along with the room. */
+    private placeCard(room: number | null, taken: Box[], names: Box[]): void {
+        const { card, view, size } = this;
+        const area = this.office.roomAreas().find(({ id }) => id === room)?.area;
+        if(room == null || area == null) {
+            this.cardPlace = null;
+            return;
+        }
+        const w = card.offsetWidth;
+        const h = card.offsetHeight;
+        const from = JSON.stringify([w, h, size, area]);
+        const onPage = ([x, y]: Point): Point => [x * view.k + view.x, y * view.k + view.y];
+        if(this.cardPlace == null || this.cardPlace.room !== room || this.cardPlace.from !== from || (this.isMoved === false && this.cardPlace.seen !== JSON.stringify(view))) {
+            const [x0, z0, x1, z1] = area;
+            const sign = this.signs.find((one) => one.room === room);
+            const back = sign?.at ?? onScreen([x0, z0]);
+            const [backX, backY] = onPage(back);
+            const aboveNames = Math.min(backY, ...names.filter((one) => one.left < backX + w / 2 && one.right > backX - w / 2).map((one) => one.top - 2));
+            const sides: [corner: Point, dx: number, dy: number][] = [
+                [back, -w / 2, aboveNames - backY - h],
+                [onScreen([x1, z0]), CARD_GAP, -h / 2],
+                [onScreen([x0, z1]), -w - CARD_GAP, -h / 2],
+                [onScreen([x1, z1]), -w / 2, CARD_GAP],
+            ];
+            const inRoom = [0, 0.25, 0.5, 0.75, 1].flatMap((across) => [0, 0.25, 0.5, 0.75, 1].map((down) => onPage(onScreen([mix(x0, x1, across), mix(z0, z1, down)], 0.5))));
+            let least = Infinity;
+            for(const [corner, dx, dy] of sides) {
+                const [x, y] = onPage(corner);
+                const left = Math.max(SIGN_MARGIN, Math.min(size.w - w - SIGN_MARGIN, x + dx));
+                const top = Math.max(SIGN_MARGIN, Math.min(size.h - h - SIGN_MARGIN, y + dy));
+                const cost = inRoom.filter((one) => one[0] > left && one[0] < left + w && one[1] > top && one[1] < top + h).length
+                    + names.filter((one) => one.left < left + w && one.right > left && one.top < top + h && one.bottom > top).length * COVERED_NAME_COST;
+                if(cost < least) {
+                    least = cost;
+                    this.cardPlace = { corner, dx: left - x, dy: top - y, room, from, seen: JSON.stringify(view) };
+                }
+            }
+        }
+        if(this.cardPlace == null) {
+            return;
+        }
+        const [x, y] = onPage(this.cardPlace.corner);
+        const left = x + this.cardPlace.dx;
+        const top = y + this.cardPlace.dy;
+        card.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+        taken.push({ left, right: left + w, top, bottom: top + h, kind: "card" });
+    }
+
+    /** By the middle of its lower edge. Where it would be over someone or another sign, it goes to the nearest place that is free. */
+    private placeCornerSign(sign: Sign, taken: Box[], bodies: Rect[]): void {
+        const { view } = this;
+        sign.size ??= { w: sign.element.offsetWidth, h: sign.element.offsetHeight };
+        const { w, h } = sign.size;
+        const wished: Point = [sign.at[0] * view.k + view.x, sign.at[1] * view.k + view.y - h];
+        const isTaken = (x: number, top: number) => taken.some((one) => one.kind !== "card" &&
+            x - w / 2 < one.right + SIGN_GAP && x + w / 2 > one.left - SIGN_GAP && top < one.bottom + SIGN_GAP && top + h > one.top - SIGN_GAP);
+        let place = wished;
+        let least = Infinity;
+        for(const aside of SIGN_ASIDE) {
+            for(let step = -SIGN_STEPS; step <= SIGN_STEPS; step++) {
+                const x = wished[0] + aside * w;
+                const top = wished[1] + step * SIGN_STEP;
+                const far = Math.hypot(x - wished[0], top - wished[1]);
+                if(far >= least || isTaken(x, top)) {
+                    continue;
+                }
+                const cost = far + coverage(bodies, { left: x - w / 2, right: x + w / 2, top, bottom: top + h }) * COVERED_COST;
+                if(cost < least) {
+                    least = cost;
+                    place = [x, top];
+                }
+            }
+        }
+        taken.push({ left: place[0] - w / 2, right: place[0] + w / 2, top: place[1], bottom: place[1] + h, kind: "sign" });
+        this.put(sign.element, place[0], place[1] + h);
     }
 
     private placeBubble(actor: Actor, bubble: Bubble, left: number, nameBottom: number, width: number, taken: Box[]): void {

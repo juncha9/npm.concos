@@ -61,6 +61,11 @@
     color: $color-font-sub;
 }
 
+.jump_shown {
+    background: $color-primary-soft;
+    color: $color-primary-soft-fg;
+}
+
 .reason {
     margin: 0;
     font-size: $text-base;

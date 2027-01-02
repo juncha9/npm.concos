@@ -73,6 +73,20 @@
     padding: 0 rem(9);
     font-size: $text-xs;
     gap: rem(5);
+
+    // the tools stay in one row: these two keep their icon only
+    @include content-narrow {
+        padding-inline: rem(6);
+
+        .btn_text {
+            display: none;
+        }
+    }
+
+    &.btn_open {
+        background: $color-primary-soft;
+        color: $color-primary-soft-fg;
+    }
 }
 
 .icon_btn {
@@ -112,6 +126,7 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
+    color: $color-font;
     pointer-events: none;
 
     > * {
@@ -138,69 +153,176 @@
 }
 
 .sign {
-    max-width: rem(210);
-    padding: $space-1 rem(10);
-    border-radius: $radius-md;
-    font-size: $text-sm;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    background: $color-surface;
+    font-size: $text-xs;
+    line-height: rem(18);
     color: $color-font;
-    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+}
+
+// my desk, the board and the shelf: quieter than the rooms
+.corner_sign {
+    padding: rem(2) rem(6);
+    border-radius: $radius-md;
+    font-weight: 500;
+    background: color-mix(in srgb, #{$color-surface} 88%, transparent);
 
     &[aria-pressed="true"] {
-        background: $color-primary;
-        color: $color-primary-fg;
+        background: $color-surface;
+        box-shadow: 0 0 0 2px $color-primary;
     }
 }
 
-.sign_plain {
+// one line over the back of each room: its number and its title
+.labels > .room_sign {
+    display: flex;
+    align-items: center;
+    gap: rem(6);
+    padding: rem(2) $space-2 rem(2) rem(3);
+    border-radius: $radius-md;
+    background: color-mix(in srgb, #{$color-surface} 94%, transparent);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+
+    &:hover {
+        background: $color-surface;
+        box-shadow: 0 0 0 1px var(--room), 0 2px 8px rgb(0 0 0 / 22%);
+    }
+
+    &.short {
+        padding-right: rem(3);
+
+        .sign_title {
+            display: none;
+        }
+    }
+}
+
+// a room is opened: what belongs to the others steps back with them, and the card stands for its sign
+.labels.focused {
+    > :is(.room_sign, .corner_sign, .name):not(.in_focus) {
+        filter: grayscale(1);
+        opacity: 0.5;
+
+        &:hover,
+        &:focus-visible {
+            opacity: 1;
+        }
+    }
+
+    > .room_sign.in_focus:not(:focus-visible) {
+        opacity: 0;
+        pointer-events: none;
+    }
+}
+
+.labels > .room_card {
+    z-index: 5;
+    display: grid;
+    gap: $space-2;
+    width: rem(260);
+    padding: $space-3;
+    border-top: 3px solid var(--room);
+    border-radius: $radius-lg;
+    font-size: $text-sm;
+    line-height: 1.45;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    color: $color-font;
+    background: $color-surface;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 24%);
+
+    &[hidden] {
+        display: none;
+    }
+}
+
+.card_head {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+}
+
+.card_title {
+    font-size: $text-md;
+    font-weight: 600;
+}
+
+.card_note {
+    font-size: $text-xs;
+    color: $color-font-sub;
+}
+
+.card_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 1px rem(6);
+    padding-top: $space-2;
+    border-top: 1px solid $color-divider;
+
+    &::before {
+        content: "";
+        flex: none;
+        width: rem(8);
+        height: rem(8);
+        border-radius: 50%;
+        background: var(--dot);
+    }
+}
+
+.card_name {
+    font-weight: 600;
+}
+
+.card_doing {
+    @include truncate(2);
+
+    flex: 1 1 100%;
+    padding-left: rem(14);
     color: $color-font-sub;
 }
 
 .sign_number {
-    margin-right: rem(5);
+    padding: 0 rem(6);
+    border-radius: $radius-sm;
     font-weight: 700;
+    white-space: nowrap;
+    background: color-mix(in srgb, var(--room) 26%, #{$color-surface});
 }
 
-// dark on both themes: the floor under it is mid-toned in either
+.sign_title {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// over everyone's head
 .name {
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: rem(5);
-    padding: 1px rem(7);
+    gap: $space-1;
+    padding: 0 rem(6);
     border-radius: $radius-pill;
     font-size: $text-xs;
     line-height: rem(16);
-    background: rgb(28 29 34 / 86%);
-    color: #ffffff;
+    background: color-mix(in srgb, #{$color-surface} 72%, transparent);
+    color: $color-font;
 
     &::before {
         content: "";
-        width: rem(7);
-        height: rem(7);
+        width: rem(6);
+        height: rem(6);
         border-radius: 50%;
         background: var(--dot, var(--accent));
     }
 
     &[aria-pressed="true"] {
         z-index: 3;
-        background: $color-primary;
-        color: $color-primary-fg;
-
-        // the dot of someone at work has the same color as the tag
-        &::before {
-            box-shadow: 0 0 0 1.5px currentColor;
-        }
+        font-weight: 600;
+        box-shadow: 0 0 0 2px $color-primary;
     }
-}
-
-.name_me {
-    font-weight: 600;
-    background: #ffffff;
-    color: #1c1d22;
 }
 
 .labels > .say {
@@ -240,22 +362,13 @@
     }
 }
 
-// zoomed out: a name is its dot and a room its number, until pointed at or picked
+// zoomed out far: a name is its dot, until pointed at or picked
 .far {
     button.name:not([aria-pressed="true"], :hover, :focus-visible) {
         gap: 0;
         padding: rem(3);
 
         .name_text {
-            display: none;
-        }
-    }
-
-    button.sign {
-        padding: rem(2) rem(7);
-        font-size: $text-xs;
-
-        &:not([aria-pressed="true"], :hover, :focus-visible) .sign_text {
             display: none;
         }
     }

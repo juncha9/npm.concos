@@ -1,0 +1,39 @@
+@use "@/_styles/imports" as *;
+
+.web_ui_closed {
+    min-height: 100vh;
+    display: grid;
+    align-content: center;
+    padding: rem(48) $space-5;
+    background: $color-surface;
+    text-align: center;
+
+    h3 {
+        margin: 0 0 $space-1;
+        font-size: rem(15);
+        font-weight: 600;
+    }
+
+    p {
+        margin: 0 auto;
+        color: $color-font-sub;
+        max-width: 26rem;
+    }
+}
+
+.icon {
+    display: grid;
+    place-items: center;
+    width: rem(48);
+    height: rem(48);
+    margin: 0 auto $space-3;
+    border-radius: $radius-lg;
+    background: $color-surface-secondary;
+    color: $color-font-sub;
+}
+
+.inline_code {
+    background: $color-fg-a08;
+    padding: rem(1) rem(6);
+    border-radius: $radius-sm;
+}

@@ -375,7 +375,7 @@ describe("proposal pages in the console", () => {
 
         expect((await fetch(`${base}/api/proposals/1`)).status).toBe(401);
         expect(await (await fetch(`${base}/api/proposals`, { headers })).json()).toMatchObject({ proposals: [{ id: 1, state: "pending" }], decided_count: 0 });
-        const detail = await (await fetch(`${base}/api/proposals/1`, { headers })).json() as { versions: { url: string; decisions: { id: number }[] }[] };
+        const detail = await (await fetch(`${base}/api/proposals/1`, { headers })).json() as { versions: { id: number; url: string; decisions: { id: number }[] }[] };
         const address = `${base}${detail.versions[0].url}`;
 
         // the sandboxed page sends no cookie
@@ -384,6 +384,13 @@ describe("proposal pages in the console", () => {
         expect(shown.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
         expect(shown.headers.get("content-security-policy")).not.toContain("allow-same-origin");
         expect(shown.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+        // served with the script that marks a place the console asks for; the copy stays as posted
+        const posted = fs.readFileSync(page, "utf8");
+        const sent = await shown.text();
+        expect(sent.startsWith(posted)).toBe(true);
+        expect(sent.slice(posted.length)).toMatch(/^<script>[^]*concosShow[^]*<\/script>$/);
+        expect((await fetch(address, { headers: { "If-None-Match": shown.headers.get("etag")! } })).status).toBe(304);
+        expect(proposals.pageFile(detail.versions[0].id, "mock/index.html")!.read()!.toString()).toBe(posted);
         expect((await fetch(new URL("../shots/a%20b.png", address))).headers.get("content-type")).toBe("image/png");
         expect((await fetch(new URL("other.png", address))).status).toBe(404);
         const [, , version, key] = new URL(address).pathname.split("/");
@@ -430,6 +437,7 @@ describe("proposal pages in the console", () => {
         const framed = await fetch(new URL("part.html", `${base}${next.versions[0].url}`));
         expect(shown.headers.get("content-security-policy")).toContain(`frame-ancestors ${base}`);
         expect(framed.status).toBe(200);
+        expect(await framed.text()).toBe("<p>Part</p>");
         expect(framed.headers.get("content-security-policy")).toContain("sandbox allow-scripts;");
         expect(framed.headers.get("content-security-policy")).not.toContain("frame-ancestors");
         expect(framed.headers.get("x-frame-options")).toBeNull();

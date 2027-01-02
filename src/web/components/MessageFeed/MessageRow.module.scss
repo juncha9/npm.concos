@@ -17,6 +17,7 @@ $kind-width: rem(52);
     display: grid;
     grid-template-rows: 1fr;
     position: relative;
+    isolation: isolate;
     border-top: 1px solid $color-divider;
     transition: background-color 0.9s ease;
 
@@ -60,6 +61,27 @@ $kind-width: rem(52);
             }
         }
     }
+}
+
+.unseen::after,
+.seen::after {
+    @include new-tint;
+    inset: 0;
+}
+
+.seen::after {
+    @include new-tint-settle;
+}
+
+// the tint alone would look like the selected row's color
+.unseen.selected::before,
+.seen.selected::before {
+    opacity: 1;
+}
+
+.new_tag {
+    @include new-tag;
+    margin-left: $space-1;
 }
 
 @keyframes row-grow {

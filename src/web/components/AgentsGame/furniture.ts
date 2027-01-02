@@ -70,34 +70,6 @@ export function plant(model: Model, look: OfficeLook, x: number, z: number, size
     }
 }
 
-/** Bushes along the two front sides of the building, and a tree at its right corner. */
-export function hedge(model: Model, look: OfficeLook, width: number, depth: number): void {
-    const green: Paint = look.hasStrips === true ? darker(look.leaf, 0.35) : look.leaf;
-    const leaves: ShapeOptions = { round: 0.5, material: MATERIAL.LEAVES };
-    const tree = model.spot(width + 2.4, 0.6, 0.5);
-    tree.box(0, -0.34, 0, 0.24, 1.5, 0.24, "#8d6a4b", { round: 0.05 });
-    for(const [x, y, z, wide] of [[0, 0.9, 0, 1.9], [0.5, 1.7, 0.1, 1.3], [-0.45, 1.8, -0.2, 1.4], [0.05, 2.3, 0, 1.2]]) {
-        tree.box(x, y, z, wide, wide * 0.86, wide, green, leaves);
-    }
-    const bush = (x: number, z: number) => {
-        const size = 0.45 + model.random() * 0.35;
-        const spot = model.spot(x, z, model.random() * 6);
-        spot.box(0, -0.36, 0, size * 1.3, size, size * 1.1, green, leaves);
-        spot.box(0.3, -0.36, 0.2, size * 0.8, size * 0.7, size * 0.8, green, { ...leaves, round: 0.4 });
-    };
-    for(let along = 1; along < Math.max(width, depth) - 0.5; along += 1.45) {
-        const place = along + model.random() * 0.5;
-        const isInFront = model.random() >= 0.3;
-        const isAtSide = model.random() >= 0.3;
-        if(isInFront === true && along < width - 0.5) {
-            bush(place, depth + 0.9 + model.random() * 0.3);
-        }
-        if(isAtSide === true && along < depth - 0.5) {
-            bush(width + 0.9 + model.random() * 0.3, place);
-        }
-    }
-}
-
 // ---- desks ----
 
 /** Looks along the front of `spot`, its back to the other side. */
@@ -205,7 +177,7 @@ export function myDesk(model: Model, look: OfficeLook, x: number, z: number, lig
     }
     spot.box(0, 0.2, 0.36, width - 0.7, 0.52, 0.05, darker(look.darkWood, 0.1));
     if(look.hasStrips === true) {
-        spot.box(0, 0.66, 0.5, width - 0.1, 0.03, 0.03, look.strip, { round: 0.005, glow: 1.4 });
+        spot.box(0, 0.66, 0.5, width - 0.1, 0.03, 0.03, look.neon ?? look.strip, { round: 0.005, glow: 1.4 });
     }
     laptop(spot, look, -0.2, 0.78, -0.05, 0.56);
     spot.box(MY_DESK_TRAY[0], 0.78, MY_DESK_TRAY[2], 0.5, 0.04, 0.6, look.legs, { round: 0.02 });
@@ -220,7 +192,7 @@ export function myDesk(model: Model, look: OfficeLook, x: number, z: number, lig
 }
 
 /** From the lowest report up, each `sheet` high: white pages under a cover of its color. Returns the height of the top. */
-export function reportPile(model: Model, x: number, y: number, z: number, colors: string[], sheet: number): number {
+export function reportPile(model: Model, x: number, y: number, z: number, colors: Paint[], sheet: number): number {
     const spot = model.spot(x, z);
     colors.forEach((color, i) => {
         const offset = ((i * 37) % 5 - 2) * 0.012;
@@ -353,7 +325,7 @@ export function notePlace(x: number, z: number, yaw: number, index: number): Vec
 }
 
 /** Seven bays, the last one for today; `days` holds the colors of the reports of each, from the bottom up. */
-export function weekShelf(model: Model, look: OfficeLook, x: number, z: number, days: string[][], lightBox?: LightBox): void {
+export function weekShelf(model: Model, look: OfficeLook, x: number, z: number, days: Paint[][], lightBox?: LightBox): void {
     const spot = model.spot(x, z);
     const width = WEEK_SHELF.width - 0.05;
     const bay = width / SHELF_DAYS;
@@ -380,7 +352,7 @@ export function weekShelf(model: Model, look: OfficeLook, x: number, z: number, 
 }
 
 /** A screen on the wall at z 0, with a card for every task that nobody is on. */
-export function taskBoard(model: Model, look: OfficeLook, x: number, cards: string[], lightBox?: LightBox): void {
+export function taskBoard(model: Model, look: OfficeLook, x: number, cards: Paint[], lightBox?: LightBox): void {
     const spot = model.spot(x, 0.06);
     const isDark = look.hasStrips;
     spot.box(0, TASK_BOARD.bottom, 0, TASK_BOARD.width, TASK_BOARD.top - TASK_BOARD.bottom, 0.08, look.legs, { round: 0.04 });
@@ -448,7 +420,7 @@ export function bar(model: Model, look: OfficeLook, x: number, z: number): void 
     }
     spot.box(0, 0.94, 0.04, 3, 0.07, 0.74, look.wood, { round: 0.06, roundY: 0.02 });
     if(look.hasStrips === true) {
-        spot.box(0, 0.9, 0.4, 2.8, 0.025, 0.02, look.strip, { round: 0.005, glow: 1.5 });
+        spot.box(0, 0.9, 0.4, 2.8, 0.025, 0.02, look.neon ?? look.strip, { round: 0.005, glow: 1.5 });
     }
     cup(spot, -0.8, 1.01, 0, look.accents[1]);
     spot.box(0.9, 1.01, 0.05, 0.12, 0.24, 0.12, look.leaf, { round: 0.05 });
@@ -488,10 +460,27 @@ function outerWall(spot: Spot, look: OfficeLook, length: number, side: 1 | -1, w
         solidFrom = to;
     }
     part(solidFrom, length, 0, WALL.height, look.wall);
+    if(look.panel != null && look.panel.outer > 0) {
+        const { color, outer } = look.panel;
+        const boards = { round: 0, material: MATERIAL.BOARDS };
+        // below the windows all along, and between them when the boards reach higher
+        part(0, length, 0, Math.min(outer, WALL.sill - 0.03), color, 0.012, boards);
+        if(outer > WALL.sill) {
+            let from = 0;
+            for(const [start, end] of [...[...windows].sort((a, b) => a[0] - b[0]), [length, length]]) {
+                part(from, start, WALL.sill - 0.03, outer - WALL.sill + 0.03, color, 0.012, boards);
+                from = end;
+            }
+        }
+        else {
+            part(0, length, outer, 0.05, darker(color, 0.2), 0.03);
+        }
+    }
     part(-0.01, length + 0.01, 0, 0.12, look.hasStrips === true ? look.trim : darker(look.wall, 0.12), 0.02);
     part(-0.01, length + 0.01, WALL.height - 0.01, 0.07, look.trim, 0.02);
     if(look.hasStrips === true) {
-        part(0.02, length - 0.02, WALL.height - 0.1, 0.03, look.strip, 0.012, { glow: 1.2 });
+        const thickness = look.neon == null ? 0.03 : 0.08;
+        part(0.02, length - 0.02, WALL.height - 0.07 - thickness, thickness, look.neon ?? look.strip, 0.012, { glow: look.neon == null ? 1.2 : 1.6 });
     }
 }
 
@@ -504,24 +493,70 @@ export function outerWalls(model: Model, look: OfficeLook, width: number, depth:
     corner.box(0, WALL.height - 0.01, 0, WALL.thick + 0.04, 0.07, WALL.thick + 0.04, look.trim, { round: 0.01 });
 }
 
-/** A low wall of glass between two places on one line along x or z. */
-export function partition(model: Model, look: OfficeLook, from: Point, to: Point, accent: Paint): void {
-    const isAlongX = Math.abs(to[0] - from[0]) > Math.abs(to[1] - from[1]);
-    const length = isAlongX === true ? Math.abs(to[0] - from[0]) : Math.abs(to[1] - from[1]);
-    const spot = model.spot((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, isAlongX === true ? 0 : Math.PI / 2);
-    const part = (start: number, end: number, y: number, height: number, thick: number, color: Paint, options: ShapeOptions = {}) => {
-        spot.box((start + end - length) / 2, y, 0, end - start, height, thick, color, { round: 0.01, ...options });
+/** A stretch of a wall between two places, in metres along it. "half" is solid below and glass above, "window" has a pane in its middle. */
+export interface WallPart {
+    from: number;
+    to: number;
+    kind: "solid" | "glass" | "half" | "window";
+}
+
+const PARTITION = { height: 1.5, thick: 0.14, half: 0.62, sill: 0.55, lintel: 0.2, side: 0.28 };
+/** Slim metal bars hold sheets of glass about this wide; a milky film is at the height of who sits. */
+const SHEET = { width: 1.15, bar: 0.05, deep: 0.08, film: [0.62, 0.95] };
+
+/** A wall between two places, up to the heads of people. */
+export function partition(model: Model, look: OfficeLook, from: Point, to: Point, parts: WallPart[]): void {
+    const { height, thick, half, sill, lintel, side } = PARTITION;
+    const isNight = look.hasStrips === true;
+    const body = look.partition ?? (isNight ? "#525a6c" : "#f5f3ee");
+    const metal = look.panel != null ? darker(look.panel.color, isNight ? 0 : 0.35) : isNight ? "#aab2c2" : "#474d57";
+    const boardsUpTo = look.panel?.inner ?? 0;
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const spot = model.spot((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.atan2(from[1] - to[1], to[0] - from[0]));
+    const box = (start: number, end: number, low: number, high: number, deep: number, color: Paint) =>
+        spot.box((start + end) / 2 - length / 2, low, 0, end - start, high - low, deep, color, { round: 0.008 });
+    const boards = (start: number, end: number, high: number) => {
+        if(boardsUpTo > 0) {
+            spot.box((start + end) / 2 - length / 2, 0, 0, end - start, Math.min(high, boardsUpTo), thick + 0.02, look.panel!.color, { round: 0, material: MATERIAL.BOARDS });
+        }
     };
-    part(0.01, length - 0.01, 0, 0.31, 0.1, look.hasStrips === true ? look.darkWood : look.wall);
-    part(0, length, 0.3, 0.04, 0.12, look.trim);
-    part(0, length, 1.34, 0.045, 0.08, look.trim);
-    const panes = Math.max(1, Math.round(length / 1.3));
-    for(let i = 0; i <= panes; i++) {
-        const at = i * length / panes;
-        part(i === 0 ? 0 : at - 0.045, i === 0 ? 0.045 : at, 0.32, 1.04, 0.06, look.trim);
+    const glass = (start: number, end: number, low: number, high: number) => {
+        const { bar, deep } = SHEET;
+        const sheets = Math.max(1, Math.round((end - start) / SHEET.width));
+        box(start, end, low, low + bar, deep, metal);
+        box(start, end, high - bar, high, deep, metal);
+        for(let i = 0; i <= sheets; i++) {
+            const at = start + (end - start - bar) * i / sheets;
+            box(at, at + bar, low, high, deep, metal);
+        }
+        spot.pane((start + end) / 2 - length / 2, low + bar, 0, end - start, high - low - 2 * bar, 0.02, isNight ? "#a9dbe6" : "#a8d3dc", isNight ? 0.2 : 0.3);
+    };
+    for(const { from: start, to: end, kind } of parts) {
+        if(kind === "glass") {
+            glass(start, end, 0, height);
+            const [low, high] = SHEET.film;
+            spot.pane((start + end) / 2 - length / 2, low, 0, end - start - 2 * SHEET.bar, high - low, 0.05, isNight ? "#dfe8f2" : "#ffffff", isNight ? 0.24 : 0.6);
+        }
+        else if(kind === "half") {
+            box(start, end, 0, half, thick, body);
+            boards(start, end, half);
+            glass(start, end, half, height);
+        }
+        else if(kind === "window") {
+            box(start, end, 0, sill, thick, body);
+            boards(start, end, sill);
+            box(start, start + side, sill, height, thick, body);
+            box(end - side, end, sill, height, thick, body);
+            box(start + side, end - side, height - lintel, height, thick, body);
+            glass(start + side, end - side, sill, height - lintel);
+        }
+        else {
+            box(start, end, 0, height, thick, body);
+            boards(start, end, height);
+        }
     }
-    spot.pane(0, 0.34, 0, length - 0.08, 1, 0.02, look.glass.color, look.glass.seen);
-    if(look.hasStrips === true) {
-        part(0.03, length - 0.03, 0.28, 0.025, 0.14, accent, { round: 0.005, glow: 1.25 });
+    box(-thick / 2, length + thick / 2, height - 0.01, height + 0.04, thick + 0.02, look.partitionTop ?? (isNight ? "#6f788b" : "#d3d6d8"));
+    if(look.neon != null) {
+        spot.box(0, height + 0.04, 0, length, 0.03, 0.05, look.neon, { round: 0.005, glow: 1.5 });
     }
 }

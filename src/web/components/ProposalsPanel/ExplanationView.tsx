@@ -12,6 +12,7 @@ import { MessageBox } from "./MessageBox";
 import { PageFrame } from "./PageFrame";
 import { QuestionThread } from "./QuestionThread";
 import type { OpenProposal } from "./useOpenProposal";
+import { useUnseenAnswers } from "./useUnseenAnswers";
 import layout from "./ProposalView.module.scss";
 import styles from "./ExplanationView.module.scss";
 
@@ -34,6 +35,7 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
     const [failure, setFailure] = useState<string | null>(null);
     const confirmingRef = useRef(false);
     const threadRef = useRef<HTMLDivElement | null>(null);
+    const { marks } = useUnseenAnswers(detail, threadRef);
 
     const newest = detail.versions[0];
     const shown = detail.versions.find((version) => version.id === open.shownVersionId) ?? newest;
@@ -101,7 +103,7 @@ export function ExplanationView({ open, detail, poster, question, onQuestionChan
                     {questionCount === 0 && (
                         <p className={styles.hint}>읽다가 궁금한 점을 적으면<br />이 설명을 올린 세션이 답합니다.</p>
                     )}
-                    <QuestionThread questions={detail.questions} newestVersion={newest.number} />
+                    <QuestionThread questions={detail.questions} newestVersion={newest.number} marks={marks} />
                 </div>
 
                 <div className={layout.footer}>

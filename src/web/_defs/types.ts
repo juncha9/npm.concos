@@ -1,4 +1,7 @@
-export type TabKey = "agents" | "tasks" | "proposals" | "messages" | "paths" | "settings";
+export type TabKey = "agents" | "tasks" | "proposals" | "messages";
+
+/** A page of the settings window; after "project:" stands the workspacePath. */
+export type SettingsPart = "clients" | "modules" | "server" | "shared-docs" | `project:${string}`;
 export type AgentsViewMode = "list" | "graph" | "game";
 export type ThemePreference = "light" | "dark" | "system";
 export type InspectorMode = "agent" | "task" | "message" | "file";

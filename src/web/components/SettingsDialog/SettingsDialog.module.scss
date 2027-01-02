@@ -1,0 +1,255 @@
+@use "@/_styles/imports" as *;
+
+.container {
+    width: 100%;
+    padding: $space-6;
+
+    @include mobile {
+        padding: 0;
+    }
+}
+
+// one size for every part: only .body scrolls
+.settings_dialog {
+    display: grid;
+    grid-template-columns: rem(216) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    width: 100%;
+    max-width: rem(960);
+    height: min(#{rem(640)}, 100%);
+    margin: auto;
+    padding: 0;
+    border-radius: $radius-xl;
+    background: $color-surface;
+
+    @include mobile {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: none;
+        height: 100%;
+        border-radius: 0;
+
+        &[data-view="menu"] .part,
+        &[data-view="part"] .nav {
+            display: none;
+        }
+    }
+}
+
+.nav {
+    display: flex;
+    flex-direction: column;
+    gap: rem(2);
+    min-height: 0;
+    padding: $space-4 $space-2 0;
+    // .projects scrolls by itself; this is for a window too low for its least height
+    overflow-y: auto;
+    border-right: 1px solid $color-border;
+    background: $color-background;
+
+    @include mobile {
+        padding-top: $space-3;
+        border-right: 0;
+    }
+}
+
+.nav_head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: $space-3;
+    padding-left: $space-3;
+}
+
+// takes the height left under the general pages; its list scrolls inside
+.projects {
+    flex: 1 0 rem(200);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin-top: $space-2;
+}
+
+.settings_dialog .narrow_only {
+    display: none;
+
+    @include mobile {
+        display: inline-flex;
+    }
+}
+
+.nav_title {
+    margin: rem(2) 0 0;
+    font-size: $text-md;
+    font-weight: 700;
+}
+
+.nav_group {
+    margin: 0 $space-3 $space-1;
+    font-size: $text-xs;
+    font-weight: 500;
+    color: $color-font-sub;
+    white-space: nowrap;
+}
+
+.nav_button {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: rem(36);
+    padding: $space-1 $space-3;
+    border: 0;
+    border-radius: $radius-md;
+    background: none;
+    font-size: $text-base;
+    color: $color-font;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+        background: $color-state-hover;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $color-primary;
+        outline-offset: -2px;
+    }
+
+    &[aria-current] {
+        background: $color-surface;
+        font-weight: 600;
+        box-shadow: 0 0 0 1px $color-border;
+    }
+
+    svg {
+        flex-shrink: 0;
+    }
+
+    em {
+        flex-shrink: 0;
+        font-size: $text-xs;
+        font-style: normal;
+        font-weight: 400;
+        color: $color-font-sub;
+    }
+
+    @include mobile {
+        min-height: rem(44);
+
+        // the menu stands alone here: nothing is shown beside the picked one
+        &[aria-current] {
+            background: none;
+            font-weight: inherit;
+            box-shadow: none;
+        }
+    }
+}
+
+.nav_text {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+
+    small {
+        font-size: $text-xs;
+        font-weight: 400;
+        color: $color-font-sub;
+
+        @include truncate;
+    }
+}
+
+.nav_label {
+    @include truncate;
+}
+
+.nav_dot {
+    flex-shrink: 0;
+    width: rem(7);
+    height: rem(7);
+    margin-left: auto;
+    border-radius: $radius-pill;
+    background: $color-warning;
+}
+
+.part {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.head {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: $space-1;
+    padding: $space-4 $space-4 $space-3 $space-6;
+    border-bottom: 1px solid $color-border;
+
+    @include mobile {
+        padding: $space-3 $space-2;
+    }
+}
+
+.head_text {
+    flex: 1;
+    min-width: 0;
+
+    h2 {
+        margin: 0;
+        font-size: $text-lg;
+        font-weight: 700;
+        line-height: 1.35;
+
+        @include truncate;
+    }
+
+    p {
+        margin: rem(2) 0 0;
+        font-size: $text-sm;
+        color: $color-font-sub;
+
+        @include truncate;
+    }
+}
+
+.title_row {
+    display: flex;
+    align-items: center;
+    gap: $space-2;
+    min-height: rem(24);
+}
+
+.error {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: $space-1;
+    padding: $space-3 $space-4 0 $space-6;
+
+    > :first-child {
+        flex: 1;
+        min-width: 0;
+    }
+
+    @include mobile {
+        padding: $space-2 $space-2 0 $space-4;
+    }
+}
+
+.body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: $space-1 $space-6 $space-6;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    container: mainpane / inline-size;
+
+    @include mobile {
+        padding: $space-1 $space-4 $space-6;
+    }
+}
